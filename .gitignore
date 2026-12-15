@@ -1,0 +1,18 @@
+# Build output
+core/bin/
+core/obj/
+core/publish/
+app/bin/
+app/obj/
+app/publish/
+__pycache__/
+
+# Test results and logs of this machine (private, never commit)
+core/tests/*.txt
+core/tests/*.log
+
+# Editor / OS
+.vs/
+.claude/
+*.user
+Thumbs.db

@@ -1,0 +1,308 @@
+using System.Management;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Messiah.Core;
+
+/// <summary>The networks this computer is on right now: a name for each (Wi-Fi name or cable), its router and card.</summary>
+internal static class Networks
+{
+    public sealed record Net(string Name, string Gateway, int Index, bool Wifi);
+
+    /// <summary>Windows' own name for each connected network (for Wi-Fi it comes from the network name), by card index.</summary>
+    private static Dictionary<int, string> ProfileNames()
+    {
+        var names = new Dictionary<int, string>();
+        try
+        {
+            using var search = new ManagementObjectSearcher(@"root\StandardCimv2", "SELECT Name, InterfaceIndex FROM MSFT_NetConnectionProfile");
+            foreach (ManagementObject o in search.Get())
+                if (o["InterfaceIndex"] is uint i && o["Name"] is string n)
+                    names[(int)i] = n;
+        }
+        catch { }
+        return names;
+    }
+
+    public static List<Net> Current()
+    {
+        var wifi = Native.WifiLinks();
+        var profiles = ProfileNames();
+        var list = new List<Net>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+            var props = nic.GetIPProperties();
+            var gw = props.GatewayAddresses.Select(g => g.Address)
+                .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
+            if (gw == null)
+                continue;
+            int index;
+            try { index = props.GetIPv4Properties().Index; } catch { continue; }
+            var isWifi = nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
+            var label = isWifi && wifi.Count > 0 ? wifi[0].Ssid : profiles.GetValueOrDefault(index, nic.Name);
+            var name = (isWifi ? "Wi-Fi „" : "кабел „") + label + "“";
+            list.Add(new Net(name, gw.ToString(), index, isWifi));
+        }
+        return list;
+    }
+}
+
+// --- Router replaced (ARP spoofing) ------------------------------------------------------------------------
+
+internal sealed class GatewayWatcher : Watcher
+{
+    public GatewayWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "gateway";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        var neighbours = Native.Neighbours();
+        foreach (var net in Networks.Current())
+        {
+            var here = neighbours.Where(n => n.Index == net.Index).ToList();
+            var mac = here.FirstOrDefault(n => n.Ip == net.Gateway).Mac;
+            if (mac == null)
+                continue;
+            look[$"router|{net.Name}|{net.Gateway}"] = mac;
+            // Someone answering for the router shows up as a second address with the router's card.
+            foreach (var other in here.Where(n => n.Mac == mac && n.Ip != net.Gateway))
+                look[$"twin|{net.Name}|{net.Gateway}|{other.Ip}"] = mac;
+        }
+        return look;
+    }
+
+    protected override void Added(string key, string value)
+    {
+        var parts = key.Split('|');
+        if (parts[0] != "twin")
+            return;
+        Raise(parts[1], $"Устройството {parts[3]} отговаря с картата на рутера ({value}).", key + "|" + value);
+    }
+
+    protected override void Changed(string key, string before, string after)
+    {
+        var parts = key.Split('|');
+        if (parts[0] == "router")
+            Raise(parts[1], $"Рутерът {parts[2]} беше с карта {before}, сега е {after}.", key + "|" + after);
+    }
+
+    private void Raise(string net, string what, string key) => Bus.Raise(new Signal
+    {
+        Kind = "gateway", Severity = Severity.Red,
+        Title = "Някой може да се представя за рутера",
+        What = $"В мрежата {net}: {what}",
+        Why = "Така се подслушва цялата мрежа: друго устройство казва „аз съм рутерът“ и трафикът ти минава през него (ARP подмяна).",
+        Todo = "Ако току-що не си сменял рутера, изключи се от тази мрежа и не влизай в акаунти през нея. В обществена мрежа ползвай мобилни данни.",
+        Key = "gateway|" + key,
+    });
+}
+
+// --- New devices on the local network -----------------------------------------------------------------------
+
+internal sealed class LanWatcher : Watcher
+{
+    public LanWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "lan";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        var neighbours = Native.Neighbours();
+        foreach (var net in Networks.Current())
+            foreach (var n in neighbours.Where(n => n.Index == net.Index && Rules.IsLocalAddress(n.Ip) && n.Ip != net.Gateway))
+                look[$"{net.Name}|{n.Mac}"] = n.Ip;
+        return look;
+    }
+
+    protected override void Added(string key, string value)
+    {
+        // Devices come and go all day; only the first time ever is news.
+        if (!Bus.Store.FirstTime("lan|" + key))
+            return;
+        var net = key[..key.LastIndexOf('|')];
+        var mac = key[(key.LastIndexOf('|') + 1)..];
+        string name;
+        try
+        {
+            var lookup = Dns.GetHostEntryAsync(value);
+            name = lookup.Wait(TimeSpan.FromSeconds(2)) ? lookup.Result.HostName : "";
+        }
+        catch { name = ""; }
+        var random = (Convert.ToByte(mac[..2], 16) & 2) != 0;
+        Bus.Raise(new Signal
+        {
+            Kind = "lan-device", Severity = Severity.Yellow, Learnable = true,
+            Title = "Ново устройство в мрежата",
+            What = $"В {net} се появи {(name.Length > 0 && name != value ? $"„{name}“ " : "")}{value} (карта {mac}" +
+                   (random ? ", сменяща се — обикновено телефон или лаптоп" : "") + ").",
+            Why = "Непознато устройство в домашната мрежа може да е някой, влязъл в Wi-Fi-а ти.",
+            Todo = "Ако е твое или на гост, натисни „Това е нормално“. Ако не го познаваш, смени паролата на Wi-Fi-а.",
+            Key = "lan-device|" + key,
+        });
+    }
+}
+
+// --- Fake Wi-Fi (evil twin) -------------------------------------------------------------------------------------
+
+internal sealed class WifiWatcher : Watcher
+{
+    private sealed class Memory
+    {
+        public int Best { get; set; }
+        public List<string> Points { get; set; } = new();
+    }
+
+    public WifiWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "wifi";
+
+    /// <summary>0 open, 1 WEP, 2 WPA, 3 WPA2 or encrypted open (OWE), 4 WPA3.</summary>
+    private static int Strength(int auth, int cipher) => auth switch
+    {
+        1 or 2 => cipher is 1 or 5 or 0x101 ? 1 : 0,
+        3 or 4 or 5 => 2,
+        6 or 7 or 10 => 3,
+        8 or 9 or 11 => 4,
+        _ => 2,
+    };
+
+    private static readonly string[] StrengthName = { "без парола (отворена)", "WEP (стара, разбиваема)", "WPA", "WPA2", "WPA3" };
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        var links = Native.WifiLinks();
+        if (Native.WifiError != null)
+            throw new InvalidOperationException(Native.WifiError);
+        foreach (var link in links)
+        {
+            look[link.Ssid] = $"{link.Bssid}|{Strength(link.Auth, link.Cipher)}";
+            // The first time a network is seen it is simply remembered.
+            if (Bus.Store.GetState("wifi:" + link.Ssid) == null)
+                Save(link.Ssid, new Memory { Best = Strength(link.Auth, link.Cipher), Points = { link.Bssid } });
+        }
+        return look;
+    }
+
+    private void Save(string ssid, Memory m) => Bus.Store.SetState("wifi:" + ssid, JsonSerializer.Serialize(m));
+
+    protected override void Added(string key, string value) => Changed(key, "", value);
+
+    protected override void Changed(string ssid, string before, string after)
+    {
+        var bssid = after.Split('|')[0];
+        var strength = int.Parse(after.Split('|')[1]);
+        var memory = JsonSerializer.Deserialize<Memory>(Bus.Store.GetState("wifi:" + ssid) ?? "{}") ?? new Memory();
+
+        if (strength < memory.Best)
+            Bus.Raise(new Signal
+            {
+                Kind = "wifi", Severity = Severity.Red,
+                Title = $"Мрежата „{ssid}“ е по-слабо защитена от обикновено",
+                What = $"Свърза се с „{ssid}“ през точка {bssid}, която е {StrengthName[strength]}. Тази мрежа досега беше {StrengthName[memory.Best]}.",
+                Why = "Фалшива точка със същото име (evil twin) примамва устройствата и вижда трафика им. Обикновено е по-слабо защитена от истинската.",
+                Todo = "Изключи се от тази мрежа. Не въвеждай пароли, докато си на нея.",
+                Key = $"wifi|{ssid}|{bssid}|{strength}",
+            });
+        else if (!memory.Points.Contains(bssid) && !memory.Points.Any(p => SameMaker(p, bssid)))
+            Bus.Raise(new Signal
+            {
+                Kind = "wifi", Severity = Severity.Yellow, Learnable = true,
+                Title = $"Нова точка за мрежата „{ssid}“",
+                What = $"Свърза се с „{ssid}“ през точка {bssid}, от друг производител от досегашните ({string.Join(", ", memory.Points.Take(3))}).",
+                Why = "Същото име от различно устройство може да е фалшива точка. Може и да е нов рутер или удължител.",
+                Todo = "Ако си сменил рутера или си на друго място със същото име на мрежата, натисни „Това е нормално“.",
+                Key = $"wifi|{ssid}|{bssid}",
+            });
+
+        if (!memory.Points.Contains(bssid))
+            memory.Points.Add(bssid);
+        memory.Best = Math.Max(memory.Best, strength);
+        Save(ssid, memory);
+    }
+
+    /// <summary>Same maker: the first three bytes match (ignoring the "locally set" bit routers use for extra networks).</summary>
+    private static bool SameMaker(string a, string b) =>
+        (Convert.ToByte(a[..2], 16) & 0xFD) == (Convert.ToByte(b[..2], 16) & 0xFD) && a[2..8] == b[2..8];
+}
+
+// --- Remote Desktop --------------------------------------------------------------------------------------------
+
+internal sealed class RdpWatcher : Watcher
+{
+    public RdpWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "rdp";
+
+    protected override Dictionary<string, string> Look() =>
+        Native.RdpSessions().ToDictionary(s => $"{s.Id}|{s.User}|{s.Client}|{s.Address}", s => "on");
+
+    protected override void Added(string key, string value)
+    {
+        var p = key.Split('|');
+        Bus.Raise(new Signal
+        {
+            Kind = "rdp", Severity = Severity.Red,
+            Title = "Някой влезе в компютъра отдалечено (Remote Desktop)",
+            What = $"Потребител {p[1]} влезе от {(p[2].Length > 0 ? $"компютъра „{p[2]}“ " : "")}{(p[3].Length > 0 ? p[3] : "непознат адрес")}.",
+            Why = "Отдалеченият работен плот дава пълен контрол над компютъра.",
+            Todo = "Ако не си ти или човек, когото си пуснал, изключи сесията, смени паролата си и изключи Remote Desktop от настройките.",
+            Key = $"rdp|{p[1]}|{p[2]}",
+        });
+    }
+}
+
+// --- USB and other new devices ------------------------------------------------------------------------------------
+
+internal sealed class DeviceWatcher : Watcher
+{
+    public DeviceWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "devices";
+
+    private static readonly Regex VidPid = new(@"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", RegexOptions.IgnoreCase);
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        using var search = new ManagementObjectSearcher(
+            "SELECT PNPDeviceID, Name, PNPClass FROM Win32_PnPEntity WHERE PNPClass='Keyboard' OR PNPClass='DiskDrive' OR PNPClass='WPD' OR PNPClass='Net'");
+        foreach (ManagementObject o in search.Get())
+        {
+            var id = o["PNPDeviceID"] as string ?? "";
+            var cls = o["PNPClass"] as string ?? "";
+            // A keyboard is the same keyboard in any port; a disk is told apart by its serial number.
+            var key = cls == "Keyboard" && VidPid.Match(id) is { Success: true } m ? m.Value.ToUpperInvariant() : id;
+            if (cls == "Net" && !id.StartsWith("USB", StringComparison.OrdinalIgnoreCase))
+                continue; // only network cards that were plugged in
+            look[$"{cls}|{key}"] = o["Name"] as string ?? id;
+        }
+        return look;
+    }
+
+    protected override void Added(string key, string name)
+    {
+        if (!Bus.Store.FirstTime("device|" + key))
+            return;
+        var cls = key[..key.IndexOf('|')];
+        var keyboard = cls == "Keyboard";
+        Bus.Raise(new Signal
+        {
+            Kind = "usb", Severity = Severity.Yellow, Learnable = !keyboard,
+            Title = keyboard ? "Включена е нова клавиатура" : cls == "Net" ? "Включена е нова мрежова карта" : "Включено е ново устройство за данни",
+            What = $"{name} се появи за първи път на този компютър.",
+            Why = keyboard
+                ? "Някои флашки се представят за клавиатура и за секунди „написват“ команди (BadUSB)."
+                : cls == "Net"
+                    ? "Нова мрежова карта (USB модем, адаптер) може да отвори път към интернет покрай рутера и защитната стена."
+                    : "През флашка и телефон влизат зловредни файлове и излизат данни.",
+            Todo = keyboard
+                ? "Ако току-що си включил клавиатура или мишка с клавиши, всичко е наред. Ако си включил флашка, извади я веднага."
+                : "Ако е твое, натисни „Това е нормално“. Не отваряй файлове от непозната флашка.",
+            Key = "usb|" + key,
+        });
+    }
+}

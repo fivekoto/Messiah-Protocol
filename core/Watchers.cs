@@ -1,0 +1,647 @@
+using System.Management;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Microsoft.Win32;
+
+namespace Messiah.Core;
+
+/// <summary>
+/// A part of Windows that Messiah compares with its last look. The last look is stored, so changes
+/// made while Messiah was not running are caught at the next start. The very first look only remembers.
+/// </summary>
+internal abstract class Watcher
+{
+    protected readonly SignalBus Bus;
+    private string? lastError;
+    /// <summary>Why the last look failed, or null when it worked.</summary>
+    public string? Error => lastError;
+    protected Watcher(SignalBus bus) => Bus = bus;
+
+    public abstract string Name { get; }
+    protected abstract Dictionary<string, string> Look();
+    protected abstract void Added(string key, string value);
+    protected virtual void Changed(string key, string before, string after) { }
+    protected virtual void Removed(string key, string before) { }
+
+    /// <summary>One look without comparing or storing (self-check).</summary>
+    public Dictionary<string, string> Peek() => Look();
+
+    public void Tick(Store store)
+    {
+        Dictionary<string, string> now;
+        try { now = Look(); }
+        catch (Exception ex)
+        {
+            if (ex.Message != lastError)
+                Bus.Info($"{Name} не може да бъде прочетен: {ex.Message}");
+            lastError = ex.Message;
+            return;
+        }
+        lastError = null;
+
+        // Long values (firewall rules, task commands) are remembered by a short hash, so the stored look stays small.
+        var compact = now.ToDictionary(kv => kv.Key, kv => Compact(kv.Value));
+        if (last == null)
+        {
+            lastSaved = store.GetState("look:" + Name);
+            last = lastSaved == null ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(lastSaved);
+        }
+        if (last != null)
+        {
+            foreach (var (k, v) in now)
+            {
+                try
+                {
+                    if (!last.TryGetValue(k, out var old))
+                        Added(k, v);
+                    else if (old != compact[k])
+                        Changed(k, old, v);
+                }
+                catch (Exception ex) { Bus.Info($"{Name}: {ex.Message}"); }
+            }
+            foreach (var (k, v) in last)
+                if (!now.ContainsKey(k))
+                    Removed(k, v);
+        }
+        last = compact;
+        var json = JsonSerializer.Serialize(compact);
+        if (json != lastSaved)
+        {
+            store.SetState("look:" + Name, json);
+            lastSaved = json;
+        }
+    }
+
+    private Dictionary<string, string>? last;
+    private string? lastSaved;
+
+    private static string Compact(string value) =>
+        value.Length <= 64 ? value : "#" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..16];
+
+    protected static string ExpandFor(string text) => Environment.ExpandEnvironmentVariables(text);
+}
+
+// --- Start with Windows ------------------------------------------------------------------------------
+
+internal sealed class AutorunWatcher : Watcher
+{
+    private static readonly string[] RunKeys =
+    {
+        @"Software\Microsoft\Windows\CurrentVersion\Run",
+        @"Software\Microsoft\Windows\CurrentVersion\RunOnce",
+        @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
+    };
+
+    private static readonly HashSet<string> ProtectionServices = new(StringComparer.OrdinalIgnoreCase)
+        { "WinDefend", "WdNisSvc", "Sense", "wscsvc", "mpssvc", "SecurityHealthService", "BFE" };
+
+    public AutorunWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "autorun";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            foreach (var path in RunKeys)
+                ReadValues(hklm, path, $"run|HKLM\\{path}|", look);
+            using var winlogon = TryOpen(hklm, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon");
+            foreach (var name in new[] { "Shell", "Userinit" })
+                if (winlogon?.GetValue(name) is string v)
+                    look[$"winlogon|{name}"] = v;
+            using var ifeo = TryOpen(hklm, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options");
+            foreach (var exe in ifeo?.GetSubKeyNames() ?? Array.Empty<string>())
+            {
+                using var k = TryOpen(ifeo!, exe);
+                if (k?.GetValue("Debugger") is string dbg)
+                    look[$"ifeo|{exe}"] = dbg;
+            }
+        }
+        foreach (var person in People.Profiles)
+        {
+            if (person.Hive == null)
+                continue;
+            foreach (var path in RunKeys)
+                ReadValues(person.Hive, path, $"run|{person.Sid}\\{path}|", look);
+            AddFolder(Path.Combine(person.Home, @"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"), look);
+        }
+        AddFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            @"Microsoft\Windows\Start Menu\Programs\Startup"), look);
+
+        var tasks = Path.Combine(Environment.SystemDirectory, "Tasks");
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(tasks, "*", SearchOption.AllDirectories))
+                look["task|" + file[(tasks.Length + 1)..]] = File.GetLastWriteTimeUtc(file).Ticks.ToString();
+        }
+        catch { }
+
+        using var services = TryOpen(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Services");
+        foreach (var name in services?.GetSubKeyNames() ?? Array.Empty<string>())
+        {
+            using var s = TryOpen(services!, name);
+            if (s?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string image)
+                continue;
+            var start = s.GetValue("Start") is int st ? st : -1;
+            look[$"service|{name}"] = image;
+            if (ProtectionServices.Contains(name))
+                look[$"service-start|{name}"] = start.ToString();
+        }
+        return look;
+    }
+
+    private static void ReadValues(RegistryKey root, string path, string prefix, Dictionary<string, string> look)
+    {
+        try
+        {
+            using var key = root.OpenSubKey(path);
+            foreach (var name in key?.GetValueNames() ?? Array.Empty<string>())
+                if (key!.GetValue(name) is string v)
+                    look[prefix + name] = v;
+        }
+        catch { /* one locked key must not hide the rest */ }
+    }
+
+    private static RegistryKey? TryOpen(RegistryKey root, string path)
+    {
+        try { return root.OpenSubKey(path); } catch { return null; }
+    }
+
+    private static void AddFolder(string dir, Dictionary<string, string> look)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(dir))
+                if (!file.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase))
+                    look["startup|" + file] = File.GetLastWriteTimeUtc(file).Ticks.ToString();
+        }
+        catch { }
+    }
+
+    protected override void Added(string key, string value) => Report(key, value, isNew: true);
+    protected override void Changed(string key, string before, string after) => Report(key, after, isNew: false, before);
+
+    private void Report(string key, string value, bool isNew, string? before = null)
+    {
+        var kind = key[..key.IndexOf('|')];
+        var name = key[(key.IndexOf('|') + 1)..];
+
+        if (kind == "service-start")
+        {
+            if (value == "4")
+                Bus.Raise(Make(Severity.Red, false, $"Защитна услуга е изключена: {name}",
+                    $"Услугата {name} е настроена да не тръгва (беше {before}).",
+                    "Тази услуга е част от защитата на Windows. Изключването ѝ е типично за зловредни програми.",
+                    "Ако не си го направил ти, пусни я отново от Услуги и провери компютъра.", key + "|" + value));
+            return;
+        }
+
+        string command, where;
+        switch (kind)
+        {
+            case "task":
+                command = TaskCommand(Path.Combine(Environment.SystemDirectory, "Tasks", name));
+                where = "планирана задача " + name;
+                break;
+            case "startup":
+                command = name;
+                where = "папката Startup";
+                break;
+            case "service":
+                command = value;
+                where = "услуга " + name;
+                break;
+            case "winlogon":
+                command = value;
+                where = "Winlogon " + name;
+                break;
+            case "ifeo":
+                command = value;
+                where = $"подмяна на {name} (Image File Execution Options)";
+                break;
+            default:
+                command = value;
+                where = "регистъра (" + name[..name.LastIndexOf('|')].Replace("|", "") + ")";
+                break;
+        }
+        if (kind == "task" && command.Length == 0)
+            return;
+
+        var expanded = ExpandFor(command);
+        var risky = kind is "ifeo" or "winlogon" || Rules.IsUserWritable(expanded) ||
+                    Rules.DangerousCommand(expanded) != null ||
+                    Rules.Interpreters.Any(i => expanded.Contains(i, StringComparison.OrdinalIgnoreCase));
+        var label = kind switch
+        {
+            "service" => isNew ? "Нова услуга" : "Променена услуга",
+            "task" => isNew ? "Нова планирана задача" : "Променена планирана задача",
+            _ => isNew ? "Нов запис за старт с Windows" : "Променен запис за старт с Windows",
+        };
+        Bus.Raise(Make(risky ? Severity.Red : Severity.Yellow, learnable: !risky,
+            label + (risky ? " от рискова папка" : ""),
+            $"В {where}: {Rules.Cut(People.Short(command), 260)}",
+            "Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните.",
+            risky ? "Ако не си инсталирал нещо току-що, премахни записа и провери програмата."
+                  : "Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е.",
+            $"{kind}|{name}|{value}"));
+    }
+
+    private static string TaskCommand(string file)
+    {
+        try
+        {
+            var xml = XDocument.Load(file);
+            var exec = xml.Descendants().Where(e => e.Name.LocalName == "Exec").ToList();
+            return string.Join("; ", exec.Select(e =>
+                (e.Elements().FirstOrDefault(x => x.Name.LocalName == "Command")?.Value ?? "") + " " +
+                (e.Elements().FirstOrDefault(x => x.Name.LocalName == "Arguments")?.Value ?? ""))).Trim();
+        }
+        catch { return ""; }
+    }
+
+    private static Signal Make(Severity sev, bool learnable, string title, string what, string why, string todo, string key) => new()
+    {
+        Kind = "autorun", Severity = sev, Learnable = learnable,
+        Title = title, What = what, Why = why, Todo = todo, Key = "autorun|" + key,
+    };
+}
+
+// --- Windows Defender --------------------------------------------------------------------------------
+
+internal sealed class DefenderWatcher : Watcher
+{
+    public DefenderWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "defender";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        var scope = new ManagementScope(@"\\.\root\Microsoft\Windows\Defender");
+        using (var status = new ManagementObjectSearcher(scope,
+                   new ObjectQuery("SELECT AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected FROM MSFT_MpComputerStatus")))
+        {
+            foreach (ManagementObject o in status.Get())
+            {
+                look["status|антивирусът"] = Convert.ToString(o["AntivirusEnabled"]) ?? "";
+                look["status|защитата в реално време"] = Convert.ToString(o["RealTimeProtectionEnabled"]) ?? "";
+                look["status|защитата срещу промени"] = Convert.ToString(o["IsTamperProtected"]) ?? "";
+            }
+        }
+        using (var prefs = new ManagementObjectSearcher(scope,
+                   new ObjectQuery("SELECT ExclusionPath, ExclusionExtension, ExclusionProcess, ExclusionIpAddress FROM MSFT_MpPreference")))
+        {
+            foreach (ManagementObject o in prefs.Get())
+                foreach (var (prop, label) in new[] { ("ExclusionPath", "папка"), ("ExclusionExtension", "вид файл"), ("ExclusionProcess", "програма"), ("ExclusionIpAddress", "адрес") })
+                    if (o[prop] is string[] items)
+                        foreach (var item in items)
+                            if (!item.StartsWith("N/A", StringComparison.OrdinalIgnoreCase))
+                                look[$"exclusion|{label}|{item}"] = "1";
+        }
+        return look;
+    }
+
+    protected override void Added(string key, string value)
+    {
+        if (!key.StartsWith("exclusion|"))
+            return;
+        var parts = key.Split('|', 3);
+        Bus.Raise(new Signal
+        {
+            Kind = "defender", Severity = Severity.Red,
+            Title = "Ново изключение в Windows Defender",
+            What = $"Defender вече не проверява: {parts[1]} {People.Short(parts[2])}.",
+            Why = "Зловредните програми си добавят изключение, за да не бъдат хванати.",
+            Todo = "Ако не си го добавил ти, махни го от Защита на Windows → Изключения.",
+            Key = "defender|" + key,
+        });
+    }
+
+    protected override void Changed(string key, string before, string after)
+    {
+        if (!key.StartsWith("status|") || !before.Equals("True", StringComparison.OrdinalIgnoreCase) || after.Equals("True", StringComparison.OrdinalIgnoreCase))
+            return;
+        var what = key[7..];
+        Bus.Raise(new Signal
+        {
+            Kind = "defender", Severity = Severity.Red,
+            Title = $"Windows Defender: {what} е изключен{(what.StartsWith("защитата") ? "а" : "")}",
+            What = $"В Defender {what} вече не работи.",
+            Why = "Без нея компютърът е без антивирусна защита.",
+            Todo = "Включи я отново от Защита на Windows. Ако се изключва сама, провери компютъра.",
+            Key = "defender|" + key + "|" + after,
+        });
+    }
+}
+
+// --- Firewall -----------------------------------------------------------------------------------------
+
+internal sealed class FirewallWatcher : Watcher
+{
+    private const string Policy = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
+    public FirewallWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "firewall";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        foreach (var (profile, label) in new[] { ("DomainProfile", "домейн"), ("StandardProfile", "частна мрежа"), ("PublicProfile", "обществена мрежа") })
+        {
+            using var k = Registry.LocalMachine.OpenSubKey($@"{Policy}\{profile}");
+            look[$"profile|{label}"] = Convert.ToString(k?.GetValue("EnableFirewall") ?? 1) ?? "1";
+        }
+        using var rules = Registry.LocalMachine.OpenSubKey($@"{Policy}\FirewallRules");
+        foreach (var name in rules?.GetValueNames() ?? Array.Empty<string>())
+        {
+            if (rules!.GetValue(name) is not string data)
+                continue;
+            if (data.Contains("|Action=Allow|", StringComparison.OrdinalIgnoreCase) &&
+                data.Contains("|Dir=In|", StringComparison.OrdinalIgnoreCase) &&
+                data.Contains("|Active=TRUE|", StringComparison.OrdinalIgnoreCase) &&
+                !data.Contains("|Name=Messiah ", StringComparison.OrdinalIgnoreCase))
+                look["rule|" + name] = data;
+        }
+        return look;
+    }
+
+    private static string Field(string data, string name)
+    {
+        var m = Regex.Match(data, @"\|" + name + @"=([^|]*)\|", RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups[1].Value : "";
+    }
+
+    protected override void Added(string key, string value)
+    {
+        if (!key.StartsWith("rule|"))
+            return;
+        var app = Field(value, "App");
+        var name = Field(value, "Name");
+        var port = Field(value, "LPort");
+        Bus.Raise(new Signal
+        {
+            Kind = "firewall", Severity = Severity.Yellow, Learnable = true,
+            Title = "Ново разрешение за входящи връзки",
+            What = $"Защитната стена вече пуска връзки отвън към {(app.Length > 0 ? People.Short(ExpandFor(app)) : "всяка програма")}" +
+                   (port.Length > 0 ? $" на порт {port}" : "") + (name.Length > 0 ? $" (правило „{name}“)." : "."),
+            Why = "Всяко такова правило е врата към компютъра. Зловредните програми си отварят такива врати.",
+            Todo = "Ако току-що си инсталирал тази програма (игра, споделяне на файлове), това е нормално. Ако не — изтрий правилото.",
+            Key = "firewall|" + Path.GetFileName(app).ToLowerInvariant() + "|" + port,
+        });
+    }
+
+    protected override void Changed(string key, string before, string after)
+    {
+        if (key.StartsWith("profile|") && before != "0" && after == "0")
+            Bus.Raise(new Signal
+            {
+                Kind = "firewall", Severity = Severity.Red,
+                Title = "Защитната стена е изключена",
+                What = $"Защитната стена на Windows за {key[8..]} е изключена.",
+                Why = "Без нея всяка програма може да приема връзки отвън.",
+                Todo = "Включи я отново от Защита на Windows → Защитна стена.",
+                Key = "firewall|" + key + "|off",
+            });
+        else if (key.StartsWith("rule|"))
+            Added(key, after);
+    }
+}
+
+// --- Proxy ----------------------------------------------------------------------------------------------
+
+internal sealed class ProxyWatcher : Watcher
+{
+    public ProxyWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "proxy";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        foreach (var person in People.Profiles)
+        {
+            using var k = person.Hive?.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+            if (k == null)
+                continue;
+            var on = Convert.ToString(k.GetValue("ProxyEnable") ?? 0) == "1";
+            look[$"user|{person.Sid}"] = (on ? (k.GetValue("ProxyServer") as string ?? "") : "") + "|" + (k.GetValue("AutoConfigURL") as string ?? "");
+        }
+        using var w = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections");
+        if (w?.GetValue("WinHttpSettings") is byte[] bytes)
+            look["winhttp"] = Convert.ToHexString(bytes);
+        return look;
+    }
+
+    protected override void Added(string key, string value) => Changed(key, "|", value);
+
+    protected override void Changed(string key, string before, string after)
+    {
+        if (key == "winhttp")
+        {
+            Bus.Raise(new Signal
+            {
+                Kind = "proxy", Severity = Severity.Red,
+                Title = "Сменен е проксито на системата (WinHTTP)",
+                What = "Настройката, през която минават услугите на Windows към интернет, е сменена.",
+                Why = "През прокси някой може да вижда и променя трафика на компютъра.",
+                Todo = "Ако не си го направил ти (или фирмата ти), провери с „netsh winhttp show proxy“ и го върни.",
+                Key = "proxy|winhttp|" + after,
+            });
+            return;
+        }
+        var parts = after.Split('|');
+        var server = parts[0];
+        var pac = parts.Length > 1 ? parts[1] : "";
+        if (server.Length == 0 && pac.Length == 0)
+            return;
+        Bus.Raise(new Signal
+        {
+            Kind = "proxy", Severity = Severity.Red,
+            Title = "Включено е прокси",
+            What = server.Length > 0 ? $"Трафикът от браузъра минава през {server}." : $"Браузърът взима настройки за прокси от {pac}.",
+            Why = "През прокси някой може да вижда и променя какво отваряш, включително пароли на сайтове без защита.",
+            Todo = "Ако не си го включил ти, изключи го от Настройки → Мрежа и интернет → Прокси.",
+            Key = "proxy|" + after,
+        });
+    }
+}
+
+// --- DNS ---------------------------------------------------------------------------------------------------
+
+internal sealed class DnsWatcher : Watcher
+{
+    private static readonly HashSet<string> Known = new()
+    {
+        "8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "149.112.112.112", "208.67.222.222", "208.67.220.220",
+        "94.140.14.14", "94.140.15.15", "76.76.2.0", "76.76.10.0", "185.228.168.9", "185.228.169.9",
+        "2001:4860:4860::8888", "2001:4860:4860::8844", "2606:4700:4700::1111", "2606:4700:4700::1001", "2620:fe::fe",
+    };
+
+    public DnsWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "dns";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+            var servers = nic.GetIPProperties().DnsAddresses
+                .Where(a => !a.IsIPv6SiteLocal && !a.ToString().StartsWith("fec0:", StringComparison.OrdinalIgnoreCase))
+                .Select(a => a.ToString()).OrderBy(a => a).ToList();
+            if (servers.Count > 0)
+                look[nic.Name] = string.Join(", ", servers);
+        }
+        return look;
+    }
+
+    protected override void Added(string key, string value) => Changed(key, "", value);
+
+    protected override void Changed(string key, string before, string after)
+    {
+        var strange = after.Split(", ").Where(s => !Known.Contains(s) && !Rules.IsLocalAddress(s)).ToList();
+        Bus.Raise(new Signal
+        {
+            Kind = "dns", Severity = strange.Count > 0 ? Severity.Red : Severity.Yellow, Learnable = strange.Count == 0,
+            Title = strange.Count > 0 ? "DNS сочи към непознат сървър" : "Сменен DNS",
+            What = $"Мрежата „{key}“ ползва DNS {after}" + (before.Length > 0 ? $" (беше {before})." : "."),
+            Why = "DNS превежда имената на сайтовете в адреси. Подменен DNS може да те прати на фалшив сайт.",
+            Todo = strange.Count > 0
+                ? "Ако не си го задал ти, върни автоматичния DNS от настройките на мрежата и провери рутера."
+                : "Нормално е при смяна на Wi-Fi мрежа. Ако не си сменял мрежа, провери рутера.",
+            Key = "dns|" + after,
+        });
+    }
+}
+
+// --- hosts ----------------------------------------------------------------------------------------------------
+
+internal sealed class HostsWatcher : Watcher
+{
+    private static readonly string File = Path.Combine(Environment.SystemDirectory, @"drivers\etc\hosts");
+    public HostsWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "hosts";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        foreach (var raw in System.IO.File.ReadAllLines(File))
+        {
+            var line = raw.Split('#')[0].Trim();
+            if (line.Length > 0)
+                look[Regex.Replace(line, @"\s+", " ")] = "1";
+        }
+        return look;
+    }
+
+    protected override void Added(string key, string value)
+    {
+        var parts = key.Split(' ');
+        Bus.Raise(new Signal
+        {
+            Kind = "hosts", Severity = Severity.Red,
+            Title = "Нов ред във файла hosts",
+            What = parts.Length > 1 ? $"{string.Join(", ", parts.Skip(1))} вече води към {parts[0]}." : key,
+            Why = "Файлът hosts решава накъде водят имената на сайтовете, преди всичко останало. Така се подменят банки и пощи.",
+            Todo = "Ако не си го добавил ти, изтрий реда от C:\\Windows\\System32\\drivers\\etc\\hosts.",
+            Key = "hosts|" + key,
+        });
+    }
+}
+
+// --- Ports open to the network ------------------------------------------------------------------------------
+
+internal sealed class ListenWatcher : Watcher
+{
+    public ListenWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "listen";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        foreach (var (port, pid, _) in Native.Listeners())
+        {
+            var image = pid == 4 ? "System" : Native.ImagePath(pid);
+            if (image.Length == 0)
+                continue;
+            // Windows hands out high ports at random; the program is what matters there, not the number.
+            var portKey = port < 49152 ? port.ToString() : "динамичен";
+            look[$"{image.ToLowerInvariant()}|{portKey}"] = image;
+        }
+        return look;
+    }
+
+    protected override void Added(string key, string value)
+    {
+        var port = key[(key.LastIndexOf('|') + 1)..];
+        Bus.Raise(new Signal
+        {
+            Kind = "listen", Severity = Severity.Yellow, Learnable = true,
+            Title = $"{Path.GetFileName(value)} чака връзки от мрежата",
+            What = $"{People.Short(value)} отвори вход {(port == "динамичен" ? "на случаен порт" : "на порт " + port)} за други компютри.",
+            Why = "Програма, която слуша отвън, може да бъде управлявана от друг компютър.",
+            Todo = "Нормално е за игри, споделяне и програми за отдалечена работа, които познаваш. Ако не я познаваш, спри я.",
+            Key = "listen|" + key,
+            Process = Path.GetFileName(value), Image = value,
+        });
+    }
+}
+
+// --- Camera and microphone -------------------------------------------------------------------------------------
+
+internal sealed class CameraWatcher : Watcher
+{
+    private const string Store = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+    public CameraWatcher(SignalBus bus) : base(bus) { }
+    public override string Name => "camera";
+
+    protected override Dictionary<string, string> Look()
+    {
+        var look = new Dictionary<string, string>();
+        foreach (var person in People.Profiles)
+            foreach (var (cap, label) in new[] { ("webcam", "камерата"), ("microphone", "микрофона") })
+            {
+                using var root = person.Hive?.OpenSubKey($@"{Store}\{cap}");
+                if (root == null)
+                    continue;
+                foreach (var app in root.GetSubKeyNames())
+                {
+                    if (app == "NonPackaged")
+                    {
+                        using var np = root.OpenSubKey(app);
+                        foreach (var exe in np?.GetSubKeyNames() ?? Array.Empty<string>())
+                            Use(np!, exe, exe.Replace('#', '\\'), label, look);
+                    }
+                    else
+                        Use(root, app, app, label, look);
+                }
+            }
+        return look;
+    }
+
+    private static void Use(RegistryKey parent, string sub, string app, string label, Dictionary<string, string> look)
+    {
+        using var k = parent.OpenSubKey(sub);
+        if (k?.GetValue("LastUsedTimeStart") is long start && start != 0 && k.GetValue("LastUsedTimeStop") is long stop && stop == 0)
+            look[$"{label}|{app}"] = "on";
+    }
+
+    protected override void Added(string key, string value)
+    {
+        var label = key[..key.IndexOf('|')];
+        var app = key[(key.IndexOf('|') + 1)..];
+        Bus.Raise(new Signal
+        {
+            Kind = "camera", Severity = Severity.Yellow, Learnable = true,
+            Title = $"{Path.GetFileName(app)} използва {label}",
+            What = $"{People.Short(app)} включи {label}.",
+            Why = "Програма с достъп до камерата или микрофона може да те записва.",
+            Todo = "Нормално е по време на разговор. Ако не говориш с никого, спри програмата.",
+            Key = "camera|" + key,
+        });
+    }
+}

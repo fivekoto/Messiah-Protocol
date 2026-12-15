@@ -1,0 +1,123 @@
+using System.Text;
+
+namespace Messiah.Core;
+
+internal enum Severity { Gray = 0, Yellow = 1, Red = 2 }
+
+/// <summary>
+/// One thing worth knowing. Every signal answers: what happened, why it matters, what to do.
+/// The text comes from the rule, not from an AI.
+/// </summary>
+internal sealed class Signal
+{
+    public DateTime Time { get; init; } = DateTime.Now;
+    public required string Kind { get; init; }
+    public required Severity Severity { get; init; }
+    public required string Title { get; init; }
+    public required string What { get; init; }
+    public required string Why { get; init; }
+    public required string Todo { get; init; }
+
+    /// <summary>Identifies "the same thing" for dedupe and for "this is normal". Built from stable parts (program path, folder), not pids.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>Yellow "new thing" signals that the learning period may absorb. Red is never learned.</summary>
+    public bool Learnable { get; init; }
+
+    public int Pid { get; init; }
+    public string Process { get; init; } = "";
+    public string Image { get; init; } = "";
+    public Dictionary<string, string> Facts { get; init; } = new();
+
+    public static string SeverityName(Severity s) => s switch
+    {
+        Severity.Red => "ЧЕРВЕНО",
+        Severity.Yellow => "ЖЪЛТО",
+        _ => "СИВО",
+    };
+}
+
+/// <summary>Takes signals from every rule: drops what is normal here, learns during the first days, dedupes, stores and prints.</summary>
+internal sealed class SignalBus
+{
+    private static readonly TimeSpan Repeat = TimeSpan.FromMinutes(10);
+    private readonly Store store;
+    private readonly Func<Config> config;
+    private readonly Dictionary<string, DateTime> recent = new();
+    private readonly object gate = new();
+    private readonly StreamWriter? log;
+
+    public Store Store => store;
+
+    public SignalBus(Store store, Func<Config> config)
+    {
+        this.store = store;
+        this.config = config;
+        try { log = new StreamWriter(Paths.LogFile, append: true, new UTF8Encoding(false)) { AutoFlush = true }; } catch { }
+        if (store.GetState("installedAt") == null)
+            store.SetState("installedAt", DateTime.Now.ToString("O"));
+    }
+
+    public bool Learning
+    {
+        get
+        {
+            var since = store.GetState("installedAt");
+            return since != null && DateTime.Now - DateTime.Parse(since) < TimeSpan.FromDays(config().LearningDays);
+        }
+    }
+
+    public void Raise(Signal s)
+    {
+        if (config().IsOff(s.Kind))
+            return;
+        lock (gate)
+        {
+            if (store.IsNormal(s.Key))
+                return;
+            if (recent.TryGetValue(s.Key, out var last) && s.Time - last < Repeat)
+                return;
+            recent[s.Key] = s.Time;
+            if (recent.Count > 5000)
+                foreach (var old in recent.Where(kv => s.Time - kv.Value > Repeat).Select(kv => kv.Key).ToList())
+                    recent.Remove(old);
+
+            var learned = s.Learnable && s.Severity < Severity.Red && Learning;
+            if (learned)
+                store.MarkNormal(s.Key, "learned");
+            var id = store.AddSignal(s, learned);
+            Print(id, s, learned);
+        }
+    }
+
+    public void Info(string text) => Write(ConsoleColor.DarkGray, $"{DateTime.Now:HH:mm:ss} {text}");
+
+    private void Print(long id, Signal s, bool learned)
+    {
+        var color = learned ? ConsoleColor.DarkGray : s.Severity switch
+        {
+            Severity.Red => ConsoleColor.Red,
+            Severity.Yellow => ConsoleColor.Yellow,
+            _ => ConsoleColor.Gray,
+        };
+        var tag = learned ? "НАУЧЕНО" : Signal.SeverityName(s.Severity);
+        Write(color, $"{s.Time:HH:mm:ss} #{id} [{tag}] {s.Title}\n" +
+                     $"         Какво се случи:    {s.What}\n" +
+                     $"         Защо е важно:      {s.Why}\n" +
+                     $"         Какво да направиш: {s.Todo}");
+    }
+
+    private void Write(ConsoleColor color, string text)
+    {
+        lock (gate)
+        {
+            try { log?.WriteLine(text); } catch { }
+            if (!Environment.UserInteractive)
+                return;
+            var old = Console.ForegroundColor;
+            Console.ForegroundColor = color;
+            Console.WriteLine(text);
+            Console.ForegroundColor = old;
+        }
+    }
+}
