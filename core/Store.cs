@@ -1,0 +1,289 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace Messiah.Core;
+
+/// <summary>Messiah's memory: signals, process stories, what is normal here, and watcher snapshots.</summary>
+internal sealed class Store : IDisposable
+{
+    private readonly SqliteConnection db;
+    private readonly object gate = new();
+
+    public Store(string path, bool readOnly = false)
+    {
+        var cs = new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
+        }.ToString();
+        db = new SqliteConnection(cs);
+        db.Open();
+        if (readOnly)
+            return;
+        Exec("PRAGMA journal_mode=WAL;");
+        Exec("""
+            CREATE TABLE IF NOT EXISTS signals(
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              ts TEXT NOT NULL, kind TEXT NOT NULL, severity INTEGER NOT NULL, learned INTEGER NOT NULL DEFAULT 0,
+              pid INTEGER, process TEXT, image TEXT,
+              title TEXT, what TEXT, why TEXT, todo TEXT, facts TEXT, key TEXT);
+            CREATE INDEX IF NOT EXISTS signals_ts ON signals(ts);
+            CREATE TABLE IF NOT EXISTS stories(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, pid INTEGER, image TEXT, story TEXT);
+            CREATE TABLE IF NOT EXISTS normal(
+              key TEXT PRIMARY KEY, since TEXT NOT NULL, how TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS state(
+              name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS seen(
+              key TEXT PRIMARY KEY, since TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS measures(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
+              detail TEXT, active INTEGER NOT NULL DEFAULT 1, ended TEXT);
+            CREATE TABLE IF NOT EXISTS programs(
+              path TEXT PRIMARY KEY, size INTEGER NOT NULL, written TEXT NOT NULL, signer TEXT, checked TEXT NOT NULL);
+            """);
+        // Added after the first release: whether you have looked at the signal.
+        try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
+    }
+
+    private void Exec(string sql, params (string, object?)[] args)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var (n, v) in args)
+                cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    private T? Scalar<T>(string sql, params (string, object?)[] args)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var (n, v) in args)
+                cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+            var r = cmd.ExecuteScalar();
+            return r is null or DBNull ? default : (T)Convert.ChangeType(r, typeof(T));
+        }
+    }
+
+    public long AddSignal(Signal s, bool learned)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO signals(ts,kind,severity,learned,pid,process,image,title,what,why,todo,facts,key)
+                VALUES($ts,$kind,$sev,$learned,$pid,$process,$image,$title,$what,$why,$todo,$facts,$key);
+                SELECT last_insert_rowid();
+                """;
+            cmd.Parameters.AddWithValue("$ts", s.Time.ToString("O"));
+            cmd.Parameters.AddWithValue("$kind", s.Kind);
+            cmd.Parameters.AddWithValue("$sev", (int)s.Severity);
+            cmd.Parameters.AddWithValue("$learned", learned ? 1 : 0);
+            cmd.Parameters.AddWithValue("$pid", s.Pid);
+            cmd.Parameters.AddWithValue("$process", s.Process);
+            cmd.Parameters.AddWithValue("$image", s.Image);
+            cmd.Parameters.AddWithValue("$title", s.Title);
+            cmd.Parameters.AddWithValue("$what", s.What);
+            cmd.Parameters.AddWithValue("$why", s.Why);
+            cmd.Parameters.AddWithValue("$todo", s.Todo);
+            cmd.Parameters.AddWithValue("$facts", JsonSerializer.Serialize(s.Facts));
+            cmd.Parameters.AddWithValue("$key", s.Key);
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
+
+    public void AddStory(int pid, string image, string story) =>
+        Exec("INSERT INTO stories(ts,pid,image,story) VALUES($ts,$pid,$image,$story)",
+            ("$ts", DateTime.Now.ToString("O")), ("$pid", pid), ("$image", image), ("$story", story));
+
+    public bool IsNormal(string key) => Scalar<long>("SELECT COUNT(*) FROM normal WHERE key=$k", ("$k", key)) > 0;
+
+    public void MarkNormal(string key, string how) =>
+        Exec("INSERT OR IGNORE INTO normal(key,since,how) VALUES($k,$t,$h)", ("$k", key), ("$t", DateTime.Now.ToString("O")), ("$h", how));
+
+    /// <summary>"This is normal" for a stored signal. Returns its key, or null if there is no such signal.</summary>
+    public string? MarkSignalNormal(long id)
+    {
+        var key = Scalar<string>("SELECT key FROM signals WHERE id=$id", ("$id", id));
+        if (string.IsNullOrEmpty(key))
+            return null;
+        MarkNormal(key, "user");
+        return key;
+    }
+
+    /// <summary>True only the first time ever this key is seen on this computer.</summary>
+    public bool FirstTime(string key)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "INSERT OR IGNORE INTO seen(key, since) VALUES($k, $t)";
+            cmd.Parameters.AddWithValue("$k", key);
+            cmd.Parameters.AddWithValue("$t", DateTime.Now.ToString("O"));
+            return cmd.ExecuteNonQuery() == 1;
+        }
+    }
+
+    public (long Size, string Written, string? Signer)? GetProgram(string path)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT size, written, signer FROM programs WHERE path=$p";
+            cmd.Parameters.AddWithValue("$p", path.ToLowerInvariant());
+            using var r = cmd.ExecuteReader();
+            if (!r.Read())
+                return null;
+            return (r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2));
+        }
+    }
+
+    public void SetProgram(string path, long size, string written, string? signer) =>
+        Exec("INSERT OR REPLACE INTO programs(path, size, written, signer, checked) VALUES($p, $s, $w, $g, $c)",
+            ("$p", path.ToLowerInvariant()), ("$s", size), ("$w", written), ("$g", signer), ("$c", DateTime.Now.ToString("O")));
+
+    public string? GetState(string name) => Scalar<string>("SELECT value FROM state WHERE name=$n", ("$n", name));
+
+    public void SetState(string name, string value) =>
+        Exec("INSERT INTO state(name,value) VALUES($n,$v) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ("$n", name), ("$v", value));
+
+    public IEnumerable<string> RecentSignals(int count)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT id,ts,severity,learned,title,what,why,todo FROM signals ORDER BY id DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$n", count);
+            using var r = cmd.ExecuteReader();
+            var rows = new List<string>();
+            while (r.Read())
+            {
+                var sev = (Severity)r.GetInt32(2);
+                var learned = r.GetInt32(3) == 1 ? " (научено)" : "";
+                var ts = DateTime.Parse(r.GetString(1)).ToString("dd.MM HH:mm:ss");
+                rows.Add($"#{r.GetInt64(0)} {ts} [{Signal.SeverityName(sev)}]{learned} {r.GetString(4)}\n" +
+                         $"     Какво: {r.GetString(5)}\n     Защо:  {r.GetString(6)}\n     Какво да направиш: {r.GetString(7)}");
+            }
+            rows.Reverse();
+            return rows;
+        }
+    }
+
+    public IEnumerable<string> RecentStories(int count)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT story FROM stories ORDER BY id DESC LIMIT $n";
+            cmd.Parameters.AddWithValue("$n", count);
+            using var r = cmd.ExecuteReader();
+            var rows = new List<string>();
+            while (r.Read())
+                rows.Add(r.GetString(0));
+            rows.Reverse();
+            return rows;
+        }
+    }
+
+    // --- For the window ----------------------------------------------------------------------------
+
+    private List<Dictionary<string, object?>> Rows(string sql, params (string, object?)[] args)
+    {
+        lock (gate)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var (n, v) in args)
+                cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+            using var r = cmd.ExecuteReader();
+            var rows = new List<Dictionary<string, object?>>();
+            while (r.Read())
+            {
+                var row = new Dictionary<string, object?>();
+                for (var i = 0; i < r.FieldCount; i++)
+                    row[r.GetName(i)] = r.IsDBNull(i) ? null : r.GetValue(i);
+                rows.Add(row);
+            }
+            return rows;
+        }
+    }
+
+    private const string SignalColumns = "id, ts, kind, severity, learned, acked, pid, process, image, title, what, why, todo, facts, key";
+
+    /// <summary>Newest first. before: only older than this id (paging); after: only newer (polling).</summary>
+    public List<Dictionary<string, object?>> Signals(long before, long after, int limit, int minSeverity, bool withLearned)
+    {
+        var rows = Rows($"SELECT {SignalColumns} FROM signals WHERE ($b <= 0 OR id < $b) AND id > $a AND severity >= $s " +
+                        "AND ($l = 1 OR learned = 0) ORDER BY id DESC LIMIT $n",
+            ("$b", before), ("$a", after), ("$s", minSeverity), ("$l", withLearned ? 1 : 0), ("$n", Math.Clamp(limit, 1, 500)));
+        foreach (var row in rows)
+            row["normal"] = row["key"] is string k && IsNormal(k);
+        return rows;
+    }
+
+    public Dictionary<string, object?>? SignalById(long id) =>
+        Rows($"SELECT {SignalColumns} FROM signals WHERE id=$id", ("$id", id)).FirstOrDefault();
+
+    public long LastSignalId() => Scalar<long>("SELECT COALESCE(MAX(id), 0) FROM signals");
+
+    /// <summary>Red and yellow signals you have not looked at yet (learned ones never need you).</summary>
+    public (long Red, long Yellow) Attention() =>
+        (Scalar<long>("SELECT COUNT(*) FROM signals WHERE acked=0 AND learned=0 AND severity=2"),
+         Scalar<long>("SELECT COUNT(*) FROM signals WHERE acked=0 AND learned=0 AND severity=1"));
+
+    public void Ack(long id) =>
+        Exec(id > 0 ? "UPDATE signals SET acked=1 WHERE id=$id" : "UPDATE signals SET acked=1 WHERE acked=0", ("$id", id));
+
+    public List<Dictionary<string, object?>> NormalList() =>
+        Rows("SELECT n.key, n.since, n.how, (SELECT title FROM signals s WHERE s.key=n.key ORDER BY id DESC LIMIT 1) AS title " +
+             "FROM normal n ORDER BY n.since DESC");
+
+    public void NormalRemove(string key) => Exec("DELETE FROM normal WHERE key=$k", ("$k", key));
+
+    public long AddMeasure(string kind, string target, string detail)
+    {
+        Exec("INSERT INTO measures(ts, kind, target, detail) VALUES($t, $k, $g, $d)",
+            ("$t", DateTime.Now.ToString("O")), ("$k", kind), ("$g", target), ("$d", detail));
+        return Scalar<long>("SELECT MAX(id) FROM measures");
+    }
+
+    public List<Dictionary<string, object?>> Measures(bool activeOnly) =>
+        Rows("SELECT id, ts, kind, target, detail, active, ended FROM measures WHERE ($a = 0 OR active = 1) ORDER BY id DESC LIMIT 200",
+            ("$a", activeOnly ? 1 : 0));
+
+    public void EndMeasure(long id) =>
+        Exec("UPDATE measures SET active=0, ended=$t WHERE id=$id", ("$t", DateTime.Now.ToString("O")), ("$id", id));
+
+    public List<Dictionary<string, object?>> SeenWith(string prefix) =>
+        Rows("SELECT key, since FROM seen WHERE key LIKE $p ORDER BY since DESC", ("$p", prefix + "%"));
+
+    public List<Dictionary<string, object?>> StoriesFor(string image, int limit) =>
+        Rows("SELECT ts, pid, story FROM stories WHERE image=$i ORDER BY id DESC LIMIT $n", ("$i", image), ("$n", limit));
+
+    /// <summary>For the advisor (read only): has Messiah seen this program, address or key before, and how often.</summary>
+    public Dictionary<string, object?> Profile(string subject)
+    {
+        var like = "%" + subject.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%";
+        const string esc = " ESCAPE '!'";
+        var counts = Rows("SELECT severity, COUNT(*) AS n, MIN(ts) AS first, MAX(ts) AS last, SUM(learned) AS learned FROM signals " +
+                          "WHERE image=$s OR key LIKE $l" + esc + " GROUP BY severity", ("$s", subject), ("$l", like));
+        return new Dictionary<string, object?>
+        {
+            ["subject"] = subject,
+            ["signals"] = counts,
+            ["recent"] = Rows("SELECT id, ts, kind, severity, title FROM signals WHERE image=$s OR key LIKE $l" + esc +
+                              " ORDER BY id DESC LIMIT 5", ("$s", subject), ("$l", like)),
+            ["normal"] = Rows("SELECT key, since, how FROM normal WHERE key LIKE $l" + esc + " LIMIT 10", ("$l", like)),
+            ["seen"] = Rows("SELECT key, since FROM seen WHERE key LIKE $l" + esc + " ORDER BY since LIMIT 10", ("$l", like)),
+            ["program"] = Rows("SELECT size, written, signer, checked FROM programs WHERE path=$s", ("$s", subject)).FirstOrDefault(),
+        };
+    }
+
+    public void Dispose() => db.Dispose();
+}

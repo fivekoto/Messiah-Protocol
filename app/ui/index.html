@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+  <title>Messiah</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <aside class="side">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 6v9c0 8-6 13-12 15C10 28 4 23 4 15V6z"/></svg>
+      <span>Messiah</span>
+    </div>
+    <nav id="nav">
+      <button data-view="status"><span data-t="nav.status"></span></button>
+      <button data-view="signals"><span data-t="nav.signals"></span><b class="badge" id="badge" hidden></b></button>
+      <button data-view="programs"><span data-t="nav.programs"></span></button>
+      <button data-view="devices"><span data-t="nav.devices"></span></button>
+      <button data-view="settings"><span data-t="nav.settings"></span></button>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="offline" id="offline" hidden>
+      <strong data-t="offline.title"></strong>
+      <span data-t="offline.text"></span>
+    </div>
+    <section id="view"></section>
+  </main>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" hidden aria-modal="true" role="dialog"></aside>
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

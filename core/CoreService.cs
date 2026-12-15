@@ -1,0 +1,202 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Hosting;
+
+namespace Messiah.Core;
+
+/// <summary>The guard itself: ETW on its own thread, system watchers on a timer, heartbeat for "Messiah was stopped".</summary>
+internal sealed class CoreService : BackgroundService
+{
+    private readonly Store store;
+    private readonly SignalBus bus;
+    private readonly Guard guard;
+    private readonly EtwMonitor etw;
+    private readonly List<Watcher> watchers;
+    private readonly bool noEtw;
+    private Config config;
+    private DateTime configStamp;
+    private readonly object configGate = new();
+    private readonly Api api;
+
+    public Config Config => config;
+    public bool EtwRunning { get; private set; }
+    public DateTime StartedAt { get; } = DateTime.Now;
+
+    public CoreService(Options options)
+    {
+        noEtw = options.NoEtw;
+        Paths.EnsureDataDir();
+        config = Config.Load();
+        configStamp = StampOf(Paths.ConfigFile);
+        store = new Store(Paths.Database);
+        bus = new SignalBus(store, () => config);
+        guard = new Guard(() => config);
+        etw = new EtwMonitor(bus, store, guard, () => config);
+        watchers = new List<Watcher>
+        {
+            new AutorunWatcher(bus), new DefenderWatcher(bus), new FirewallWatcher(bus), new ProxyWatcher(bus),
+            new DnsWatcher(bus), new HostsWatcher(bus), new ListenWatcher(bus), new CameraWatcher(bus),
+            new GatewayWatcher(bus), new LanWatcher(bus), new WifiWatcher(bus), new RdpWatcher(bus), new DeviceWatcher(bus),
+        };
+        api = new Api(this, store, bus, etw, watchers);
+    }
+
+    /// <summary>A change from the window: written to config.json and in effect at once.</summary>
+    public void ChangeConfig(Action<Config> change)
+    {
+        lock (configGate)
+        {
+            var next = Config.Load();
+            change(next);
+            next.Save();
+            configStamp = StampOf(Paths.ConfigFile);
+            config = next;
+            guard.PlantBait();
+            CheckRulesOff();
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        bus.Info($"Messiah.Core {typeof(CoreService).Assembly.GetName().Version} · данни {Paths.DataDir}" +
+                 (bus.Learning ? $" · учи кое е нормално ({config.LearningDays} дни от инсталирането)" : ""));
+        CheckLastStop();
+        CheckRulesOff();
+        store.SetState("cleanStop", "0");
+        guard.PlantBait();
+
+        Thread? etwThread = null;
+        if (!noEtw)
+        {
+            etwThread = new Thread(() => RunEtw(stop)) { IsBackground = true, Name = "ETW" };
+            etwThread.Start();
+        }
+
+        var serving = api.Serve(stop);
+
+        var lastStats = Stopwatch.StartNew();
+        var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+        while (!stop.IsCancellationRequested)
+        {
+            ReloadConfig();
+            foreach (var w in watchers)
+                w.Tick(store);
+            store.SetState("heartbeat", DateTime.Now.ToString("O"));
+            if (lastStats.Elapsed > TimeSpan.FromMinutes(5))
+            {
+                var now = Process.GetCurrentProcess().TotalProcessorTime;
+                var pct = (now - cpu).TotalMilliseconds / lastStats.Elapsed.TotalMilliseconds / Environment.ProcessorCount * 100;
+                var (live, kept) = etw.Counts();
+                bus.Info($"Работи · процесор {pct:0.00}% · памет {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB · " +
+                         $"събития: файлове {etw.FileEvents}, мрежа {etw.NetEvents}, процеси {etw.ProcEvents} · изгубени {etw.Lost} · процеси {live}+{kept}");
+                cpu = now;
+                lastStats.Restart();
+            }
+            try { await Task.Delay(TimeSpan.FromSeconds(Math.Max(2, config.WatchSeconds)), stop); }
+            catch (TaskCanceledException) { break; }
+        }
+
+        etw.Stop();
+        etwThread?.Join(TimeSpan.FromSeconds(5));
+        await serving.ContinueWith(_ => { });
+        etw.SaveOpenStories();
+        store.SetState("cleanStop", "1");
+        bus.Info("Messiah.Core спря нормално.");
+    }
+
+    private void RunEtw(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                EtwRunning = true;
+                etw.Run();
+            }
+            catch (Exception ex)
+            {
+                bus.Info("ETW спря: " + ex.Message + ". Ново пускане след 5 s.");
+            }
+            EtwRunning = false;
+            if (!stop.IsCancellationRequested)
+                stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    /// <summary>Was Messiah stopped last time without saying goodbye? And was Windows running at that moment?</summary>
+    private void CheckLastStop()
+    {
+        var clean = store.GetState("cleanStop");
+        var beat = store.GetState("heartbeat");
+        if (clean != "0" || beat == null)
+            return;
+        var lastBeat = DateTime.Parse(beat);
+        var bootedAt = DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
+        var windowsWasRunning = lastBeat > bootedAt;
+        bus.Raise(new Signal
+        {
+            Kind = "messiah-stopped",
+            Severity = windowsWasRunning ? Severity.Red : Severity.Gray,
+            Title = windowsWasRunning ? "Messiah беше спрян" : "Messiah не спря нормално при последното изключване",
+            What = windowsWasRunning
+                ? $"Пазачът спря около {lastBeat:dd.MM HH:mm}, докато Windows работеше, без нормално спиране."
+                : $"Последният знак от пазача е в {lastBeat:dd.MM HH:mm}; после компютърът е бил изключен или рестартиран.",
+            Why = windowsWasRunning
+                ? "Зловредните програми често спират защитата, преди да действат."
+                : "Обикновено е спиране на тока, срив или принудително изключване.",
+            Todo = windowsWasRunning
+                ? "Ако не си го спрял ти, виж сигналите отпреди и след този час."
+                : "Нищо, ако помниш изключването.",
+            Key = "messiah-stopped|" + lastBeat.ToString("O"),
+        });
+    }
+
+    /// <summary>A rule turned off is said once, also when it was turned off while Messiah was not running.</summary>
+    private void CheckRulesOff()
+    {
+        var now = config.RulesOff.Where(k => Catalog.Find(k)?.CanTurnOff == true).Distinct().OrderBy(k => k).ToList();
+        var before = (store.GetState("rulesOff") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var kind in now.Except(before))
+        {
+            var rule = Catalog.Find(kind)!;
+            bus.Raise(new Signal
+            {
+                Kind = "rule-off", Severity = Severity.Yellow,
+                Title = $"Правилото „{rule.Name}“ е изключено",
+                What = $"Messiah вече не следи: {rule.Meaning}",
+                Why = "Изключено правило не вдига сигнали. Зловредна програма с права на администратор също може да го изключи.",
+                Todo = "Ако ти си го изключил, всичко е наред. Ако не — включи го отново от настройките.",
+                Key = $"rule-off|{kind}|{DateTime.Now:O}",
+            });
+        }
+        foreach (var kind in before.Except(now))
+            bus.Info($"Правилото „{Catalog.Find(kind)?.Name ?? kind}“ е включено отново.");
+        store.SetState("rulesOff", string.Join(",", now));
+    }
+
+    private void ReloadConfig()
+    {
+        lock (configGate)
+            ReloadConfigLocked();
+    }
+
+    private void ReloadConfigLocked()
+    {
+        var stamp = StampOf(Paths.ConfigFile);
+        if (stamp == configStamp)
+            return;
+        configStamp = stamp;
+        config = Config.Load();
+        guard.PlantBait();
+        bus.Info("Настройките са презаредени.");
+        CheckRulesOff();
+    }
+
+    private static DateTime StampOf(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+
+    public override void Dispose()
+    {
+        etw.Dispose();
+        store.Dispose();
+        base.Dispose();
+    }
+}

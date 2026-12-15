@@ -1,0 +1,287 @@
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Messiah.Core;
+
+/// <summary>
+/// The window talks to the guard through a local pipe. Only the Messiah window installed in Program Files
+/// (which only administrators can replace) is answered; every other program is turned away.
+/// </summary>
+internal sealed class Api
+{
+    public const string PipeName = "Messiah.Core";
+    public static readonly string WindowExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Messiah\Messiah.exe");
+
+    private readonly CoreService core;
+    private readonly Store store;
+    private readonly SignalBus bus;
+    private readonly EtwMonitor etw;
+    private readonly IReadOnlyList<Watcher> watchers;
+    private readonly Dictionary<string, Func<JsonObject, object?>> ops;
+    private DateTime idleAt = DateTime.MinValue;
+    private TimeSpan idle;
+
+    public Api(CoreService core, Store store, SignalBus bus, EtwMonitor etw, IReadOnlyList<Watcher> watchers)
+    {
+        this.core = core;
+        this.store = store;
+        this.bus = bus;
+        this.etw = etw;
+        this.watchers = watchers;
+        etw.Idle = () => DateTime.Now - idleAt < TimeSpan.FromMinutes(2) ? idle + (DateTime.Now - idleAt) : null;
+        ops = new()
+        {
+            ["status"] = Status,
+            ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned")),
+            ["signal"] = a => store.SignalById(Long(a, "id")),
+            ["ack"] = a => { store.Ack(Long(a, "id")); return true; },
+            ["normal"] = a => store.MarkSignalNormal(Long(a, "id")),
+            ["normalList"] = _ => store.NormalList(),
+            ["unnormal"] = a => { store.NormalRemove(Str(a, "key")); return true; },
+            ["programs"] = _ => etw.Programs(),
+            ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
+            ["devices"] = _ => Devices(),
+            ["rules"] = _ => Catalog.All.Select(r => new { r.Kind, r.Name, r.Meaning, r.CanTurnOff, On = !core.Config.IsOff(r.Kind) }),
+            ["setRule"] = SetRule,
+            ["guards"] = _ => core.Config.Guards,
+            ["addGuard"] = AddGuard,
+            ["removeGuard"] = a => { core.ChangeConfig(c => c.Guards.RemoveAll(g => g.Path.Equals(Str(a, "path"), StringComparison.OrdinalIgnoreCase))); return true; },
+            ["setGuardKill"] = a => { core.ChangeConfig(c => c.Guards.Where(g => g.Path.Equals(Str(a, "path"), StringComparison.OrdinalIgnoreCase)).ToList().ForEach(g => g.Kill = Bool(a, "kill"))); return true; },
+            ["kill"] = a => Reactions.Kill((int)Long(a, "pid"), store, bus),
+            ["block"] = a => Reactions.Block(Str(a, "image"), store, bus),
+            ["unblock"] = a => Reactions.Unblock(Long(a, "id"), store, bus),
+            ["measures"] = a => store.Measures(Bool(a, "active")),
+            // For the advisor and MCP: facts only, nothing here changes anything.
+            ["aiSignal"] = AiSignal,
+            ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
+            ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException("Твърде кратко."),
+            ["idle"] = a => { idle = TimeSpan.FromSeconds(Long(a, "seconds")); idleAt = DateTime.Now; return true; },
+        };
+    }
+
+    // --- Requests ---------------------------------------------------------------------------------
+
+    private object Status(JsonObject _)
+    {
+        var (red, yellow) = store.Attention();
+        var installed = DateTime.TryParse(store.GetState("installedAt"), out var at) ? at : DateTime.Now;
+        return new
+        {
+            Version = typeof(Api).Assembly.GetName().Version?.ToString(3),
+            Red = red, Yellow = yellow, LastId = store.LastSignalId(),
+            Learning = bus.Learning,
+            LearningUntil = installed.AddDays(core.Config.LearningDays).ToString("O"),
+            Watching = core.EtwRunning,
+            Lost = etw.Lost,
+            Events = etw.FileEvents + etw.NetEvents + etw.ProcEvents,
+            Problems = watchers.Where(w => w.Error != null).Select(w => new { w.Name, w.Error }),
+            RulesOff = core.Config.RulesOff.Count(k => Catalog.Find(k)?.CanTurnOff == true),
+            Measures = store.Measures(true).Count,
+            Guards = core.Config.Guards.Count,
+            Since = core.StartedAt.ToString("O"),
+        };
+    }
+
+    private object? AiSignal(JsonObject a)
+    {
+        if (store.SignalById(Long(a, "id")) is not { } s)
+            return null;
+        var kind = s["kind"] as string ?? "";
+        var image = s["image"] as string ?? "";
+        var rule = Catalog.Find(kind);
+        return new Dictionary<string, object?>
+        {
+            ["signal"] = s,
+            ["rule"] = rule == null ? null : new { rule.Name, rule.Meaning },
+            ["normal"] = s["key"] is string k && store.IsNormal(k),
+            ["program"] = image.Length > 0 ? AiProgram(s["pid"] is long pid ? (int)pid : 0, null, image) : null,
+        };
+    }
+
+    private object AiProgram(int pid, string? start, string? image)
+    {
+        var story = pid > 0 ? etw.Story(pid, start) : null;
+        image ??= story?["image"] as string;
+        return new Dictionary<string, object?>
+        {
+            ["story"] = story,
+            ["earlier"] = story == null && !string.IsNullOrEmpty(image) ? store.StoriesFor(image, 3) : null,
+            ["here"] = string.IsNullOrEmpty(image) ? null : store.Profile(image),
+        };
+    }
+
+    private object SetRule(JsonObject a)
+    {
+        var kind = Str(a, "kind");
+        if (Catalog.Find(kind) is not { CanTurnOff: true })
+            throw new InvalidOperationException("Това правило не може да се изключва.");
+        var on = Bool(a, "on");
+        core.ChangeConfig(c =>
+        {
+            c.RulesOff.RemoveAll(k => k == kind);
+            if (!on) c.RulesOff.Add(kind);
+        });
+        return true;
+    }
+
+    private object AddGuard(JsonObject a)
+    {
+        var path = Path.GetFullPath(Str(a, "path")).TrimEnd('\\');
+        if (path.Length < 4 || !Directory.Exists(path))
+            throw new InvalidOperationException("Няма такава папка.");
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase) || path.Length <= 3 ||
+            People.Profiles.Any(p => p.Home.TrimEnd('\\').Equals(path, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Тази папка е твърде голяма или е част от Windows. Избери по-конкретна папка.");
+        core.ChangeConfig(c =>
+        {
+            if (!c.Guards.Any(g => g.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
+                c.Guards.Add(new GuardFolder { Path = path, Kill = Bool(a, "kill"), Canary = true });
+        });
+        return true;
+    }
+
+    private object Devices()
+    {
+        var now = JsonSerializer.Deserialize<Dictionary<string, string>>(store.GetState("look:lan") ?? "{}") ?? new();
+        var routers = JsonSerializer.Deserialize<Dictionary<string, string>>(store.GetState("look:gateway") ?? "{}") ?? new();
+        var since = store.SeenWith("lan|").ToDictionary(r => ((string)r["key"]!)[4..], r => (string?)r["since"]);
+        var nets = now.Keys.Select(k => k[..k.LastIndexOf('|')]).Concat(routers.Keys.Where(k => k.StartsWith("router|")).Select(k => k.Split('|')[1])).Distinct().ToList();
+        var list = new List<object>();
+        foreach (var key in since.Keys.Concat(now.Keys).Distinct())
+        {
+            var net = key[..key.LastIndexOf('|')];
+            if (!nets.Contains(net))
+                continue; // only the networks you are on now
+            var mac = key[(key.LastIndexOf('|') + 1)..];
+            list.Add(new
+            {
+                Net = net, Mac = mac, Ip = now.GetValueOrDefault(key), Online = now.ContainsKey(key),
+                Maker = Oui.Maker(mac), Since = since.GetValueOrDefault(key),
+                Normal = store.IsNormal("lan-device|" + key),
+            });
+        }
+        var gateways = routers.Where(kv => kv.Key.StartsWith("router|")).Select(kv =>
+        {
+            var p = kv.Key.Split('|');
+            return new { Net = p[1], Ip = p[2], Mac = kv.Value, Maker = Oui.Maker(kv.Value) };
+        });
+        return new { Networks = nets, Routers = gateways, Devices = list };
+    }
+
+    private static long Long(JsonObject a, string name, long fallback = 0) =>
+        a[name] is JsonValue v && v.TryGetValue<long>(out var n) ? n : fallback;
+    private static bool Bool(JsonObject a, string name) => a[name] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    private static string Str(JsonObject a, string name) =>
+        a[name]?.GetValue<string>() ?? throw new ArgumentException($"Липсва „{name}“.");
+
+    // --- The pipe ---------------------------------------------------------------------------------
+
+    private static readonly JsonSerializerOptions Out = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public async Task Serve(CancellationToken stop)
+    {
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        // Nobody from the network.
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
+
+        while (!stop.IsCancellationRequested)
+        {
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, 8, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous, 0, 0, security);
+                await pipe.WaitForConnectionAsync(stop);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex)
+            {
+                bus.Info("Каналът към прозореца: " + ex.Message);
+                await Task.Delay(2000, stop).ContinueWith(_ => { });
+                continue;
+            }
+            _ = Task.Run(() => Talk(pipe, stop), stop);
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out int pid);
+
+    private async Task Talk(NamedPipeServerStream pipe, CancellationToken stop)
+    {
+        await using var _ = pipe;
+        var client = GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid) ? Native.ImagePath(pid) : "";
+        if (!client.Equals(WindowExe, StringComparison.OrdinalIgnoreCase))
+        {
+            bus.Info($"Отказана връзка от {(client.Length > 0 ? client : "непозната програма")}: само прозорецът на Messiah говори с пазача.");
+            return;
+        }
+        using var reader = new StreamReader(pipe, new UTF8Encoding(false));
+        await using var writer = new StreamWriter(pipe, new UTF8Encoding(false)) { AutoFlush = true };
+        while (!stop.IsCancellationRequested && pipe.IsConnected)
+        {
+            string? line;
+            try { line = await reader.ReadLineAsync(stop); }
+            catch { return; }
+            if (line == null)
+                return;
+            JsonNode? id = null;
+            string reply;
+            try
+            {
+                var req = JsonNode.Parse(line)!.AsObject();
+                id = req["id"]?.DeepClone();
+                var op = req["op"]?.GetValue<string>() ?? "";
+                var args = req["args"] as JsonObject ?? new JsonObject();
+                if (!ops.TryGetValue(op, out var handler))
+                    throw new InvalidOperationException("Непозната заявка: " + op);
+                var data = handler(args);
+                reply = JsonSerializer.Serialize(new { id, ok = true, data }, Out);
+            }
+            catch (Exception ex)
+            {
+                reply = JsonSerializer.Serialize(new { id, ok = false, error = ex.Message }, Out);
+            }
+            try { await writer.WriteLineAsync(reply); }
+            catch { return; }
+        }
+    }
+}
+
+/// <summary>Maker of a network card from the first half of its address (oui.txt next to the program).</summary>
+internal static class Oui
+{
+    private static readonly Lazy<Dictionary<string, string>> Table = new(() =>
+    {
+        var t = new Dictionary<string, string>();
+        var file = Path.Combine(AppContext.BaseDirectory, "oui.txt");
+        if (File.Exists(file))
+            foreach (var line in File.ReadLines(file))
+                if (line.Length > 7 && line[6] == ' ')
+                    t[line[..6].ToUpperInvariant()] = line[7..].Trim();
+        return t;
+    });
+
+    public static string? Maker(string mac)
+    {
+        var hex = mac.Replace("-", "").Replace(":", "").ToUpperInvariant();
+        if (hex.Length < 6)
+            return null;
+        if ((Convert.ToByte(hex[..2], 16) & 2) != 0)
+            return "сменящ се адрес (телефон или лаптоп)";
+        return Table.Value.GetValueOrDefault(hex[..6]);
+    }
+}

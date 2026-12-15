@@ -1,0 +1,667 @@
+using Microsoft.Diagnostics.Tracing;
+using Microsoft.Diagnostics.Tracing.Parsers;
+using Microsoft.Diagnostics.Tracing.Parsers.Kernel;
+using Microsoft.Diagnostics.Tracing.Session;
+
+namespace Messiah.Core;
+
+/// <summary>
+/// Watches the machine through ETW (Windows' own event stream): process starts, file opens/changes,
+/// network sends. Turns them into process stories and signals.
+/// </summary>
+internal sealed class EtwMonitor : IDisposable
+{
+    public const string SessionName = "Messiah-Core";
+
+    // IoStatus.Information of a finished create request.
+    private const ulong FileSuperseded = 0, FileOpened = 1, FileCreated = 2, FileOverwritten = 3;
+    private const int FileDirectoryFile = 0x1;
+
+    private readonly SignalBus bus;
+    private readonly Store store;
+    private readonly Guard guard;
+    private readonly Func<Config> config;
+    private readonly object gate = new();
+    private readonly Dictionary<int, Proc> live = new();
+    private readonly List<Proc> dead = new();
+    private readonly Dictionary<ulong, (Proc P, string Path)> pendingCreates = new();
+    // "Open, or create if missing": a read only if the file was already there.
+    private readonly Dictionary<ulong, (Proc P, string Path)> pendingOpenIf = new();
+    private readonly int ownPid = Environment.ProcessId;
+    private TraceEventSession? session;
+    private DateTime lastPrune = DateTime.UtcNow;
+
+    public long FileEvents, NetEvents, ProcEvents;
+
+    private readonly Inspector inspector;
+
+    /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
+    public Func<TimeSpan?> Idle { get; set; } = () => null;
+    private static readonly TimeSpan Away = TimeSpan.FromMinutes(5);
+
+    public EtwMonitor(SignalBus bus, Store store, Guard guard, Func<Config> config)
+    {
+        inspector = new Inspector(bus);
+        this.bus = bus;
+        this.store = store;
+        this.guard = guard;
+        this.config = config;
+    }
+
+    public int Lost
+    {
+        get { try { return session?.EventsLost ?? 0; } catch { return -1; } }
+    }
+
+    /// <summary>Blocks until Stop. Runs on its own thread.</summary>
+    public void Run()
+    {
+        session = new TraceEventSession(SessionName) { StopOnDispose = true };
+        // A private kernel session (Windows 8+): it does not take "NT Kernel Logger" away from other tools.
+        session.EnableKernelProvider(
+            KernelTraceEventParser.Keywords.Process |
+            KernelTraceEventParser.Keywords.Thread |
+            KernelTraceEventParser.Keywords.FileIOInit |
+            KernelTraceEventParser.Keywords.FileIO |
+            KernelTraceEventParser.Keywords.NetworkTCPIP);
+
+        var k = session.Source.Kernel;
+        k.ProcessStart += OnProcessStart;
+        k.ProcessDCStart += OnProcessStart;
+        k.ProcessStop += OnProcessStop;
+        k.FileIOCreate += OnCreate;
+        k.FileIOOperationEnd += OnOpEnd;
+        k.FileIOWrite += d => OnChange(d.ProcessID, d.FileName, "write");
+        k.FileIORename += d => OnChange(d.ProcessID, d.FileName, "rename");
+        k.FileIODelete += d => OnChange(d.ProcessID, d.FileName, "delete");
+        k.TcpIpSend += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
+        k.TcpIpSendIPV6 += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
+        session.Source.Process();
+    }
+
+    public void Stop()
+    {
+        try { session?.Stop(); } catch { }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        session?.Dispose();
+        inspector.Dispose();
+    }
+
+    // --- Processes ---------------------------------------------------------------------------------
+
+    private Proc Get(int pid)
+    {
+        if (live.TryGetValue(pid, out var p))
+            return p;
+        p = new Proc { Pid = pid, Start = DateTime.Now, Image = pid == 4 ? "System" : Native.ImagePath(pid) };
+        live[pid] = p;
+        return p;
+    }
+
+    private void OnProcessStart(ProcessTraceData d)
+    {
+        Interlocked.Increment(ref ProcEvents);
+        lock (gate)
+        {
+            var image = d.ImageFileName;
+            // The kernel event has only the file name; the full path comes from the process itself.
+            if (!image.Contains('\\'))
+            {
+                var full = Native.ImagePath(d.ProcessID);
+                // A process that is gone already (or protected) still names its file in the command line.
+                if (full.Length == 0)
+                    full = Rules.ImageFromCommandLine(d.CommandLine ?? "", image);
+                if (full.Length > 0) image = full;
+            }
+            var p = new Proc
+            {
+                Pid = d.ProcessID,
+                ParentPid = d.ParentID,
+                Image = image,
+                CommandLine = d.CommandLine ?? "",
+                Start = d.TimeStamp,
+            };
+            if (live.TryGetValue(d.ParentID, out var parent))
+            {
+                p.Parent = parent;
+                parent.Children.Add(p);
+            }
+            p.Ai = Rules.IsAiTool(p.Image, p.CommandLine) ? p : p.Parent?.Ai;
+            live[d.ProcessID] = p;
+
+            // Already running when Messiah started: remember only.
+            inspector.Started(p, baseline: d.Opcode != TraceEventOpcode.Start);
+            if (d.Opcode != TraceEventOpcode.Start)
+                return;
+            OnNewProcess(p);
+            Prune();
+        }
+    }
+
+    private void OnNewProcess(Proc p)
+    {
+        var parent = p.Parent;
+        var interp = Rules.Interpreters.Contains(p.Name);
+
+        var hidden = Rules.HiddenCommand(p.CommandLine);
+        if (hidden != null)
+        {
+            // Many programs (installers, editors, AI tools) hide ordinary commands this way, so show the text
+            // and go red only when the hidden text itself is dangerous.
+            var inner = Rules.DangerousCommand(hidden);
+            bus.Raise(new Signal
+            {
+                Kind = inner != null ? "command" : "hidden", Severity = inner != null ? Severity.Red : Severity.Yellow, Learnable = inner == null,
+                Title = inner != null ? $"{p.Name} изпълни скрита опасна команда" : $"{p.Name} изпълни скрита команда",
+                What = $"{p.Chain()} пусна PowerShell с кодиран текст. Разчетен: {Rules.Cut(hidden.Trim(), 300)}" +
+                       (inner != null ? $" ({inner.Value.Text})." : ""),
+                Why = "Кодираният текст не се вижда в списъка с процеси. Така зловредните програми крият какво правят.",
+                Todo = inner != null
+                    ? "Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала."
+                    : "Прочети разчетения текст. Ако програмата, която го пусна, е позната, натисни „Това е нормално“.",
+                Key = $"hidden|{parent?.KeyImage}|{inner?.Text}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+        else if (Rules.DangerousCommand(p.CommandLine) is { } danger)
+        {
+            bus.Raise(new Signal
+            {
+                Kind = "command", Severity = danger.Sev,
+                Title = $"{p.Name} изпълни опасна команда",
+                What = $"{p.Chain()}: {danger.Text}.",
+                Why = "Така зловредни програми свалят и пускат код, без да оставят файл, или отслабват защитата.",
+                Todo = "Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала.",
+                Key = $"command|{parent?.KeyImage}|{danger.Text}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+
+        if (Rules.IsRemoteTool(p.Name))
+        {
+            bus.Raise(new Signal
+            {
+                Kind = "remote-tool", Severity = Severity.Yellow, Learnable = true,
+                Title = $"Пусната е програма за отдалечен достъп: {p.Name}",
+                What = $"{parent?.Chain() ?? "Непознат процес"} пусна {People.Short(p.Image)}.",
+                Why = "С такава програма някой друг може да вижда екрана ти и да управлява компютъра. Измамници по телефона искат точно това.",
+                Todo = "Ако някой те е помолил по телефона да я пуснеш, затвори я веднага. Ако я ползваш ти, натисни „Това е нормално“.",
+                Key = $"remote-tool|{Rules.Stable(p.Image)}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+
+        if (parent != null && interp && Rules.DocumentOpeners.Contains(parent.Name))
+        {
+            var browser = Rules.Browsers.Contains(parent.Name);
+            bus.Raise(new Signal
+            {
+                Kind = "from-document", Severity = Severity.Red,
+                Title = $"{parent.Name} пусна {p.Name}",
+                What = $"{(browser ? "Браузърът" : "Програмата за поща/документи")} {parent.Name} стартира {p.Name}: {Rules.Cut(p.CommandLine, 200)}",
+                Why = "Така работят заразените прикачени файлове и страници: документът пуска команда.",
+                Todo = "Спри процеса. Затвори документа или страницата и не разрешавай макроси.",
+                Key = $"from-document|{parent.KeyImage}|{p.Name}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+
+        if (interp && p.Ai != null && p.Ai != p)
+        {
+            bus.Raise(new Signal
+            {
+                Kind = "ai-script", Severity = Severity.Gray,
+                Title = $"{p.Ai.Name} пусна {p.Name}",
+                What = $"{p.Chain()}: {Rules.Cut(p.CommandLine, 200)}",
+                Why = "ИИ инструмент изпълнява команди на компютъра. Messiah следи какво пипат.",
+                Todo = "Нищо, ако работиш с този инструмент. Messiah ще вдигне сигнал, ако скриптът стигне до лични файлове или тайни.",
+                Key = $"ai-script|{p.Ai.KeyImage}|{p.Name}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+        else if (interp && parent != null && parent.Ai == null && !Rules.Interpreters.Contains(parent.Name) &&
+                 Rules.IsUserWritable(parent.Image))
+        {
+            bus.Raise(new Signal
+            {
+                Kind = "script", Severity = Severity.Yellow, Learnable = true,
+                Title = $"{parent.Name} пусна {p.Name}",
+                What = $"Програма извън Program Files ({People.Short(parent.Image)}) стартира {p.Name}: {Rules.Cut(p.CommandLine, 200)}",
+                Why = "Инсталирани от теб програми и скриптове могат да пускат команди, които не виждаш.",
+                Todo = "Ако познаваш програмата, натисни „Това е нормално“. Ако не, виж какво е пипнал скриптът.",
+                Key = $"script|{parent.KeyImage}|{p.Name}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+
+        if (Rules.IsTempOrDownloads(p.Image))
+        {
+            bus.Raise(new Signal
+            {
+                Kind = "new-program", Severity = Severity.Yellow, Learnable = true,
+                Title = $"Пусната програма от {(p.Image.Contains(@"\Downloads\", StringComparison.OrdinalIgnoreCase) ? "Изтеглени" : "временна папка")}",
+                What = $"{People.Short(p.Image)} е стартирана от {parent?.Chain() ?? "непознат"}.",
+                Why = "Изтеглени файлове и програми от временни папки са най-честият начин да се зарази компютър.",
+                Todo = "Ако не знаеш какво е, спри я и не я пускай отново.",
+                Key = $"new-program|{p.KeyImage}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+    }
+
+    private void OnProcessStop(ProcessTraceData d)
+    {
+        Interlocked.Increment(ref ProcEvents);
+        lock (gate)
+        {
+            if (!live.Remove(d.ProcessID, out var p))
+                return;
+            p.End = d.TimeStamp;
+            if (p.Acted || p.Children.Any(c => c.Acted) || (p.Ai != null && Rules.Interpreters.Contains(p.Name)))
+            {
+                dead.Add(p);
+                if (p.Acted)
+                    store.AddStory(p.Pid, p.Image, p.Story("приключи"));
+            }
+        }
+    }
+
+    /// <summary>Forget finished processes after 30 minutes.</summary>
+    private void Prune()
+    {
+        if (DateTime.UtcNow - lastPrune < TimeSpan.FromMinutes(1))
+            return;
+        lastPrune = DateTime.UtcNow;
+        dead.RemoveAll(p => p.End != null && DateTime.Now - p.End.Value > TimeSpan.FromMinutes(30));
+        if (pendingCreates.Count > 20000)
+            pendingCreates.Clear();
+        if (pendingOpenIf.Count > 20000)
+            pendingOpenIf.Clear();
+    }
+
+    // --- Files -------------------------------------------------------------------------------------
+
+    private void OnCreate(FileIOCreateTraceData d)
+    {
+        Interlocked.Increment(ref FileEvents);
+        var path = d.FileName;
+        var pid = d.ProcessID;
+        if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path))
+            return;
+        // A folder named with a trailing "\" is a folder, not a file. Listing a folder shows names, not contents:
+        // not even a guarded one counts (the bait file catches programs that sweep everything).
+        if (path.EndsWith('\\'))
+            return;
+        // file.txt:Zone.Identifier is the "downloaded from the internet" note Windows keeps next to a file, not its contents.
+        var stream = path.IndexOf(':', 2);
+        if (stream > 0)
+        {
+            if (path.EndsWith(":Zone.Identifier", StringComparison.OrdinalIgnoreCase))
+                return;
+            path = path[..stream];
+        }
+        var personal = Rules.IsPersonalData(path);
+        var guarded = guard.Match(path, d.TimeStamp);
+        if (!personal && guarded == null && !Rules.MaybeSecret(path))
+            return;
+        // Opening a folder (to list it or watch it) is not reading a file.
+        if (((int)d.CreateOptions & FileDirectoryFile) != 0)
+            return;
+
+        lock (gate)
+        {
+            var p = Get(pid);
+            if (guarded is { } g)
+                OnGuard(p, path, g.Folder, g.Bait);
+            // Only a create that may replace the file can be a change (supersede, overwrite, overwrite-if, open-if);
+            // a plain open for reading is not.
+            var disposition = (int)d.CreateDisposition;
+            if (personal && disposition is 0 or 2 or 3 or 4 or 5)
+                pendingCreates[d.IrpPtr] = (p, path);
+            if (Rules.Readers.Contains(p.Name))
+                return;
+            // Creating or overwriting a file is writing, not reading (a download, a save).
+            if (disposition is 0 or 2 or 4 or 5)
+                return;
+            if (disposition == 3)
+            {
+                pendingOpenIf[d.IrpPtr] = (p, path);
+                return;
+            }
+            Read(p, path, personal);
+        }
+    }
+
+    /// <summary>A program opened an existing file to read it.</summary>
+    private void Read(Proc p, string path, bool personal)
+    {
+        // Its own work is not your data: a file it made, or made and renamed (a browser's download.tmp → name.txt).
+        if (p.Created.Contains(path) || OwnRenamedHere(p, path))
+            return;
+        // A folder opened by its name alone (no trailing "\", no folder flag) is still a folder.
+        if (Path.GetExtension(path).Length == 0 && Directory.Exists(path))
+            return;
+        if (Rules.Secret(path, p.Name) is { } secret)
+            OnSecret(p, path, secret);
+        else if (personal && p.Personal.Add(path))
+            OnPersonalRead(p, path);
+    }
+
+    private static bool OwnRenamedHere(Proc p, string path)
+    {
+        var dir = Path.GetDirectoryName(path) ?? "";
+        if (!p.OwnRenamed.TryGetValue(dir, out var at) || DateTime.Now - at > TimeSpan.FromSeconds(30))
+            return false;
+        // Only a file that came into being while this program was running can be the renamed one.
+        try
+        {
+            if (File.GetCreationTime(path) < p.Start)
+                return false;
+        }
+        catch { return false; }
+        p.Created.Add(path);
+        return true;
+    }
+
+    /// <summary>The create finished: was the file new, or an existing one that got overwritten?</summary>
+    private void OnOpEnd(FileIOOpEndTraceData d)
+    {
+        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0)
+            return;
+        lock (gate)
+        {
+            if (pendingOpenIf.Remove(d.IrpPtr, out var open))
+            {
+                if (d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
+                    Read(open.P, open.Path, Rules.IsPersonalData(open.Path));
+                else if (d.NtStatus == 0 && (ulong)d.ExtraInfo == FileCreated)
+                    open.P.Created.Add(open.Path);
+            }
+            if (!pendingCreates.Remove(d.IrpPtr, out var hit) || d.NtStatus != 0)
+                return;
+            var info = (ulong)d.ExtraInfo;
+            if (info == FileCreated)
+                hit.P.Created.Add(hit.Path);
+            else if ((info == FileOverwritten || info == FileSuperseded) && !hit.P.Created.Contains(hit.Path))
+                Change(hit.P, hit.Path, "overwrite");
+        }
+    }
+
+    private void OnChange(int pid, string? path, string how)
+    {
+        Interlocked.Increment(ref FileEvents);
+        if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path) || !Rules.IsPersonalData(path))
+            return;
+        lock (gate)
+        {
+            var p = Get(pid);
+            if (p.Created.Contains(path))
+            {
+                if (how == "rename")
+                    p.OwnRenamed[Path.GetDirectoryName(path) ?? ""] = DateTime.Now;
+            }
+            else
+                Change(p, path, how);
+        }
+    }
+
+    private void OnPersonalRead(Proc p, string path)
+    {
+        foreach (var a in p.SelfAndAncestors())
+            a.TreeRead++;
+        var cfg = config();
+        var now = DateTime.Now;
+        p.RecentPersonal.Enqueue(now);
+        while (p.RecentPersonal.Count > 0 && now - p.RecentPersonal.Peek() > TimeSpan.FromSeconds(cfg.SweepSeconds))
+            p.RecentPersonal.Dequeue();
+
+        if (!p.SweepRaised && p.RecentPersonal.Count >= cfg.SweepFiles)
+        {
+            p.SweepRaised = true;
+            var risky = (Rules.Interpreters.Contains(p.Name) && p.Ai != null) || Rules.IsTempOrDownloads(p.Image);
+            var label = People.Label(path) ?? "лични";
+            bus.Raise(new Signal
+            {
+                Kind = "sweep", Severity = risky ? Severity.Red : Severity.Yellow, Learnable = !risky,
+                Title = $"{p.Name} претърсва лични файлове",
+                What = $"{p.Chain()} отвори {p.RecentPersonal.Count} лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(p.Personal)}." +
+                       (p.Ai != null ? $" Пуснат е от ИИ инструмента {p.Ai.Name}." : ""),
+                Why = "Програми, които крадат данни, първо обхождат документите и снимките.",
+                Todo = "Ако програмата трябва да чете тези файлове (архив, редактор, ИИ, на който си дал задача), натисни „Това е нормално“. Ако не — спри я.",
+                Key = $"sweep|{p.KeyImage}|{label}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+        CheckLeak(p);
+    }
+
+    private void OnSecret(Proc p, string path, string what)
+    {
+        var fresh = p.Secrets.TryAdd(path, what);
+        if (fresh)
+            foreach (var a in p.SelfAndAncestors())
+                a.TreeRead++;
+        if (p.SecretRaised.Add(what))
+        {
+            bus.Raise(new Signal
+            {
+                Kind = "secret", Severity = Severity.Red,
+                Title = $"{p.Name} отвори {what}",
+                What = $"{p.Chain()} отвори {People.Short(path)}." + (p.Ai != null ? $" Пуснат е от ИИ инструмента {p.Ai.Name}." : ""),
+                Why = "С тези файлове някой може да влезе в профилите ти, без да знае паролата.",
+                Todo = "Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си.",
+                Key = $"secret|{p.KeyImage}|{what}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
+        CheckLeak(p);
+    }
+
+    private void Change(Proc p, string path, string how)
+    {
+        if (Rules.Readers.Contains(p.Name))
+            return;
+        var added = how == "delete" ? p.Deleted.Add(path) : p.Changed.Add(path);
+        if (!added)
+            return;
+        var cfg = config();
+        var now = DateTime.Now;
+        p.RecentChanges.Enqueue(now);
+        while (p.RecentChanges.Count > 0 && now - p.RecentChanges.Peek() > TimeSpan.FromSeconds(cfg.SweepSeconds))
+            p.RecentChanges.Dequeue();
+        if (p.ChangeRaised || p.RecentChanges.Count < cfg.ChangeFiles)
+            return;
+        p.ChangeRaised = true;
+        var all = p.Changed.Concat(p.Deleted).ToList();
+        bus.Raise(new Signal
+        {
+            Kind = "mass-change", Severity = Severity.Red,
+            Title = $"{p.Name} променя или трие много твои файлове",
+            What = $"{p.Chain()} промени {p.Changed.Count} и изтри {p.Deleted.Count} съществуващи лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(all)}.",
+            Why = "Така изглежда криптиращ вирус или скрипт, който чисти след себе си.",
+            Todo = "Ако не го правиш ти, спри процеса веднага и не рестартирай компютъра, преди да провериш.",
+            Key = $"mass-change|{p.KeyImage}",
+            Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+        });
+    }
+
+    // --- Network -----------------------------------------------------------------------------------
+
+    private void OnSend(int pid, string addr, int port, int size)
+    {
+        Interlocked.Increment(ref NetEvents);
+        if (pid <= 0 || pid == ownPid || size <= 0)
+            return;
+        if (!config().CountLocal && Rules.IsLocalAddress(addr))
+            return;
+        lock (gate)
+        {
+            var p = Get(pid);
+            if (!p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
+                p.Image = full;
+            var where = addr + ":" + port;
+            p.SentTo[where] = p.SentTo.GetValueOrDefault(where) + size;
+            if (!Rules.IsLocalAddress(addr))
+                inspector.Sent(p, where);
+            foreach (var a in p.SelfAndAncestors())
+                a.TreeSent += size;
+            CheckLeak(p);
+        }
+    }
+
+    /// <summary>
+    /// Read personal files or secrets, then sent a lot: the shape of data theft. Raised once per incident,
+    /// on the nearest process whose tree did both; its ancestors are marked so they do not repeat it.
+    /// </summary>
+    private void CheckLeak(Proc p)
+    {
+        var limit = config().LeakKilobytes * 1024L;
+        var redFiles = Math.Max(1, config().LeakFiles);
+        var chain = p.SelfAndAncestors().ToList();
+        var at = chain.FirstOrDefault(a => a.TreeRead > 0 && a.TreeSent >= limit && !Rules.Readers.Contains(a.Name));
+        if (at == null)
+            return;
+
+        var tree = at.Tree().ToList();
+        var secrets = tree.SelectMany(t => t.Secrets.Values).Distinct().ToList();
+        // Even one file can be the important one, so it is always raised. Secrets or many files make it red;
+        // one or two files are yellow and never learned silently: only you can say "this is normal".
+        // Nobody at the computer: whatever reads your files and sends them out is not you.
+        var away = Idle() is { } idle && idle >= Away;
+        var severity = away || secrets.Count > 0 || at.TreeRead >= redFiles ? Severity.Red : Severity.Yellow;
+        var raised = chain.Select(a => a.LeakRaised).Max();
+        if (raised != null && raised >= severity)
+            return;
+        foreach (var a in chain)
+            a.LeakRaised = severity;
+
+        var dest = tree.SelectMany(t => t.SentTo).GroupBy(kv => kv.Key)
+            .Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value))).OrderByDescending(x => x.Bytes).Take(3)
+            .Select(x => $"{x.Where} ({Rules.Kb(x.Bytes)})");
+        var read = tree.SelectMany(t => t.Personal.Concat(t.Secrets.Keys)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var shown = string.Join(", ", read.Take(3).Select(People.Short)) + (read.Count > 3 ? $" и още {read.Count - 3}" : "");
+        var browser = Rules.Browsers.Contains(at.Name);
+        bus.Raise(new Signal
+        {
+            Kind = "leak", Severity = severity, Learnable = false,
+            Title = (severity == Severity.Red ? $"{at.Name} изнася данни" : $"{at.Name} изпрати данни след четене на твой файл") +
+                    (away ? ", докато те нямаше" : ""),
+            What = $"{at.Chain()} прочете {at.TreeRead} лични файла/тайни ({shown})" +
+                   (secrets.Count > 0 ? $", включително {string.Join(", ", secrets)}," : "") +
+                   $" и изпрати {Rules.Kb(at.TreeSent)} към {string.Join(", ", dest)}." +
+                   (at.Ai != null ? $" Пуснат е от ИИ инструмента {at.Ai.Name}." : ""),
+            Why = browser
+                ? "Браузърът е качил данни след четене на твои файлове. Може да си го направил ти (прикачен файл, облак)."
+                : at.Ai != null
+                    ? "ИИ инструментите пращат към своята услуга всичко, което прочетат. Провери дали ти си му дал този файл."
+                    : "Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.",
+            Todo = severity == Severity.Red
+                ? "Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ."
+                : "Ако ти си поискал това (прикачен файл, задача на ИИ), натисни „Това е нормално“. Ако не — спри програмата.",
+            Key = $"leak|{at.KeyImage}|{severity}{(away ? "|away" : "")}",
+            Pid = at.Pid, Process = at.Name, Image = at.Image, Facts = at.Facts(),
+        });
+    }
+
+    // --- Guard folders -----------------------------------------------------------------------------
+
+    private void OnGuard(Proc p, string path, GuardFolder folder, bool bait)
+    {
+        if (p.Killed || guard.Allowed(p.Name) || !p.GuardRaised.Add(folder.Path + (bait ? "|bait" : "")))
+            return;
+        var stopped = "";
+        if (folder.Kill)
+        {
+            if (Rules.Untouchable.Contains(p.Name))
+                stopped = " Процесът е част от Windows или Messiah и не е спрян.";
+            else
+            {
+                p.Killed = Native.Kill(p.Pid);
+                stopped = p.Killed ? " Процесът е спрян." : " Процесът не можа да бъде спрян.";
+            }
+        }
+        bus.Raise(new Signal
+        {
+            Kind = bait ? "bait" : "guard", Severity = Severity.Red,
+            Title = bait ? $"{p.Name} отвори стръвта в защитена папка" : $"{p.Name} влезе в защитена папка",
+            What = $"{p.Chain()} отвори {(bait ? "файла-стръв " : "")}{People.Short(path)}.{stopped}",
+            Why = bait
+                ? "Никой не отваря този файл нарочно. Програма, която го отвори, чете всичко в папката."
+                : "Ти си казал, че програмите нямат работа в тази папка.",
+            Todo = "Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново.",
+            Key = $"{(bait ? "bait" : "guard")}|{p.KeyImage}|{folder.Path.ToLowerInvariant()}",
+            Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+        });
+    }
+
+    // --- For the window ------------------------------------------------------------------------------
+
+    /// <summary>Programs that sent something or touched your files in the last half hour, the busiest first.</summary>
+    public List<Dictionary<string, object?>> Programs()
+    {
+        lock (gate)
+        {
+            return live.Values.Concat(dead)
+                .Where(p => p.Acted && p.Pid != ownPid)
+                .Select(p => Describe(p, full: false))
+                .OrderByDescending(d => (long)d["sent"]! + 1_000_000L * (int)d["secrets"]! + 10_000L * (int)d["personal"]!)
+                .Take(300).ToList();
+        }
+    }
+
+    /// <summary>Everything Messiah knows about one process (alive or recently ended).</summary>
+    public Dictionary<string, object?>? Story(int pid, string? start)
+    {
+        lock (gate)
+        {
+            var p = live.Values.Concat(dead).FirstOrDefault(x => x.Pid == pid && (start == null || x.Start.ToString("O") == start));
+            return p == null ? null : Describe(p, full: true);
+        }
+    }
+
+    private static Dictionary<string, object?> Describe(Proc p, bool full)
+    {
+        var sent = p.SentTo.GroupBy(kv => kv.Key).Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value)))
+            .OrderByDescending(x => x.Bytes).ToList();
+        var d = new Dictionary<string, object?>
+        {
+            ["pid"] = p.Pid, ["name"] = p.Name, ["image"] = p.Image, ["start"] = p.Start.ToString("O"),
+            ["end"] = p.End?.ToString("O"), ["parent"] = p.Parent?.Chain(), ["ai"] = p.Ai?.Name,
+            ["sent"] = sent.Sum(x => x.Bytes), ["places"] = sent.Count,
+            ["personal"] = p.Personal.Count, ["secrets"] = p.Secrets.Count,
+            ["changed"] = p.Changed.Count, ["deleted"] = p.Deleted.Count, ["killed"] = p.Killed,
+        };
+        if (!full)
+            return d;
+        var tree = p.Tree().ToList();
+        d["command"] = Rules.Cut(p.CommandLine, 2000);
+        d["children"] = tree.Skip(1).Select(t => new Dictionary<string, object?>
+        {
+            ["pid"] = t.Pid, ["name"] = t.Name, ["command"] = Rules.Cut(t.CommandLine, 300),
+        }).Take(50).ToList();
+        d["sentTo"] = sent.Take(20).Select(x => new Dictionary<string, object?> { ["where"] = x.Where, ["bytes"] = x.Bytes }).ToList();
+        d["personalFolders"] = Proc.Folders(tree.SelectMany(t => t.Personal), 8);
+        d["secretList"] = tree.SelectMany(t => t.Secrets).Select(kv => $"{People.Short(kv.Key)} ({kv.Value})").Distinct().Take(20).ToList();
+        d["changedFolders"] = Proc.Folders(tree.SelectMany(t => t.Changed), 8);
+        d["deletedFolders"] = Proc.Folders(tree.SelectMany(t => t.Deleted), 8);
+        d["treeSent"] = p.TreeSent;
+        return d;
+    }
+
+    public (int Live, int Kept) Counts()
+    {
+        lock (gate) return (live.Count, dead.Count);
+    }
+
+    /// <summary>Stories of processes still running that did something, for a clean shutdown.</summary>
+    public void SaveOpenStories()
+    {
+        lock (gate)
+            foreach (var p in live.Values.Where(p => p.Acted))
+                store.AddStory(p.Pid, p.Image, p.Story("още работи"));
+    }
+}

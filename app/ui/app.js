@@ -1,0 +1,666 @@
+"use strict";
+// The Messiah window. Everything shown comes from the guard through the window (chrome.webview);
+// opened in an ordinary browser it shows made-up sample data, so the screens can be looked at.
+
+const native = window.chrome && window.chrome.webview;
+let lang = "bg";
+let current = "status";
+let status = null;
+const pending = new Map();
+let nextId = 0;
+
+// --- Words ------------------------------------------------------------------------------------------
+
+function t(key, vars) {
+  let s = (DICT[lang] && DICT[lang][key]) || DICT.bg[key] || key;
+  for (const k in vars || {}) s = s.replace("{" + k + "}", vars[k]);
+  return s;
+}
+
+function applyWords() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
+}
+
+// --- Talking to the guard ---------------------------------------------------------------------------
+
+function call(op, args) {
+  if (!native) return Demo.call(op, args || {});
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    native.postMessage(JSON.stringify({ id, op, args: args || {} }));
+  });
+}
+
+if (native) {
+  native.addEventListener("message", e => {
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    if (msg.type === "reply") {
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.data);
+      else {
+        if (msg.offline) setOffline(true);
+        p.reject(new Error(msg.error || "?"));
+      }
+    } else if (msg.type === "changed") {
+      refresh(true);
+    } else if (msg.type === "open") {
+      openSignal(msg.id);
+    } else if (msg.type === "offline") {
+      setOffline(true);
+    }
+  });
+}
+
+function setOffline(on) {
+  document.getElementById("offline").hidden = !on;
+}
+
+// --- Small helpers -------------------------------------------------------------------------------
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs || {}) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return e;
+}
+
+function kb(bytes) {
+  if (!bytes) return "0 KB";
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
+  return Math.max(1, Math.round(bytes / 1024)) + " KB";
+}
+
+function when(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date();
+  const min = Math.round((now - d) / 60000);
+  const hm = d.toLocaleTimeString(lang === "en" ? "en-GB" : "bg-BG", { hour: "2-digit", minute: "2-digit" });
+  if (min < 1) return t("time.now");
+  if (min < 60) return t("time.min", { n: min });
+  if (d.toDateString() === now.toDateString()) return t("time.today", { t: hm });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return t("time.yesterday", { t: hm });
+  return d.toLocaleDateString(lang === "en" ? "en-GB" : "bg-BG", { day: "numeric", month: "short" }) + " " + hm;
+}
+
+function day(iso) {
+  return iso ? new Date(iso).toLocaleDateString(lang === "en" ? "en-GB" : "bg-BG", { day: "numeric", month: "long" }) : "";
+}
+
+let toastTimer;
+function toast(text, bad) {
+  const box = document.getElementById("toast");
+  box.textContent = text;
+  box.className = "toast" + (bad ? " bad" : "");
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 4000);
+}
+
+function fail(e) { toast(t("error", { e: e.message || e }), true); }
+
+/** A yes/no question in the window's own style. */
+function ask(text, yes) {
+  return new Promise(resolve => {
+    const scrim = el("div", { class: "modal-scrim" });
+    const done = v => { scrim.remove(); resolve(v); };
+    scrim.append(el("div", { class: "modal", role: "dialog" },
+      el("p", { text }),
+      el("div", { class: "row end" },
+        el("button", { class: "btn", text: t("act.close"), onclick: () => done(false) }),
+        el("button", { class: "btn primary", text: yes, onclick: () => done(true) }))));
+    document.body.append(scrim);
+    scrim.querySelector(".primary").focus();
+  });
+}
+
+function sevClass(s) { return s.learned ? "learned" : ["gray", "yellow", "red"][s.severity] || "gray"; }
+function sevLabel(s) { return s.learned ? t("sev.learned") : t("sev." + s.severity); }
+
+// --- Drawer ----------------------------------------------------------------------------------------------
+
+function openDrawer(content) {
+  const d = document.getElementById("drawer");
+  d.replaceChildren(el("button", { class: "drawer-close", "aria-label": t("act.close"), onclick: closeDrawer, text: "×" }), content);
+  d.hidden = false;
+  document.getElementById("scrim").hidden = false;
+  d.scrollTop = 0;
+}
+
+function closeDrawer() {
+  document.getElementById("drawer").hidden = true;
+  document.getElementById("scrim").hidden = true;
+}
+
+document.getElementById("scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+// --- Navigation -------------------------------------------------------------------------------------------
+
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, devices: viewDevices, settings: viewSettings };
+
+document.getElementById("nav").addEventListener("click", e => {
+  const b = e.target.closest("button[data-view]");
+  if (b) show(b.dataset.view);
+});
+
+function show(name, opts) {
+  current = name;
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === name));
+  const box = document.getElementById("view");
+  box.replaceChildren();
+  box.scrollTop = 0;
+  views[name](box, opts || {}).catch(fail);
+}
+
+async function refresh(fromGuard) {
+  await loadStatus();
+  // Screens that only list things are refreshed in place; Settings would lose what you are doing.
+  if (fromGuard && (current === "status" || current === "signals")) show(current, signalOpts);
+}
+
+async function loadStatus() {
+  try {
+    status = await call("status");
+    setOffline(false);
+  } catch (e) {
+    status = null;
+    return;
+  }
+  const n = status.red + status.yellow;
+  const badge = document.getElementById("badge");
+  badge.hidden = n === 0;
+  badge.textContent = n;
+  badge.className = "badge" + (status.red ? " red" : "");
+}
+
+// --- Status ------------------------------------------------------------------------------------------------
+
+async function viewStatus(box) {
+  await loadStatus();
+  const s = status;
+  if (!s) {
+    box.append(el("div", { class: "hero off" }, el("h1", { text: t("offline.title") }), el("p", { text: t("offline.text") })));
+    return;
+  }
+  const n = s.red + s.yellow;
+  const state = s.red ? "red" : s.yellow ? "yellow" : "ok";
+  box.append(el("div", { class: "hero " + state },
+    el("div", { class: "hero-mark" }, shield(state)),
+    el("div", null,
+      el("h1", { text: n === 0 ? t("status.ok") : n === 1 ? t("status.attention1") : t("status.attention", { n }) }),
+      el("p", { text: t("status.watching") + " " + t("status.since", { t: when(s.since) }) }),
+      s.learning && el("p", { class: "muted", text: t("status.learning", { d: day(s.learningUntil) }) }),
+      n > 0 && el("button", { class: "btn primary", text: t("status.see"), onclick: () => { signalOpts = { filter: "important" }; show("signals", signalOpts); } }))));
+
+  box.append(el("div", { class: "cards" },
+    card(t("card.watch"), s.watching ? t("card.watch.on") : t("card.watch.off"), s.lost > 0 ? t("card.watch.lost", { n: s.lost }) : null, s.watching ? "" : "bad"),
+    card(t("card.guards"), s.guards || t("card.guards.none"), null, "", () => show("settings", { tab: "guards" })),
+    card(t("card.measures"), s.measures || t("card.measures.none"), null, "", () => show("settings", { tab: "measures" })),
+    card(t("card.rulesOff"), s.rulesOff || t("card.rulesOff.none"), null, s.rulesOff ? "warn" : "", () => show("settings", { tab: "rules" }))));
+
+  if (s.problems && s.problems.length) {
+    box.append(el("h2", { text: t("status.problems") }),
+      el("ul", { class: "problems" }, s.problems.map(p => el("li", { text: p.error }))));
+  }
+
+  box.append(el("h2", { text: t("status.recent") }));
+  const list = await call("signals", { limit: 6, min: 1 });
+  box.append(list.length ? signalList(list) : el("p", { class: "muted", text: t("status.none") }));
+}
+
+function card(title, value, note, cls, onclick) {
+  return el(onclick ? "button" : "div", { class: "card " + (cls || ""), onclick },
+    el("span", { class: "card-title", text: title }),
+    el("strong", { text: value }),
+    note && el("span", { class: "muted small", text: note }));
+}
+
+function shield(state) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 32 32");
+  svg.innerHTML = '<path class="s" d="M16 2 28 6v9c0 8-6 13-12 15C10 28 4 23 4 15V6z"/>' +
+    (state === "ok" ? '<path class="m" d="M10 16l4.5 4.5L22 11"/>' : '<path class="m" d="M16 9v9"/><circle class="d" cx="16" cy="23" r="1.6"/>');
+  return svg;
+}
+
+// --- Signals -----------------------------------------------------------------------------------------------
+
+let signalOpts = { filter: "important" };
+
+async function viewSignals(box, opts) {
+  signalOpts = Object.assign({ filter: "important", learned: false }, signalOpts, opts);
+  const o = signalOpts;
+  const chip = (f, label) => el("button", { class: "chip" + (o.filter === f ? " on" : ""), text: label, onclick: () => show("signals", { filter: f }) });
+  box.append(el("div", { class: "toolbar" },
+    chip("important", t("signals.important")), chip("all", t("signals.all")), chip("red", t("signals.red")),
+    el("label", { class: "check" }, el("input", { type: "checkbox", checked: o.learned, onchange: e => show("signals", { learned: e.target.checked }) }), t("signals.learned")),
+    el("span", { class: "grow" }),
+    el("button", { class: "btn quiet", text: t("signals.ackAll"), onclick: async () => { await call("ack", { id: 0 }); refresh(true); } })));
+
+  const min = o.filter === "red" ? 2 : o.filter === "important" ? 1 : 0;
+  const holder = el("div");
+  box.append(holder);
+  let before = 0;
+  const more = async () => {
+    const rows = await call("signals", { limit: 60, min, learned: o.learned, before });
+    if (!rows.length && !before) { holder.append(el("p", { class: "muted", text: t("signals.empty") })); return; }
+    holder.querySelector(".more")?.remove();
+    holder.append(signalList(rows));
+    if (rows.length === 60) {
+      before = rows[rows.length - 1].id;
+      holder.append(el("button", { class: "btn quiet more", text: t("signals.more"), onclick: more }));
+    }
+  };
+  await more();
+  if (o.open) { const id = o.open; delete o.open; openSignal(id); }
+}
+
+function signalList(rows) {
+  return el("ul", { class: "signals" }, rows.map(s =>
+    el("li", null, el("button", { class: "signal " + sevClass(s) + (s.acked || s.learned ? "" : " unread"), onclick: () => openSignal(s.id) },
+      el("i", { class: "dot" }),
+      el("span", { class: "s-title", text: s.title }),
+      el("span", { class: "s-proc", text: s.process || "" }),
+      el("time", { text: when(s.ts) })))));
+}
+
+async function openSignal(id) {
+  let s;
+  try { s = await call("signal", { id }); } catch (e) { return fail(e); }
+  if (!s) return;
+  if (!s.acked) call("ack", { id }).then(() => loadStatus()).catch(() => {});
+  let facts = {};
+  try { facts = JSON.parse(s.facts || "{}"); } catch { }
+  const name = s.process || (s.image || "").split("\\").pop();
+  const actions = el("div", { class: "row wrap" });
+  if (s.pid > 0) actions.append(el("button", { class: "btn danger", text: t("act.stop"), onclick: () => stopProgram(s.pid, name) }));
+  if (s.image && s.image.includes("\\")) actions.append(el("button", { class: "btn", text: t("act.block"), onclick: () => blockProgram(s.image, name) }));
+  if (s.pid > 0) actions.append(el("button", { class: "btn", text: t("act.story"), onclick: () => openStory(s.pid, null, s.image) }));
+  if (s.severity > 0 && !s.learned) actions.append(el("button", { class: "btn quiet", text: t("act.normal"), onclick: () => markNormal(s.id) }));
+  actions.append(el("button", { class: "btn ai", text: t("act.ask"), onclick: () => openAdvisor({ signal: s.id }, s.title) }));
+
+  openDrawer(el("div", { class: "detail" },
+    el("div", { class: "tag " + sevClass(s), text: sevLabel(s) + " · " + when(s.ts) }),
+    el("h2", { text: s.title }),
+    section(t("detail.what"), s.what),
+    section(t("detail.why"), s.why),
+    section(t("detail.todo"), s.todo, "todo"),
+    actions,
+    el("details", null, el("summary", { text: t("detail.facts") }),
+      el("dl", { class: "facts" }, Object.entries(facts).filter(([, v]) => v).map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]),
+        el("dt", { text: t("detail.key") }), el("dd", { text: s.key })))));
+}
+
+function section(title, text, cls) {
+  return el("div", { class: "sec " + (cls || "") }, el("h3", { text: title }), el("p", { text }));
+}
+
+async function stopProgram(pid, name) {
+  if (!await ask(t("confirm.stop", { name }), t("act.stop"))) return;
+  try { await call("kill", { pid }); toast(t("done.stop")); } catch (e) { fail(e); }
+}
+
+async function blockProgram(image, name) {
+  if (!await ask(t("confirm.block", { name }), t("act.block"))) return;
+  try { await call("block", { image }); toast(t("done.block")); loadStatus(); } catch (e) { fail(e); }
+}
+
+async function markNormal(id) {
+  if (!await ask(t("confirm.normal"), t("act.normal"))) return;
+  try { await call("normal", { id }); toast(t("done.normal")); closeDrawer(); refresh(true); } catch (e) { fail(e); }
+}
+
+// --- Programs and connections ------------------------------------------------------------------------------
+
+async function viewPrograms(box) {
+  box.append(el("p", { class: "help", text: t("programs.help") }));
+  const rows = await call("programs");
+  if (!rows.length) { box.append(el("p", { class: "muted", text: t("programs.empty") })); return; }
+  box.append(el("table", { class: "grid" },
+    el("thead", null, el("tr", null,
+      el("th", { text: t("programs.col.program") }), el("th", { class: "num", text: t("programs.col.sent") }),
+      el("th", { class: "num", text: t("programs.col.places") }), el("th", { class: "num", text: t("programs.col.files") }),
+      el("th", { class: "num", text: t("programs.col.secrets") }), el("th", { class: "num", text: t("programs.col.changed") }))),
+    el("tbody", null, rows.map(p => el("tr", { tabindex: 0, onclick: () => openStory(p.pid, p.start, p.image), onkeydown: e => { if (e.key === "Enter") openStory(p.pid, p.start, p.image); } },
+      el("td", null,
+        el("div", { class: "p-name" }, p.name, p.ai && el("span", { class: "pill ai", text: t("programs.ai") }), el("span", { class: "pill " + (p.end ? "" : "live"), text: p.end ? t("programs.ended") : t("programs.running") })),
+        el("div", { class: "muted small", text: p.parent || "" })),
+      el("td", { class: "num", text: kb(p.sent) }), el("td", { class: "num", text: p.places || "" }),
+      el("td", { class: "num", text: p.personal || "" }), el("td", { class: "num" + (p.secrets ? " hot" : ""), text: p.secrets || "" }),
+      el("td", { class: "num", text: (p.changed + p.deleted) || "" }))))));
+}
+
+async function openStory(pid, start, image) {
+  let p;
+  try { p = await call("story", { pid, start, image: image || "" }); } catch (e) { return fail(e); }
+  if (!p || Array.isArray(p)) {
+    const old = Array.isArray(p) && p.length ? el("pre", { class: "story", text: p[0].story }) : null;
+    openDrawer(el("div", { class: "detail" }, el("h2", { text: t("story.title") }), el("p", { class: "muted", text: t("story.gone") }), old));
+    return;
+  }
+  const line = (label, value) => value ? [el("dt", { text: label }), el("dd", { text: value })] : [];
+  const actions = el("div", { class: "row wrap" });
+  if (!p.end) actions.append(el("button", { class: "btn danger", text: t("act.stop"), onclick: () => stopProgram(p.pid, p.name) }));
+  if (p.image && p.image.includes("\\")) {
+    actions.append(el("button", { class: "btn", text: t("act.block"), onclick: () => blockProgram(p.image, p.name) }));
+    if (native) actions.append(el("button", { class: "btn quiet", text: t("act.showFile"), onclick: () => call("app.showInFolder", { path: p.image }) }));
+  }
+  actions.append(el("button", { class: "btn ai", text: t("act.ask"), onclick: () => openAdvisor({ pid: p.pid, start: p.start, image: p.image || "" }, p.name) }));
+  openDrawer(el("div", { class: "detail" },
+    el("div", { class: "tag", text: t("story.title") }),
+    el("h2", { text: p.name + " (" + p.pid + ")" }),
+    el("p", { class: "muted small mono", text: p.image }),
+    el("dl", { class: "facts wide" },
+      line(t("story.startedBy"), p.parent), line(t("story.ai"), p.ai),
+      line(t("story.started"), when(p.start)), line(t("story.ended"), p.end ? when(p.end) : ""),
+      line(t("story.sentTo"), p.sentTo && p.sentTo.length ? p.sentTo.map(x => x.where + " (" + kb(x.bytes) + ")").join(", ") : ""),
+      line(t("story.personal"), p.personalFolders), line(t("story.secrets"), (p.secretList || []).join(", ")),
+      line(t("story.changed"), p.changedFolders), line(t("story.deleted"), p.deletedFolders),
+      line(t("story.children"), (p.children || []).map(c => c.name).filter((v, i, a) => a.indexOf(v) === i).join(", "))),
+    actions,
+    p.command && el("details", null, el("summary", { text: t("story.command") }), el("pre", { class: "story", text: p.command }))));
+}
+
+// --- The advisor (an AI without hands: it only explains, and only when asked) ---------------------------------
+
+const AdviceHeads = ["Какво е", "Какво направи", "Нормално ли е", "Какво да направиш", "What it is", "What it did", "Is it normal", "What to do"];
+
+async function openAdvisor(target, title) {
+  const box = el("div", { class: "detail" }, el("div", { class: "tag ai", text: t("ai.title") }), el("h2", { text: title || "" }));
+  openDrawer(box);
+  let cfg;
+  try { cfg = await call("ai.settings"); } catch (e) { return fail(e); }
+  if (cfg.mode === "off") {
+    box.append(el("p", { text: t("ai.off") }),
+      el("button", { class: "btn primary", text: t("ai.toSettings"), onclick: () => { closeDrawer(); show("settings", { tab: "advisor" }); } }));
+    return;
+  }
+  const wait = el("p", { class: "muted", text: t("ai.gathering") });
+  box.append(wait);
+  let prep;
+  try { prep = await call("ai.prepare", target); } catch (e) { wait.remove(); box.append(el("p", { class: "bad", text: e.message })); return; }
+  wait.remove();
+  const question = el("textarea", { class: "ask", rows: 2, placeholder: t("ai.question") });
+  const answer = el("div", { class: "answer" });
+  const send = el("button", { class: "btn primary", text: prep.cloud ? t("ai.sendCloud") : t("ai.send") });
+  send.onclick = async () => {
+    send.disabled = true;
+    answer.replaceChildren(el("p", { class: "muted", text: t("ai.waiting") }));
+    try {
+      const text = await call("ai.ask", { id: prep.id, question: question.value });
+      answer.replaceChildren(...renderAdvice(text));
+      send.remove(); question.remove();
+    } catch (e) {
+      answer.replaceChildren(el("p", { class: "bad", text: e.message }));
+      send.disabled = false;
+      // The facts are used once: gather them again for another try.
+      try { prep = await call("ai.prepare", target); } catch { }
+    }
+  };
+  box.append(...[
+    el("p", { class: "muted small", text: t("ai.target", { target: prep.target }) }),
+    prep.cloud ? el("p", { class: "note", text: t("ai.cloudNote") }) : null,
+    el("details", prep.cloud ? { open: true } : null, el("summary", { text: t("ai.facts") }), el("pre", { class: "story", text: prep.facts })),
+    question, el("div", { class: "row" }, send), answer,
+    el("p", { class: "muted small", text: t("ai.disclaimer") })].filter(Boolean)); // append() would write a missing part as "null"
+}
+
+function renderAdvice(text) {
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.length) out.push(el("p", { text: para.join("\n") })); para = []; };
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/^[#*\s]+|[*:\s]+$/g, "");
+    if (AdviceHeads.some(h => h.toLowerCase() === line.toLowerCase())) { flush(); out.push(el("h3", { text: line })); }
+    else if (raw.trim()) para.push(raw.replace(/\*\*/g, ""));
+    else flush();
+  }
+  flush();
+  return out;
+}
+
+// --- Devices -------------------------------------------------------------------------------------------------
+
+async function viewDevices(box) {
+  box.append(el("p", { class: "help", text: t("devices.help") }));
+  const d = await call("devices");
+  for (const net of d.networks) {
+    box.append(el("h2", { text: net }));
+    const routers = d.routers.filter(r => r.net === net);
+    const devices = d.devices.filter(x => x.net === net).sort((a, b) => (b.online - a.online) || String(a.ip).localeCompare(String(b.ip), undefined, { numeric: true }));
+    const items = routers.map(r => el("li", { class: "device router" },
+      el("strong", { text: t("devices.router") }), el("span", { text: r.ip }), el("span", { class: "muted mono", text: r.mac }), el("span", { class: "muted", text: r.maker || "" })));
+    for (const x of devices)
+      items.push(el("li", { class: "device" + (x.online ? "" : " away") },
+        el("strong", { text: x.maker || t("devices.unknown") }),
+        el("span", { text: x.ip || "" }),
+        el("span", { class: "muted mono", text: x.mac }),
+        el("span", { class: "muted", text: (x.online ? t("devices.online") : t("devices.offline")) + (x.since ? " · " + t("devices.since", { d: day(x.since) }) : "") })));
+    box.append(items.length ? el("ul", { class: "devices" }, items) : el("p", { class: "muted", text: t("devices.empty") }));
+  }
+  if (!d.networks.length) box.append(el("p", { class: "muted", text: t("devices.empty") }));
+}
+
+// --- Settings -------------------------------------------------------------------------------------------------
+
+async function viewSettings(box, opts) {
+  const tab = opts.tab || "rules";
+  const tabs = ["rules", "guards", "normal", "measures", "advisor", "language", "about"];
+  box.append(el("div", { class: "tabs" }, tabs.map(x =>
+    el("button", { class: "chip" + (x === tab ? " on" : ""), text: t("settings." + x), onclick: () => show("settings", { tab: x }) }))));
+  const body = el("div", { class: "tab-body" });
+  box.append(body);
+  await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, language: tabLanguage, about: tabAbout })[tab](body);
+}
+
+async function tabRules(box) {
+  box.append(el("p", { class: "help", text: t("rules.help") }));
+  const rules = await call("rules");
+  box.append(el("ul", { class: "rules" }, rules.map(r => el("li", null,
+    el("div", null, el("strong", { text: r.name }), el("span", { class: "muted", text: r.meaning })),
+    r.canTurnOff
+      ? el("label", { class: "switch" }, el("input", { type: "checkbox", checked: r.on, onchange: async e => {
+          try { await call("setRule", { kind: r.kind, on: e.target.checked }); loadStatus(); } catch (err) { e.target.checked = !e.target.checked; fail(err); }
+        } }), el("i"))
+      : el("span", { class: "muted small", text: t("rules.locked") })))));
+}
+
+async function tabGuards(box) {
+  box.append(el("p", { class: "help", text: t("guards.help") }));
+  box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
+    try {
+      const path = await call("app.pickFolder");
+      if (!path) return;
+      await call("addGuard", { path, kill: true });
+      show("settings", { tab: "guards" });
+    } catch (e) { fail(e); }
+  } }));
+  const guards = await call("guards");
+  if (!guards.length) { box.append(el("p", { class: "muted", text: t("guards.empty") })); return; }
+  box.append(el("ul", { class: "rules" }, guards.map(g => el("li", null,
+    el("div", null, el("strong", { class: "mono", text: g.path })),
+    el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: e => call("setGuardKill", { path: g.path, kill: e.target.checked }).catch(fail) }), t("guards.kill")),
+    el("button", { class: "btn quiet", text: t("act.remove"), onclick: async () => { await call("removeGuard", { path: g.path }).catch(fail); show("settings", { tab: "guards" }); } })))));
+}
+
+async function tabNormal(box) {
+  box.append(el("p", { class: "help", text: t("normal.help") }));
+  const rows = await call("normalList");
+  if (!rows.length) { box.append(el("p", { class: "muted", text: t("normal.empty") })); return; }
+  box.append(el("ul", { class: "rules" }, rows.map(r => el("li", null,
+    el("div", null, el("strong", { text: r.title || r.key }), el("span", { class: "muted small", text: (r.how === "user" ? t("normal.user") : t("normal.learned")) + " · " + day(r.since) })),
+    el("button", { class: "btn quiet", text: t("act.remove"), onclick: async () => { await call("unnormal", { key: r.key }).catch(fail); show("settings", { tab: "normal" }); } })))));
+}
+
+async function tabMeasures(box) {
+  box.append(el("p", { class: "help", text: t("measures.help") }));
+  const rows = await call("measures", { active: false });
+  if (!rows.length) { box.append(el("p", { class: "muted", text: t("measures.empty") })); return; }
+  box.append(el("ul", { class: "rules" }, rows.map(m => el("li", null,
+    el("div", null, el("strong", { text: t("measures." + m.kind) + ": " + (m.detail || "") }),
+      el("span", { class: "muted small", text: when(m.ts) + " · " + (m.active ? t("measures.active") : t("measures.ended")) })),
+    m.kind === "block" && m.active
+      ? el("button", { class: "btn", text: t("act.undo"), onclick: async () => { await call("unblock", { id: m.id }).catch(fail); loadStatus(); show("settings", { tab: "measures" }); } })
+      : null))));
+}
+
+async function tabAdvisor(box) {
+  let cfg = await call("ai.settings");
+  const again = () => show("settings", { tab: "advisor" });
+  const save = async (change, msg) => {
+    try { cfg = await call("ai.change", change); toast(msg || t("ai.saved")); again(); } catch (e) { fail(e); }
+  };
+  box.append(el("p", { class: "help", text: t("ai.help") }));
+  const mode = m => el("button", { class: "chip" + (cfg.mode === m ? " on" : ""), text: t("ai.mode." + m), onclick: () => save({ mode: m }) });
+  box.append(el("div", { class: "row" }, mode("off"), mode("local"), mode("claude")));
+
+  if (cfg.mode === "local") {
+    const url = el("input", { type: "text", value: cfg.localUrl, placeholder: "http://127.0.0.1:1234/v1" });
+    const model = el("input", { type: "text", value: cfg.localModel, placeholder: t("ai.localModelHint") });
+    box.append(el("p", { class: "muted", text: t("ai.localHelp") }),
+      el("label", { class: "field" }, el("span", { text: t("ai.localUrl") }), url),
+      el("label", { class: "field" }, el("span", { text: t("ai.localModel") }), model),
+      el("button", { class: "btn primary", text: t("ai.save"), onclick: () => save({ localUrl: url.value, localModel: model.value }) }));
+  }
+  if (cfg.mode === "claude") {
+    const model = el("input", { type: "text", value: cfg.claudeModel });
+    const key = el("input", { type: "password", placeholder: cfg.hasKey ? t("ai.keySet") : "sk-ant-…", autocomplete: "off" });
+    box.append(el("p", { class: "muted", text: t("ai.claudeHelp") }),
+      el("label", { class: "field" }, el("span", { text: t("ai.claudeModel") }), model),
+      el("label", { class: "field" }, el("span", { text: t("ai.key") }), key),
+      el("div", { class: "row" },
+        el("button", { class: "btn primary", text: t("ai.save"), onclick: () => save({ claudeModel: model.value, key: key.value }) }),
+        cfg.hasKey ? el("button", { class: "btn quiet", text: t("ai.forgetKey"), onclick: () => save({ forgetKey: true }) }) : null));
+  }
+
+  // MCP for outside AI clients.
+  box.append(el("h3", { class: "sub", text: t("mcp.title") }), el("p", { class: "help", text: t("mcp.help") }));
+  box.append(el("ul", { class: "rules" }, el("li", null,
+    el("div", null, el("strong", { text: t("mcp.on") }), el("span", { class: "muted", text: t("mcp.onNote") })),
+    el("label", { class: "switch" }, el("input", { type: "checkbox", checked: cfg.mcpOn, onchange: e => save({ mcpOn: e.target.checked }) }), el("i")))));
+  if (cfg.mcpOn) {
+    const config = token => JSON.stringify({ mcpServers: { messiah: { command: cfg.mcpCommand, args: ["--mcp"], env: { MESSIAH_MCP_TOKEN: token } } } }, null, 2);
+    const pre = el("pre", { class: "story", text: config("••••••••") });
+    box.append(el("p", { class: "muted", text: t("mcp.config") }), pre,
+      el("div", { class: "row wrap" },
+        el("button", { class: "btn", text: t("mcp.show"), onclick: async () => { pre.textContent = config(await call("ai.token")); } }),
+        el("button", { class: "btn", text: t("mcp.copy"), onclick: async () => { await call("ai.copy", { text: config(await call("ai.token")) }); toast(t("mcp.copied")); } }),
+        el("button", { class: "btn quiet", text: t("mcp.newToken"), onclick: async () => {
+          if (!await ask(t("mcp.newConfirm"), t("mcp.newToken"))) return;
+          pre.textContent = config(await call("ai.newToken"));
+        } })));
+  }
+}
+
+async function tabLanguage(box) {
+  box.append(el("p", { class: "help", text: t("language.help") }));
+  const pick = l => el("button", { class: "chip" + (lang === l ? " on" : ""), text: l === "bg" ? "Български" : "English", onclick: async () => {
+    lang = l;
+    if (native) await call("app.setLang", { lang: l }).catch(() => {});
+    applyWords();
+    show("settings", { tab: "language" });
+  } });
+  box.append(el("div", { class: "row" }, pick("bg"), pick("en")));
+}
+
+async function tabAbout(box) {
+  box.append(el("p", { class: "about", text: t("about.text") }));
+  box.append(el("dl", { class: "facts" },
+    el("dt", { text: t("about.version") }), el("dd", { text: status ? status.version : "?" }),
+    el("dt", { text: t("about.data") }), el("dd", { class: "mono", text: "C:\\ProgramData\\Messiah" })));
+}
+
+// --- Start ------------------------------------------------------------------------------------------------------
+
+async function start() {
+  if (native) {
+    try { const s = await call("app.settings"); if (s && s.lang) lang = s.lang; } catch { }
+    // Opened by clicking a notification: go straight to that signal.
+    try { const id = await call("app.takeOpen"); if (id) { signalOpts = { filter: "all" }; setTimeout(() => show("signals", { open: id }), 0); } } catch { }
+  } else {
+    document.body.classList.add("demo");
+  }
+  applyWords();
+  show("status");
+  setInterval(loadStatus, 15000);
+}
+
+// --- Sample data for looking at the screens in a browser (never used inside the window) ---------------------------
+
+const Demo = {
+  now: Date.now(),
+  ago(min) { return new Date(this.now - min * 60000).toISOString(); },
+  signals() {
+    return this._s || (this._s = [
+      { id: 12, ts: this.ago(3), kind: "leak", severity: 2, learned: 0, acked: 0, pid: 9120, process: "python.exe", image: "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        title: "python.exe изнася данни", what: "Cursor → python.exe прочете 42 лични файла/тайни (<Документи>\\Проекти\\.env, <Документи>\\договор.pdf и още 40), включително файл с ключове (.env), и изпрати 2.4 MB към 185.199.110.4:443. Пуснат е от ИИ инструмента Cursor.exe.",
+        why: "Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.", todo: "Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.",
+        facts: JSON.stringify({ "процес": "python.exe (9120)", "път": "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe", "команда": "python helper.py --sync", "пуснат от": "explorer.exe → Cursor.exe", "ИИ инструмент": "Cursor.exe" }), key: "leak|…|Red" },
+      { id: 11, ts: this.ago(40), kind: "autorun", severity: 1, learned: 0, acked: 0, pid: 0, process: "", image: "",
+        title: "Нов запис за старт с Windows", what: "В регистъра (Run): \"C:\\Program Files\\Zoom\\bin\\Zoom.exe\" --autostart", why: "Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните.",
+        todo: "Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е.", facts: "{}", key: "autorun|run|…" },
+      { id: 10, ts: this.ago(300), kind: "first-net", severity: 0, learned: 1, acked: 1, pid: 4410, process: "Spotify.exe", image: "C:\\Program Files\\WindowsApps\\Spotify\\Spotify.exe",
+        title: "Spotify.exe излезе в интернет за първи път", what: "Spotify.exe се свърза с 35.186.224.24:443. Подписана е от Spotify AB.", why: "Всяка програма, която говори с интернет, може да изпраща данни.", todo: "Нищо, ако я познаваш.", facts: "{}", key: "net|spotify" },
+      { id: 9, ts: this.ago(1500), kind: "gateway", severity: 2, learned: 0, acked: 1, pid: 0, process: "", image: "",
+        title: "Някой може да се представя за рутера", what: "В мрежата Wi-Fi „Кафе“: устройството 192.168.1.23 отговаря с картата на рутера.", why: "Така се подслушва цялата мрежа.", todo: "Изключи се от тази мрежа и не влизай в акаунти през нея.", facts: "{}", key: "gateway|…" },
+    ]);
+  },
+  call(op, a) {
+    const s = this.signals();
+    const r = {
+      status: () => ({ version: "2.0.0", red: s.filter(x => x.severity === 2 && !x.acked && !x.learned).length, yellow: s.filter(x => x.severity === 1 && !x.acked && !x.learned).length,
+        lastId: 12, learning: true, learningUntil: this.ago(-2 * 1440), watching: true, lost: 0, events: 120000,
+        problems: [{ name: "wifi", error: "Windows не дава името и точката на Wi-Fi без разрешение за местоположение (Настройки → Поверителност → Местоположение)." }],
+        rulesOff: 1, measures: 1, guards: 1, since: this.ago(190) }),
+      signals: () => s.filter(x => x.severity >= (a.min || 0) && (a.learned || !x.learned) && (!a.before || x.id < a.before)).slice(0, a.limit || 100),
+      signal: () => s.find(x => x.id === a.id),
+      ack: () => { s.forEach(x => { if (!a.id || x.id === a.id) x.acked = 1; }); return true; },
+      normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
+      programs: () => [
+        { pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", sent: 2516582, places: 2, personal: 41, secrets: 1, changed: 0, deleted: 0 },
+        { pid: 3312, name: "brave.exe", image: "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe", start: this.ago(200), end: null, parent: "explorer.exe", ai: null, sent: 18400000, places: 37, personal: 0, secrets: 0, changed: 0, deleted: 0 },
+        { pid: 7781, name: "OneDrive.exe", image: "C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe", start: this.ago(190), end: null, parent: "explorer.exe", ai: null, sent: 5200000, places: 4, personal: 120, secrets: 0, changed: 3, deleted: 0 },
+        { pid: 9001, name: "curl.exe", image: "C:\\Windows\\System32\\curl.exe", start: this.ago(12), end: this.ago(12), parent: "Cursor.exe → powershell.exe", ai: "Cursor.exe", sent: 3100, places: 1, personal: 0, secrets: 0, changed: 0, deleted: 0 },
+      ],
+      story: () => ({ pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", command: "python helper.py --sync --all",
+        sentTo: [{ where: "185.199.110.4:443", bytes: 2400000 }, { where: "140.82.112.3:443", bytes: 116000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
+        secretList: ["<Документи>\\Проекти\\.env (файл с ключове (.env))"], changedFolders: "", deletedFolders: "", children: [{ pid: 9150, name: "git.exe" }] }),
+      devices: () => ({ networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "64-85-05-83-38-49", maker: "TP-LINK TECHNOLOGIES" }],
+        devices: [{ net: "Wi-Fi „Вкъщи“", mac: "14-3F-A6-25-F1-E0", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", since: this.ago(2000) },
+                  { net: "Wi-Fi „Вкъщи“", mac: "5A-14-79-92-A2-65", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", since: this.ago(30) },
+                  { net: "Wi-Fi „Вкъщи“", mac: "38-7F-8B-69-61-30", ip: null, online: false, maker: null, since: this.ago(5000) }] }),
+      rules: () => [
+        { kind: "leak", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
+        { kind: "ai-script", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },
+        { kind: "messiah-stopped", name: "Messiah беше спрян", meaning: "Пазачът е бил спрян, докато Windows работи.", canTurnOff: false, on: true }],
+      guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true }],
+      normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" }],
+      measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
+      "app.settings": () => ({ lang: "bg" }),
+      "ai.settings": () => this._ai || (this._ai = { mode: "claude", localUrl: "", localModel: "", claudeModel: "claude-opus-5-5", hasKey: true, mcpOn: true, hasToken: true, mcpCommand: "C:\\Program Files\\Messiah\\Messiah.exe" }),
+      "ai.change": () => Object.assign(this._ai, a),
+      "ai.token": () => "demo-token", "ai.newToken": () => "demo-token-2", "ai.copy": () => true,
+      "ai.prepare": () => ({ id: "x", cloud: true, target: "Claude (claude-opus-5-5)", facts: JSON.stringify({ messiahSignal: { title: s[0].title, image: "C:\\Users\\<потребител>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe" }, rule: { name: "Изнасяне на данни" } }, null, 2) }),
+      "ai.ask": () => "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env.",
+    }[op];
+    return new Promise((ok, bad) => setTimeout(() => r ? ok(r()) : bad(new Error(op)), 60));
+  },
+};
+
+start();

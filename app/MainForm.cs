@@ -1,0 +1,419 @@
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Messiah.App;
+
+/// <summary>
+/// The Messiah window: the screens (HTML in the ui folder, shown with WebView2), the icon by the clock and
+/// notifications. It has no rights of its own: everything comes from the guard through CoreClient.
+/// </summary>
+internal sealed class MainForm : Form
+{
+    private const string Host = "messiah.app";
+    // The screens exist only while the window is open: hidden by the clock, Messiah holds no browser engine.
+    private WebView2? web;
+    private long openWhenReady;
+    private readonly CoreClient core = new();
+    private Advisor? advisor;
+    private Advisor Ai => advisor ??= new Advisor(core);
+    private readonly NotifyIcon tray = new();
+    private readonly System.Windows.Forms.Timer poll = new() { Interval = 3000 };
+    private readonly System.Windows.Forms.Timer idleTimer = new() { Interval = 30000 };
+    private readonly string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Messiah", "window.json");
+    private JsonObject settings = new();
+    private long lastSeenId = -1;
+    private long balloonSignal;
+    private string trayState = "";
+    private bool exiting;
+    private bool ready;
+    private readonly bool startHidden;
+
+    public MainForm(bool startHidden)
+    {
+        this.startHidden = startHidden;
+        Text = "Messiah";
+        Size = new Size(1200, 800);
+        MinimumSize = new Size(880, 600);
+        StartPosition = FormStartPosition.CenterScreen;
+        LoadSettings();
+        Icon = MakeIcon("ok");
+
+        tray.Icon = MakeIcon("ok");
+        tray.Text = "Messiah";
+        tray.Visible = true;
+        tray.DoubleClick += (_, _) => ShowWindow();
+        tray.BalloonTipClicked += (_, _) =>
+        {
+            if (balloonSignal > 0 && web?.CoreWebView2 != null)
+                Push(new JsonObject { ["type"] = "open", ["id"] = balloonSignal });
+            else if (balloonSignal > 0)
+                openWhenReady = balloonSignal; // the screens ask for it once they are loaded
+            ShowWindow();
+        };
+        BuildTrayMenu();
+
+        poll.Tick += async (_, _) => await Poll();
+        idleTimer.Tick += async (_, _) => await ReportIdle();
+        Load += async (_, _) => { await Start(); await OpenScreens(); };
+        FormClosing += (_, e) =>
+        {
+            if (!exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true; // closing the window keeps the icon by the clock; the guard runs on regardless
+                Hide();
+                CloseScreens();
+            }
+        };
+        new Thread(() =>
+        {
+            while (Program.ShowRequest!.WaitOne())
+                BeginInvoke(ShowWindow);
+        }) { IsBackground = true }.Start();
+    }
+
+    protected override void SetVisibleCore(bool value)
+    {
+        // Started at sign-in with --tray: only the icon by the clock, no window.
+        if (startHidden && !IsHandleCreated)
+        {
+            CreateHandle();
+            value = false;
+            _ = Start();
+        }
+        base.SetVisibleCore(value);
+    }
+
+    private string Lang => settings["lang"]?.GetValue<string>() ?? "bg";
+    private string T(string bg, string en) => Lang == "en" ? en : bg;
+
+    private void BuildTrayMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(T("Отвори Messiah", "Open Messiah"), null, (_, _) => ShowWindow());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(T("Затвори прозореца (пазачът продължава)", "Close the window (the guard keeps running)"), null, (_, _) =>
+        {
+            exiting = true;
+            tray.Visible = false;
+            Application.Exit();
+        });
+        tray.ContextMenuStrip?.Dispose();
+        tray.ContextMenuStrip = menu;
+    }
+
+    private async void ShowWindow()
+    {
+        Show();
+        if (WindowState == FormWindowState.Minimized)
+            WindowState = FormWindowState.Normal;
+        Activate();
+        await OpenScreens();
+    }
+
+    /// <summary>The light part that always runs: the icon, a look at the guard every few seconds, idle time.</summary>
+    private async Task Start()
+    {
+        if (ready)
+            return;
+        ready = true;
+        poll.Start();
+        idleTimer.Start();
+        await ReportIdle();
+        await Poll();
+        if (!Visible)
+            TrimMemory();
+    }
+
+    private void CloseScreens()
+    {
+        if (web == null)
+            return;
+        Controls.Remove(web);
+        web.Dispose(); // ends the browser engine processes and gives their memory back
+        web = null;
+        TrimMemory();
+    }
+
+    private async Task OpenScreens()
+    {
+        if (web != null)
+            return;
+        var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(246, 245, 241) };
+        web = view;
+        Controls.Add(view);
+        try
+        {
+            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Messiah", "WebView");
+            var env = await CoreWebView2Environment.CreateAsync(null, data);
+            await view.EnsureCoreWebView2Async(env);
+        }
+        catch (Exception ex)
+        {
+            CloseScreens();
+            MessageBox.Show(T("Прозорецът не може да се покаже: липсва Microsoft Edge WebView2.\n\n", "The window cannot be shown: Microsoft Edge WebView2 is missing.\n\n") + ex.Message, "Messiah");
+            return;
+        }
+        if (web != view)
+            return; // closed again while it was loading
+        var w = view.CoreWebView2;
+        w.Settings.AreDevToolsEnabled = false;
+        w.Settings.AreDefaultContextMenusEnabled = false;
+        w.Settings.IsStatusBarEnabled = false;
+        w.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        w.Settings.IsGeneralAutofillEnabled = false;
+        w.Settings.IsPasswordAutosaveEnabled = false;
+        w.SetVirtualHostNameToFolderMapping(Host, Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.Deny);
+        // Only Messiah's own pages, never anything from the internet.
+        w.NavigationStarting += (_, e) =>
+        {
+            if (!e.Uri.StartsWith($"https://{Host}/", StringComparison.OrdinalIgnoreCase))
+                e.Cancel = true;
+        };
+        w.NewWindowRequested += (_, e) => e.Handled = true;
+        w.WebMessageReceived += async (_, e) => await OnMessage(e.TryGetWebMessageAsString());
+        w.Navigate($"https://{Host}/index.html");
+    }
+
+    // --- Messages from the screens ------------------------------------------------------------------
+
+    private async Task OnMessage(string? text)
+    {
+        JsonObject req;
+        try { req = JsonNode.Parse(text ?? "")!.AsObject(); }
+        catch { return; }
+        var id = req["id"]?.DeepClone();
+        var op = req["op"]?.GetValue<string>() ?? "";
+        var args = req["args"];
+        JsonObject reply;
+        if (op.StartsWith("ai."))
+        {
+            try { reply = new JsonObject { ["ok"] = true, ["data"] = await AiOp(op, args as JsonObject ?? new JsonObject()) }; }
+            catch (Exception ex) { reply = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
+        }
+        else if (op.StartsWith("app."))
+        {
+            try { reply = new JsonObject { ["ok"] = true, ["data"] = Local(op, args as JsonObject ?? new JsonObject()) }; }
+            catch (Exception ex) { reply = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
+        }
+        else
+            reply = await core.Call(op, args);
+        reply["id"] = id;
+        reply["type"] = "reply";
+        Push(reply);
+    }
+
+    /// <summary>The advisor's settings and questions. Secrets (the key, the MCP token) are never sent to the screens, except the token on request.</summary>
+    private async Task<JsonNode?> AiOp(string op, JsonObject args)
+    {
+        switch (op)
+        {
+            case "ai.settings":
+                return Ai.Settings();
+            case "ai.change":
+                Ai.Change(args);
+                return Ai.Settings();
+            case "ai.newToken":
+                return Ai.NewToken();
+            case "ai.token":
+                return Ai.Token();
+            case "ai.prepare":
+                return await Ai.Prepare(args);
+            case "ai.ask":
+                return await Ai.Ask(args["id"]?.GetValue<string>() ?? "", args["question"]?.GetValue<string>(), Lang);
+            case "ai.copy":
+                Clipboard.SetText(args["text"]?.GetValue<string>() ?? "");
+                return true;
+            default:
+                throw new InvalidOperationException("unknown " + op);
+        }
+    }
+
+    private JsonNode? Local(string op, JsonObject args)
+    {
+        switch (op)
+        {
+            case "app.settings":
+                return settings.DeepClone();
+            case "app.takeOpen":
+                var open = openWhenReady;
+                openWhenReady = 0;
+                return open;
+            case "app.setLang":
+                settings["lang"] = args["lang"]?.GetValue<string>() == "en" ? "en" : "bg";
+                SaveSettings();
+                BuildTrayMenu();
+                return true;
+            case "app.pickFolder":
+                using (var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = T("Избери папка за защита", "Choose a folder to guard") })
+                    return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+            case "app.showInFolder":
+                var path = args["path"]?.GetValue<string>() ?? "";
+                if (File.Exists(path) || Directory.Exists(path))
+                    System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+                return true;
+            default:
+                throw new InvalidOperationException("unknown " + op);
+        }
+    }
+
+    private void Push(JsonObject message)
+    {
+        if (web?.CoreWebView2 != null)
+            web.CoreWebView2.PostWebMessageAsString(message.ToJsonString());
+    }
+
+    // --- Watching for new signals ------------------------------------------------------------------------
+
+    private async Task Poll()
+    {
+        var status = await core.Call("status", null);
+        if (status["ok"]?.GetValue<bool>() != true)
+        {
+            SetTray("off", T("Messiah: пазачът не отговаря", "Messiah: the guard does not answer"));
+            Push(new JsonObject { ["type"] = "offline" });
+            return;
+        }
+        var s = status["data"]!;
+        var red = s["red"]!.GetValue<long>();
+        var yellow = s["yellow"]!.GetValue<long>();
+        var lastId = s["lastId"]!.GetValue<long>();
+        SetTray(red > 0 ? "red" : yellow > 0 ? "yellow" : s["watching"]?.GetValue<bool>() == false ? "off" : "ok",
+            red + yellow == 0 ? T("Messiah: всичко е наред", "Messiah: all is well")
+                              : T($"Messiah: {red + yellow} неща искат внимание", $"Messiah: {red + yellow} things need attention"));
+
+        if (lastSeenId < 0)
+        {
+            lastSeenId = lastId; // no flood of old signals when the window starts
+            return;
+        }
+        if (lastId <= lastSeenId)
+            return;
+        var fresh = await core.Call("signals", new JsonObject { ["after"] = lastSeenId, ["limit"] = 20, ["min"] = 1 });
+        lastSeenId = lastId;
+        Push(new JsonObject { ["type"] = "changed" });
+        if (fresh["data"] is not JsonArray list || list.Count == 0)
+            return;
+        var top = list.OrderByDescending(x => x!["severity"]!.GetValue<long>()).First()!;
+        balloonSignal = top["id"]!.GetValue<long>();
+        var isRed = top["severity"]!.GetValue<long>() == 2;
+        tray.ShowBalloonTip(10000,
+            list.Count == 1 ? top["title"]!.GetValue<string>() : T($"{list.Count} нови сигнала", $"{list.Count} new signals"),
+            Cut(top["what"]?.GetValue<string>() ?? "", 220),
+            isRed ? ToolTipIcon.Error : ToolTipIcon.Warning);
+    }
+
+    private static string Cut(string s, int n) => s.Length <= n ? s : s[..n] + "…";
+
+    private void SetTray(string state, string text)
+    {
+        tray.Text = Cut(text, 63);
+        if (state == trayState)
+            return;
+        trayState = state;
+        var old = tray.Icon;
+        tray.Icon = MakeIcon(state);
+        old?.Dispose();
+    }
+
+    // --- "While you were away": how long since mouse or keyboard ----------------------------------------------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size; public uint Time; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInput info);
+
+    private async Task ReportIdle()
+    {
+        var info = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (!GetLastInputInfo(ref info))
+            return;
+        var seconds = (uint)Environment.TickCount - info.Time;
+        await core.Call("idle", new JsonObject { ["seconds"] = seconds / 1000 });
+    }
+
+    // --- Small things ------------------------------------------------------------------------------------------
+
+    private void LoadSettings()
+    {
+        try { settings = JsonNode.Parse(File.ReadAllText(settingsFile))!.AsObject(); }
+        catch { settings = new JsonObject(); }
+    }
+
+    private void SaveSettings()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(settingsFile)!);
+        File.WriteAllText(settingsFile, settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>A shield; its colour says the state: green fine, yellow/red something to see, gray guard not answering.</summary>
+    private static Icon MakeIcon(string state)
+    {
+        var color = state switch
+        {
+            "red" => Color.FromArgb(200, 55, 45),
+            "yellow" => Color.FromArgb(214, 158, 30),
+            "off" => Color.FromArgb(130, 130, 130),
+            _ => Color.FromArgb(46, 125, 90),
+        };
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            using var path = new GraphicsPath();
+            path.AddLines(new[] { new PointF(16, 2), new PointF(28, 6), new PointF(28, 15) });
+            path.AddBezier(28, 15, 28, 23, 22, 28, 16, 30);
+            path.AddBezier(16, 30, 10, 28, 4, 23, 4, 15);
+            path.AddLines(new[] { new PointF(4, 15), new PointF(4, 6) });
+            path.CloseFigure();
+            using var fill = new SolidBrush(color);
+            g.FillPath(fill, path);
+            using var pen = new Pen(Color.White, 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            if (state is "red" or "yellow")
+            {
+                g.DrawLine(pen, 16, 9, 16, 18);
+                g.FillEllipse(Brushes.White, 14.4f, 21.5f, 3.2f, 3.2f);
+            }
+            else
+                g.DrawLines(pen, new[] { new PointF(10, 16), new PointF(14.5f, 20.5f), new PointF(22, 11) });
+        }
+        var h = bmp.GetHicon();
+        using var temp = Icon.FromHandle(h);
+        var icon = (Icon)temp.Clone();
+        DestroyIcon(h);
+        return icon;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr h);
+
+    [DllImport("psapi.dll")]
+    private static extern bool EmptyWorkingSet(IntPtr process);
+
+    /// <summary>Hidden by the clock: give back the memory the screens used.</summary>
+    private static void TrimMemory()
+    {
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            tray.Visible = false;
+            tray.Dispose();
+            poll.Dispose();
+            idleTimer.Dispose();
+            core.Dispose();
+            CloseScreens();
+        }
+        base.Dispose(disposing);
+    }
+}

@@ -1,0 +1,72 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Messiah.Core;
+
+/// <summary>A folder no program should enter. Kill: stop the process that does.</summary>
+internal sealed class GuardFolder
+{
+    public string Path { get; set; } = "";
+    public bool Kill { get; set; } = true;
+    public bool Canary { get; set; } = true;
+}
+
+/// <summary>config.json in the data folder. Only administrators can change it.</summary>
+internal sealed class Config
+{
+    /// <summary>Days after install when "new" yellow signals are learned quietly instead of shown.</summary>
+    public int LearningDays { get; set; } = 3;
+
+    /// <summary>Count sends to this computer and the home network as possible leaks (for tests only).</summary>
+    public bool CountLocal { get; set; }
+
+    public List<GuardFolder> Guards { get; set; } = new();
+
+    /// <summary>Programs that may enter guard folders (file name, e.g. explorer.exe).</summary>
+    public List<string> GuardAllow { get; set; } = new() { "explorer.exe", "SearchProtocolHost.exe", "SearchIndexer.exe", "MsMpEng.exe", "OneDrive.exe" };
+
+    public int SweepFiles { get; set; } = 20;
+    public int SweepSeconds { get; set; } = 60;
+    public int ChangeFiles { get; set; } = 20;
+    public int LeakKilobytes { get; set; } = 100;
+    /// <summary>From this many personal files read and sent, a leak is red; fewer is yellow. A secret is always red.</summary>
+    public int LeakFiles { get; set; } = 3;
+    /// <summary>Rules you turned off (their kind, see Catalog). Messiah tells you once when one is turned off.</summary>
+    public List<string> RulesOff { get; set; } = new();
+
+    public bool IsOff(string kind) => RulesOff.Contains(kind) && Catalog.Find(kind)?.CanTurnOff != false;
+    public int WatchSeconds { get; set; } = 10;
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+    };
+
+    public void Save() => File.WriteAllText(Paths.ConfigFile, JsonSerializer.Serialize(this, Json));
+
+    public static Config Load()
+    {
+        try
+        {
+            if (File.Exists(Paths.ConfigFile))
+            {
+                var text = File.ReadAllText(Paths.ConfigFile);
+                var loaded = JsonSerializer.Deserialize<Config>(text, Json) ?? new Config();
+                // Settings added in a newer version are written in, so the file always shows every option.
+                if (!text.Contains("\"rulesOff\""))
+                    try { File.WriteAllText(Paths.ConfigFile, JsonSerializer.Serialize(loaded, Json)); } catch { }
+                return loaded;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("config.json не се прочете, ползвам настройките по подразбиране: " + ex.Message);
+            return new Config();
+        }
+        var fresh = new Config();
+        try { File.WriteAllText(Paths.ConfigFile, JsonSerializer.Serialize(fresh, Json)); } catch { }
+        return fresh;
+    }
+}
