@@ -16,3 +16,7 @@ core/tests/*.log
 .claude/
 *.user
 Thumbs.db
+dist/
+tools/Release/bin/
+tools/Release/obj/
+*.key

@@ -1,4 +1,4 @@
-﻿// Messiah.Core: the guard. Runs as the Windows service "Messiah", or in a console for testing.
+// Messiah.Core: the guard. Runs as the Windows service "Messiah", or in a console for testing.
 //
 //   Messiah.Core.exe                 run (as a service, or in this console when started by hand)
 //   Messiah.Core.exe --no-etw        run only the system watchers (works without ETW, for quick checks)
@@ -6,6 +6,7 @@
 //   Messiah.Core.exe stories [N]     show the last N process stories (default 10)
 //   Messiah.Core.exe normal <id>     "this is normal" for signal #id
 //   Messiah.Core.exe rules           every rule, on or off
+//   Messiah.Core.exe verify <folder> check a downloaded release (manifest.json, manifest.sig and the zip)
 
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,11 @@ internal static class Program
         }
         if (args.Length > 0 && args[0] is "signals" or "stories" or "normal")
             return Command(args);
+
+        if (args.Length == 2 && args[0] == "verify")
+            return Updater.VerifyFolder(args[1]);
+        if (args.Length == 2 && args[0] == "--apply")
+            return Updater.Apply(args[1]);
 
         if (args.Contains("--self-check"))
             return SelfCheck();

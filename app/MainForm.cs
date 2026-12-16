@@ -27,6 +27,9 @@ internal sealed class MainForm : Form
     private JsonObject settings = new();
     private long lastSeenId = -1;
     private long balloonSignal;
+    private bool balloonUpdate;
+    private string? updateShown;
+    private DateTime ownFileStamp;
     private string trayState = "";
     private bool exiting;
     private bool ready;
@@ -48,7 +51,11 @@ internal sealed class MainForm : Form
         tray.DoubleClick += (_, _) => ShowWindow();
         tray.BalloonTipClicked += (_, _) =>
         {
-            if (balloonSignal > 0 && web?.CoreWebView2 != null)
+            if (balloonUpdate && web?.CoreWebView2 != null)
+                Push(new JsonObject { ["type"] = "openUpdate" });
+            else if (balloonUpdate)
+                openWhenReady = -1; // -1: the update screen
+            else if (balloonSignal > 0 && web?.CoreWebView2 != null)
                 Push(new JsonObject { ["type"] = "open", ["id"] = balloonSignal });
             else if (balloonSignal > 0)
                 openWhenReady = balloonSignal; // the screens ask for it once they are loaded
@@ -241,7 +248,7 @@ internal sealed class MainForm : Form
             case "app.takeOpen":
                 var open = openWhenReady;
                 openWhenReady = 0;
-                return open;
+                return open == -1 ? "update" : open;
             case "app.setLang":
                 settings["lang"] = args["lang"]?.GetValue<string>() == "en" ? "en" : "bg";
                 SaveSettings();
@@ -278,6 +285,15 @@ internal sealed class MainForm : Form
             return;
         }
         var s = status["data"]!;
+        if (HandOverToNewWindow())
+            return;
+        if (s["update"]?.GetValue<string>() is { } newVersion && newVersion != updateShown)
+        {
+            updateShown = newVersion;
+            balloonUpdate = true;
+            tray.ShowBalloonTip(10000, T($"Нова версия на Messiah: {newVersion}", $"New version of Messiah: {newVersion}"),
+                T("Натисни, за да видиш какво е новото и да я инсталираш.", "Click to see what is new and install it."), ToolTipIcon.Info);
+        }
         var red = s["red"]!.GetValue<long>();
         var yellow = s["yellow"]!.GetValue<long>();
         var lastId = s["lastId"]!.GetValue<long>();
@@ -299,11 +315,47 @@ internal sealed class MainForm : Form
             return;
         var top = list.OrderByDescending(x => x!["severity"]!.GetValue<long>()).First()!;
         balloonSignal = top["id"]!.GetValue<long>();
+        balloonUpdate = false;
         var isRed = top["severity"]!.GetValue<long>() == 2;
         tray.ShowBalloonTip(10000,
             list.Count == 1 ? top["title"]!.GetValue<string>() : T($"{list.Count} нови сигнала", $"{list.Count} new signals"),
             Cut(top["what"]?.GetValue<string>() ?? "", 220),
             isRed ? ToolTipIcon.Error : ToolTipIcon.Warning);
+    }
+
+    /// <summary>
+    /// After an update the guard has put a newer Messiah.exe in place of this one (the running file was only
+    /// renamed). Start the new window and leave; it waits until this one is gone.
+    /// </summary>
+    private bool HandOverToNewWindow()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe == null || !File.Exists(exe))
+                return false;
+            var stamp = File.GetLastWriteTimeUtc(exe);
+            if (stamp == ownFileStamp)
+                return false;
+            ownFileStamp = stamp;
+            var mine = typeof(MainForm).Assembly.GetName().Version;
+            if (!Version.TryParse(System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion, out var onDisk) || mine == null || onDisk <= mine)
+                return false;
+            var start = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
+            if (!Visible)
+                start.ArgumentList.Add("--tray");
+            start.ArgumentList.Add("--after");
+            start.ArgumentList.Add(Environment.ProcessId.ToString());
+            System.Diagnostics.Process.Start(start);
+            exiting = true;
+            tray.Visible = false;
+            Application.Exit();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string Cut(string s, int n) => s.Length <= n ? s : s[..n] + "…";

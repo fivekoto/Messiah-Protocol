@@ -50,6 +50,8 @@ if (native) {
       refresh(true);
     } else if (msg.type === "open") {
       openSignal(msg.id);
+    } else if (msg.type === "openUpdate") {
+      show("settings", { tab: "update" });
     } else if (msg.type === "offline") {
       setOffline(true);
     }
@@ -461,12 +463,12 @@ async function viewDevices(box) {
 
 async function viewSettings(box, opts) {
   const tab = opts.tab || "rules";
-  const tabs = ["rules", "guards", "normal", "measures", "advisor", "language", "about"];
+  const tabs = ["rules", "guards", "normal", "measures", "advisor", "update", "language", "about"];
   box.append(el("div", { class: "tabs" }, tabs.map(x =>
     el("button", { class: "chip" + (x === tab ? " on" : ""), text: t("settings." + x), onclick: () => show("settings", { tab: x }) }))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
-  await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, language: tabLanguage, about: tabAbout })[tab](body);
+  await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
 }
 
 async function tabRules(box) {
@@ -568,6 +570,51 @@ async function tabAdvisor(box) {
   }
 }
 
+async function tabUpdate(box) {
+  const u = await call("update.state");
+  const again = () => { if (document.body.contains(box)) show("settings", { tab: "update" }); };
+  const busy = ["checking", "downloading", "verifying", "installing"].includes(u.phase);
+  box.append(el("p", { class: "help", text: t("update.help") }));
+  box.append(el("dl", { class: "facts" },
+    el("dt", { text: t("about.version") }), el("dd", { text: u.current }),
+    el("dt", { text: t("update.last") }), el("dd", { text: u.lastCheck ? new Date(u.lastCheck).toLocaleString(lang) : t("update.never") })));
+  if (!u.signed) {
+    box.append(el("p", { class: "note", text: t("update.unsigned") }));
+    return;
+  }
+  box.append(el("ul", { class: "rules" }, el("li", null,
+    el("div", null, el("strong", { text: t("update.daily") }), el("span", { class: "muted", text: t("update.dailyNote") })),
+    el("label", { class: "switch" }, el("input", { type: "checkbox", checked: u.checkOn, onchange: async e => {
+      try { await call("update.setCheck", { on: e.target.checked }); } catch (err) { fail(err); }
+    } }), el("i")))));
+
+  if (busy) {
+    const what = t("update.phase." + u.phase) + (u.phase === "downloading" ? ` ${u.percent}%` : "");
+    box.append(el("p", { class: "note", text: what }));
+    if (u.phase === "installing") box.append(el("p", { class: "muted", text: t("update.installingNote") }));
+    setTimeout(again, 1500);
+    return;
+  }
+  if (u.error) box.append(el("p", { class: "bad", text: u.error }));
+  const check = el("button", { class: "btn", text: t("update.checkNow"), onclick: async () => {
+    try { await call("update.check"); setTimeout(again, 300); } catch (e) { fail(e); }
+  } });
+  if (u.available) {
+    const a = u.available;
+    box.append(el("h3", { class: "sub", text: t("update.new") + " " + a.version }),
+      el("p", { class: "muted", text: `${new Date(a.published).toLocaleDateString(lang)} · ${(a.size / 1048576).toFixed(0)} MB` }));
+    if (a.notes) box.append(el("pre", { class: "story", text: a.notes }));
+    box.append(el("p", { class: "muted", text: t("update.trust") }));
+    box.append(el("div", { class: "row" },
+      el("button", { class: "btn primary", text: t("update.install"), onclick: async () => {
+        try { await call("update.install"); setTimeout(again, 300); } catch (e) { fail(e); }
+      } }), check));
+  } else {
+    if (u.lastCheck && !u.error) box.append(el("p", { text: t("update.latest") }));
+    box.append(el("div", { class: "row" }, check));
+  }
+}
+
 async function tabLanguage(box) {
   box.append(el("p", { class: "help", text: t("language.help") }));
   const pick = l => el("button", { class: "chip" + (lang === l ? " on" : ""), text: l === "bg" ? "Български" : "English", onclick: async () => {
@@ -592,7 +639,7 @@ async function start() {
   if (native) {
     try { const s = await call("app.settings"); if (s && s.lang) lang = s.lang; } catch { }
     // Opened by clicking a notification: go straight to that signal.
-    try { const id = await call("app.takeOpen"); if (id) { signalOpts = { filter: "all" }; setTimeout(() => show("signals", { open: id }), 0); } } catch { }
+    try { const id = await call("app.takeOpen"); if (id === "update") setTimeout(() => show("settings", { tab: "update" }), 0); else if (id) { signalOpts = { filter: "all" }; setTimeout(() => show("signals", { open: id }), 0); } } catch { }
   } else {
     document.body.classList.add("demo");
   }
@@ -653,6 +700,9 @@ const Demo = {
       normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" }],
       measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
       "app.settings": () => ({ lang: "bg" }),
+      "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
+        available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
+      "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
       "ai.settings": () => this._ai || (this._ai = { mode: "claude", localUrl: "", localModel: "", claudeModel: "claude-opus-5-5", hasKey: true, mcpOn: true, hasToken: true, mcpCommand: "C:\\Program Files\\Messiah\\Messiah.exe" }),
       "ai.change": () => Object.assign(this._ai, a),
       "ai.token": () => "demo-token", "ai.newToken": () => "demo-token-2", "ai.copy": () => true,

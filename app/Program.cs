@@ -15,6 +15,12 @@ internal static class Program
             Mcp.Run().GetAwaiter().GetResult();
             return;
         }
+        // Started by the old window after an update: wait until it is gone, so the mutex is free.
+        var after = Array.IndexOf(args, "--after");
+        if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out var oldPid))
+        {
+            try { System.Diagnostics.Process.GetProcessById(oldPid).WaitForExit(15000); } catch { }
+        }
         using var mutex = new Mutex(true, MutexName, out var first);
         if (!first)
         {
