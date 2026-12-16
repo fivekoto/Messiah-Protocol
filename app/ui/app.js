@@ -424,6 +424,8 @@ async function openSignal(id) {
   const actions = el("div", { class: "row wrap" });
   if (s.pid > 0) actions.append(btn("danger", "stop", t("act.stop"), () => stopProgram(s.pid, name)));
   if (s.image && s.image.includes("\\")) actions.append(btn("", "ban", t("act.block"), () => blockProgram(s.image, name)));
+  const checked = el("div");
+  if (s.image && s.image.includes("\\") && status && status.fileCheck) actions.append(checkFileButton(s.image, checked));
   if (s.pid > 0) actions.append(btn("", "history", t("act.story"), () => openStory(s.pid, null, s.image)));
   if ((s.kind === "guard" || s.kind === "bait") && s.image) actions.append(btn("", "folderLock", t("act.allowHere"), async () => {
     try { const name = await call("allowGuard", { signal: s.id }); toast(t("guards.allowedDone", { name })); } catch (e) { fail(e); }
@@ -437,7 +439,7 @@ async function openSignal(id) {
     section(t("detail.what"), s.what),
     section(t("detail.why"), s.why),
     section(t("detail.todo"), s.todo, "todo"),
-    actions,
+    actions, checked,
     el("details", null, el("summary", { text: t("detail.facts") }),
       el("dl", { class: "facts" }, Object.entries(facts).filter(([, v]) => v).map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]),
         el("dt", { text: t("detail.key") }), el("dd", { text: s.key })))));
@@ -492,10 +494,12 @@ async function openStory(pid, start, image) {
   }
   const line = (label, value) => value ? [el("dt", { text: label }), el("dd", null, value)] : [];
   const actions = el("div", { class: "row wrap" });
+  const checked = el("div");
   if (!p.end) actions.append(btn("danger", "stop", t("act.stop"), () => stopProgram(p.pid, p.name)));
   if (p.image && p.image.includes("\\")) {
     actions.append(btn("", "ban", t("act.block"), () => blockProgram(p.image, p.name)));
     if (native) actions.append(btn("quiet", "fileText", t("act.showFile"), () => call("app.showInFolder", { path: p.image })));
+    if (status && status.fileCheck) actions.append(checkFileButton(p.image, checked));
   }
   actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ pid: p.pid, start: p.start, image: p.image || "" }, p.name)));
   openDrawer(el("div", { class: "detail" },
@@ -509,7 +513,7 @@ async function openStory(pid, start, image) {
       line(t("story.personal"), p.personalFolders), line(t("story.secrets"), (p.secretList || []).join(", ")),
       line(t("story.changed"), p.changedFolders), line(t("story.deleted"), p.deletedFolders),
       line(t("story.children"), (p.children || []).map(c => c.name).filter((v, i, a) => a.indexOf(v) === i).join(", "))),
-    actions,
+    actions, checked,
     p.command && el("details", null, el("summary", { text: t("story.command") }), el("pre", { class: "story", text: p.command }))));
 }
 
@@ -632,13 +636,13 @@ async function viewDevices(box) {
 
 async function viewSettings(box, opts) {
   const tab = opts.tab || "rules";
-  const tabs = ["rules", "guards", "normal", "measures", "advisor", "update", "language", "about"];
-  const pics = { rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", update: "download", language: "globe", about: "info" };
+  const tabs = ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"];
+  const pics = { rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", files: "fileText", update: "download", language: "globe", about: "info" };
   box.append(el("div", { class: "tabs" }, tabs.map(x =>
     el("button", { class: "chip" + (x === tab ? " on" : ""), onclick: () => show("settings", { tab: x }) }, icon(pics[x]), t("settings." + x)))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
-  await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
+  await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
 }
 
 async function tabRules(box) {
@@ -834,6 +838,33 @@ async function tabLanguage(box) {
   box.append(el("div", { class: "row" }, pick("bg"), pick("en")));
 }
 
+// Checking a program by its fingerprint, with the person's own key. Only the fingerprint leaves the computer.
+async function tabFiles(box) {
+  const s = await call("filecheck.state");
+  const again = () => show("settings", { tab: "files" });
+  const key = el("input", { type: "password", placeholder: s.hasKey ? t("files.keySet") : t("files.keyHint"), autocomplete: "off" });
+  const save = async v => { try { await call("filecheck.setKey", { key: v }); toast(t(v ? "files.saved" : "files.removed")); again(); } catch (e) { fail(e); } };
+  box.append(el("p", { class: "help", text: t("files.help") }),
+    el("ul", { class: "plain" }, ["files.p1", "files.p2", "files.p3"].map(k => el("li", { text: "• " + t(k) }))),
+    el("label", { class: "field" }, el("span", { text: t("files.key") }), key),
+    el("div", { class: "row wrap" },
+      el("button", { class: "btn primary", text: t("files.save"), onclick: () => key.value.trim() && save(key.value) }),
+      s.hasKey ? el("button", { class: "btn quiet", text: t("files.remove"), onclick: () => save("") }) : null,
+      native ? el("button", { class: "btn quiet", text: t("files.getKey"), onclick: () => call("app.openFileCheckPage") }) : null),
+    el("p", { class: "muted small", text: s.hasKey ? t("files.state", { n: s.today }) : t("files.off") }));
+}
+
+/// The "Check the file" button in a drawer: the answer goes under the buttons.
+function checkFileButton(path, holder) {
+  return btn("quiet", "shield", t("act.checkFile"), async () => {
+    holder.replaceChildren(el("p", { class: "muted", text: t("files.checking") }));
+    try {
+      const r = await call("filecheck.check", { path });
+      holder.replaceChildren(el("p", { class: r.bad > 0 ? "bad" : "muted", text: r.text || t("files.noAnswer") }));
+    } catch (e) { holder.replaceChildren(el("p", { class: "bad", text: e.message })); }
+  });
+}
+
 async function tabAbout(box) {
   box.append(el("p", { class: "about", text: t("about.text") }));
   box.append(el("dl", { class: "facts" },
@@ -898,7 +929,7 @@ const Check = {
     await this.go("programs", () => show("programs"));
     await this.go("devices", () => show("devices"));
     for (const q of ["python", "github.com", ".env", "няма-такова"]) await this.go("search " + q, () => show("search", { q }));
-    for (const tab of ["rules", "guards", "normal", "measures", "advisor", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
+    for (const tab of ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
   },
 };
 
@@ -977,6 +1008,8 @@ const Demo = {
       "app.settings": () => ({ lang: "bg" }),
       "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
+      "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
+      "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
       "ai.settings": () => this._ai || (this._ai = { mode: "claude", localUrl: "", localModel: "", claudeModel: "claude-opus-5-5", hasKey: true, mcpOn: true, hasToken: true, mcpCommand: "C:\\Program Files\\Messiah\\Messiah.exe" }),
       "ai.change": () => Object.assign(this._ai, a),

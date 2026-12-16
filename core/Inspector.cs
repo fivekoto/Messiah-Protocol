@@ -78,6 +78,8 @@ internal sealed class Inspector : IDisposable
         bus.Store.SetProgram(image, file.Length, stamp, signer);
         if (before == null || baseline)
             return;
+        if (signer == null)
+            FileCheck.Later(image, p);
 
         var was = before.Value.Signer;
         if (was != null && signer == was)
@@ -115,6 +117,8 @@ internal sealed class Inspector : IDisposable
             return;
         var file = new FileInfo(image);
         var signer = file.Exists ? SignerOf(image, file.LastWriteTimeUtc) : null;
+        if (signer == null && file.Exists)
+            FileCheck.Later(image, p);
         bus.Raise(new Signal
         {
             Kind = "first-net",
