@@ -182,6 +182,10 @@ internal sealed class MainForm : Form
         };
         w.NewWindowRequested += (_, e) => e.Handled = true;
         w.WebMessageReceived += async (_, e) => await OnMessage(e.TryGetWebMessageAsString());
+        // The screens are Messiah's own files: never an old copy from the browser cache (after an update).
+        try { await w.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache); } catch { }
+        if (web != view)
+            return;
         w.Navigate($"https://{Host}/index.html");
     }
 
@@ -257,6 +261,10 @@ internal sealed class MainForm : Form
             case "app.pickFolder":
                 using (var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = T("Избери папка за защита", "Choose a folder to guard") })
                     return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+            case "app.pickProgram":
+                using (var dialog = new OpenFileDialog { Title = T("Избери програма", "Choose a program"), Filter = T("Програми", "Programs") + " (*.exe)|*.exe",
+                           InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+                    return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
             case "app.showInFolder":
                 var path = args["path"]?.GetValue<string>() ?? "";
                 if (File.Exists(path) || Directory.Exists(path))

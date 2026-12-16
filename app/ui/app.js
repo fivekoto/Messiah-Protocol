@@ -81,6 +81,11 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 
+// A button with a picture in front of its words.
+function btn(cls, ico, label, onclick) {
+  return el("button", { class: "btn" + (cls ? " " + cls : ""), onclick }, icon(ico), label);
+}
+
 function kb(bytes) {
   if (!bytes) return "0 KB";
   if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
@@ -211,10 +216,10 @@ async function viewStatus(box) {
       n > 0 && el("button", { class: "btn primary", text: t("status.see"), onclick: () => { signalOpts = { filter: "important" }; show("signals", signalOpts); } }))));
 
   box.append(el("div", { class: "cards" },
-    card(t("card.watch"), s.watching ? t("card.watch.on") : t("card.watch.off"), s.lost > 0 ? t("card.watch.lost", { n: s.lost }) : null, s.watching ? "" : "bad"),
-    card(t("card.guards"), s.guards || t("card.guards.none"), null, "", () => show("settings", { tab: "guards" })),
-    card(t("card.measures"), s.measures || t("card.measures.none"), null, "", () => show("settings", { tab: "measures" })),
-    card(t("card.rulesOff"), s.rulesOff || t("card.rulesOff.none"), null, s.rulesOff ? "warn" : "", () => show("settings", { tab: "rules" }))));
+    card("eye", t("card.watch"), s.watching ? t("card.watch.on") : t("card.watch.off"), s.lost > 0 ? t("card.watch.lost", { n: s.lost }) : null, s.watching ? "" : "bad"),
+    card("folderLock", t("card.guards"), s.guards || t("card.guards.none"), s.guardsPaused ? t("card.guards.paused", { n: s.guardsPaused }) : null, s.guardsPaused ? "warn" : "", () => show("settings", { tab: "guards" })),
+    card("ban", t("card.measures"), s.measures || t("card.measures.none"), null, "", () => show("settings", { tab: "measures" })),
+    card("toggle", t("card.rulesOff"), s.rulesOff || t("card.rulesOff.none"), null, s.rulesOff ? "warn" : "", () => show("settings", { tab: "rules" }))));
 
   if (s.problems && s.problems.length) {
     box.append(el("h2", { text: t("status.problems") }),
@@ -226,9 +231,9 @@ async function viewStatus(box) {
   box.append(list.length ? signalList(list) : el("p", { class: "muted", text: t("status.none") }));
 }
 
-function card(title, value, note, cls, onclick) {
+function card(ico, title, value, note, cls, onclick) {
   return el(onclick ? "button" : "div", { class: "card " + (cls || ""), onclick },
-    el("span", { class: "card-title", text: title }),
+    el("span", { class: "card-title" }, icon(ico), title),
     el("strong", { text: value }),
     note && el("span", { class: "muted small", text: note }));
 }
@@ -276,7 +281,7 @@ async function viewSignals(box, opts) {
 function signalList(rows) {
   return el("ul", { class: "signals" }, rows.map(s =>
     el("li", null, el("button", { class: "signal " + sevClass(s) + (s.acked || s.learned ? "" : " unread"), onclick: () => openSignal(s.id) },
-      el("i", { class: "dot" }),
+      el("span", { class: "kind" }, kindIcon(s.kind)),
       el("span", { class: "s-title", text: s.title }),
       el("span", { class: "s-proc", text: s.process || "" }),
       el("time", { text: when(s.ts) })))));
@@ -291,14 +296,17 @@ async function openSignal(id) {
   try { facts = JSON.parse(s.facts || "{}"); } catch { }
   const name = s.process || (s.image || "").split("\\").pop();
   const actions = el("div", { class: "row wrap" });
-  if (s.pid > 0) actions.append(el("button", { class: "btn danger", text: t("act.stop"), onclick: () => stopProgram(s.pid, name) }));
-  if (s.image && s.image.includes("\\")) actions.append(el("button", { class: "btn", text: t("act.block"), onclick: () => blockProgram(s.image, name) }));
-  if (s.pid > 0) actions.append(el("button", { class: "btn", text: t("act.story"), onclick: () => openStory(s.pid, null, s.image) }));
-  if (s.severity > 0 && !s.learned) actions.append(el("button", { class: "btn quiet", text: t("act.normal"), onclick: () => markNormal(s.id) }));
-  actions.append(el("button", { class: "btn ai", text: t("act.ask"), onclick: () => openAdvisor({ signal: s.id }, s.title) }));
+  if (s.pid > 0) actions.append(btn("danger", "stop", t("act.stop"), () => stopProgram(s.pid, name)));
+  if (s.image && s.image.includes("\\")) actions.append(btn("", "ban", t("act.block"), () => blockProgram(s.image, name)));
+  if (s.pid > 0) actions.append(btn("", "history", t("act.story"), () => openStory(s.pid, null, s.image)));
+  if ((s.kind === "guard" || s.kind === "bait") && s.image) actions.append(btn("", "folderLock", t("act.allowHere"), async () => {
+    try { const name = await call("allowGuard", { signal: s.id }); toast(t("guards.allowedDone", { name })); } catch (e) { fail(e); }
+  }));
+  if (s.severity > 0 && !s.learned) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id)));
+  actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ signal: s.id }, s.title)));
 
   openDrawer(el("div", { class: "detail" },
-    el("div", { class: "tag " + sevClass(s), text: sevLabel(s) + " · " + when(s.ts) }),
+    el("div", { class: "tag " + sevClass(s) }, kindIcon(s.kind), sevLabel(s) + " · " + when(s.ts)),
     el("h2", { text: s.title }),
     section(t("detail.what"), s.what),
     section(t("detail.why"), s.why),
@@ -464,8 +472,9 @@ async function viewDevices(box) {
 async function viewSettings(box, opts) {
   const tab = opts.tab || "rules";
   const tabs = ["rules", "guards", "normal", "measures", "advisor", "update", "language", "about"];
+  const pics = { rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", update: "download", language: "globe", about: "info" };
   box.append(el("div", { class: "tabs" }, tabs.map(x =>
-    el("button", { class: "chip" + (x === tab ? " on" : ""), text: t("settings." + x), onclick: () => show("settings", { tab: x }) }))));
+    el("button", { class: "chip" + (x === tab ? " on" : ""), onclick: () => show("settings", { tab: x }) }, icon(pics[x]), t("settings." + x)))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
   await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
@@ -475,6 +484,7 @@ async function tabRules(box) {
   box.append(el("p", { class: "help", text: t("rules.help") }));
   const rules = await call("rules");
   box.append(el("ul", { class: "rules" }, rules.map(r => el("li", null,
+    el("span", { class: "rule-ico" }, kindIcon(r.kind)),
     el("div", null, el("strong", { text: r.name }), el("span", { class: "muted", text: r.meaning })),
     r.canTurnOff
       ? el("label", { class: "switch" }, el("input", { type: "checkbox", checked: r.on, onchange: async e => {
@@ -495,10 +505,36 @@ async function tabGuards(box) {
   } }));
   const guards = await call("guards");
   if (!guards.length) { box.append(el("p", { class: "muted", text: t("guards.empty") })); return; }
-  box.append(el("ul", { class: "rules" }, guards.map(g => el("li", null,
-    el("div", null, el("strong", { class: "mono", text: g.path })),
-    el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: e => call("setGuardKill", { path: g.path, kill: e.target.checked }).catch(fail) }), t("guards.kill")),
-    el("button", { class: "btn quiet", text: t("act.remove"), onclick: async () => { await call("removeGuard", { path: g.path }).catch(fail); show("settings", { tab: "guards" }); } })))));
+  const again = () => { loadStatus(); show("settings", { tab: "guards" }); };
+  const run = async (op, args) => { try { await call(op, args); again(); } catch (e) { fail(e); } };
+  box.append(el("ul", { class: "rules guards" }, guards.map(g => {
+    const until = g.pausedUntil ? new Date(g.pausedUntil) : null;
+    const paused = until && until > new Date();
+    const state = !paused ? t("guards.on")
+      : until.getFullYear() > 9000 ? t("guards.pausedForever")
+      : t("guards.pausedUntil", { t: until.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) });
+    const pause = el("select", { class: "pick", onchange: e => { if (e.target.value) run("pauseGuard", { path: g.path, minutes: Number(e.target.value) }); } },
+      el("option", { value: "", text: t("guards.pause") }),
+      el("option", { value: "10", text: t("guards.pause10") }),
+      el("option", { value: "60", text: t("guards.pause60") }),
+      el("option", { value: "0", text: t("guards.pauseOff") }));
+    const allowed = (g.allow || []).map(x => el("span", { class: "pill", title: x }, x.split("\\").pop(),
+      el("button", { class: "x", title: t("act.remove"), "aria-label": t("act.remove"), onclick: () => run("disallowGuard", { path: g.path, image: x }) }, "×")));
+    return el("li", { class: paused ? "paused" : "" },
+      el("span", { class: "rule-ico" }, icon(paused ? "pause" : "folderLock")),
+      el("div", null,
+        el("strong", { class: "mono", text: g.path }),
+        el("span", { class: "muted small", text: state }),
+        allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null),
+      el("div", { class: "guard-actions" },
+        el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: e => call("setGuardKill", { path: g.path, kill: e.target.checked }).catch(fail) }), t("guards.kill")),
+        el("div", { class: "row" },
+          paused ? btn("primary", "folderLock", t("guards.resume"), () => run("pauseGuard", { path: g.path, minutes: -1 })) : pause,
+          btn("", "check", t("guards.allow"), async () => {
+            try { const image = await call("app.pickProgram"); if (image) run("allowGuard", { path: g.path, image }); } catch (e) { fail(e); }
+          }),
+          el("button", { class: "btn quiet", text: t("act.remove"), onclick: () => run("removeGuard", { path: g.path }) }))));
+  })));
 }
 
 async function tabNormal(box) {
@@ -635,7 +671,13 @@ async function tabAbout(box) {
 
 // --- Start ------------------------------------------------------------------------------------------------------
 
+function decorateNav() {
+  const pics = { status: "status", signals: "bell", programs: "app", devices: "network", settings: "sliders" };
+  document.querySelectorAll("#nav button").forEach(b => b.prepend(icon(pics[b.dataset.view])));
+}
+
 async function start() {
+  decorateNav();
   if (native) {
     try { const s = await call("app.settings"); if (s && s.lang) lang = s.lang; } catch { }
     // Opened by clicking a notification: go straight to that signal.
@@ -696,7 +738,9 @@ const Demo = {
         { kind: "leak", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
         { kind: "ai-script", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },
         { kind: "messiah-stopped", name: "Messiah беше спрян", meaning: "Пазачът е бил спрян, докато Windows работи.", canTurnOff: false, on: true }],
-      guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true }],
+      guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true, allow: ["C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"], pausedUntil: null },
+                     { path: "D:\\Архив", kill: false, canary: true, allow: [], pausedUntil: new Date(Date.now() + 600000).toISOString() }],
+      pauseGuard: () => true, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,
       normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" }],
       measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
       "app.settings": () => ({ lang: "bg" }),
