@@ -347,16 +347,28 @@ internal sealed class MainForm : Form
             var stamp = File.GetLastWriteTimeUtc(exe);
             if (stamp == ownFileStamp)
                 return false;
-            ownFileStamp = stamp;
+            // The update may still be copying the file: then it cannot be read, or reads as no version. The stamp is
+            // remembered only once the file has been read, so the next look tries again.
             var mine = typeof(MainForm).Assembly.GetName().Version;
-            if (!Version.TryParse(System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion, out var onDisk) || mine == null || onDisk <= mine)
+            if (!Version.TryParse(System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion, out var onDisk))
+                return false;
+            ownFileStamp = stamp;
+            if (mine == null || onDisk <= mine)
                 return false;
             var start = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
             if (!Visible)
                 start.ArgumentList.Add("--tray");
             start.ArgumentList.Add("--after");
             start.ArgumentList.Add(Environment.ProcessId.ToString());
-            System.Diagnostics.Process.Start(start);
+            try
+            {
+                System.Diagnostics.Process.Start(start);
+            }
+            catch
+            {
+                ownFileStamp = default; // still being written: try again at the next look
+                return false;
+            }
             exiting = true;
             tray.Visible = false;
             Application.Exit();
