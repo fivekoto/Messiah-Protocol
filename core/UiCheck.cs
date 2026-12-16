@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -71,24 +72,31 @@ internal static class UiCheck
 
     private static int Serve(CoreService core, string uiDir, string edge, string temp)
     {
-        var port = new Random().Next(20000, 40000);
-        using var http = new HttpListener();
-        http.Prefixes.Add($"http://localhost:{port}/");
+        // Only this computer can reach it (127.0.0.1), on a port Windows picks.
+        var http = new TcpListener(IPAddress.Loopback, 0);
         http.Start();
+        var port = ((IPEndPoint)http.LocalEndpoint).Port;
         var done = new TaskCompletionSource<JsonObject>();
         _ = Task.Run(async () =>
         {
-            while (http.IsListening)
+            while (true)
             {
-                HttpListenerContext ctx;
-                try { ctx = await http.GetContextAsync(); } catch { return; }
-                try { Answer(ctx, core, uiDir, done); } catch { }
+                TcpClient client;
+                try { client = await http.AcceptTcpClientAsync(); } catch { return; }
+                _ = Task.Run(() => { using (client) try { Talk(client, core, uiDir, done); } catch { } });
             }
         });
+        // A new browser profile imports passwords and cookies from the other browsers on its first run. The
+        // "First Run" mark says that has happened, so the hidden browser never opens anyone's browser data.
+        var profile = Path.Combine(temp, "edge");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(Path.Combine(profile, "First Run"), "");
         using var browser = Process.Start(new ProcessStartInfo(edge)
         {
             ArgumentList = { "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--enable-logging=stderr",
-                             "--user-data-dir=" + Path.Combine(temp, "edge"), $"http://localhost:{port}/index.html?live&check" },
+                             "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update",
+                             "--disable-features=msImportOnFirstRun,AutoImportAtFirstRun,msEdgeOnRampImport",
+                             "--user-data-dir=" + profile, $"http://localhost:{port}/index.html?live&check" },
             UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true,
         })!;
         browser.ErrorDataReceived += (_, e) => { if (Verbose && e.Data?.Contains("CONSOLE") == true) Console.Error.WriteLine("  " + e.Data); };
@@ -117,15 +125,47 @@ internal static class UiCheck
         return 1;
     }
 
-    private static void Answer(HttpListenerContext ctx, CoreService core, string uiDir, TaskCompletionSource<JsonObject> done)
+    /// <summary>One request, one answer, then the connection is closed: all the browser needs here.</summary>
+    private static void Talk(TcpClient client, CoreService core, string uiDir, TaskCompletionSource<JsonObject> done)
     {
-        var path = ctx.Request.Url!.AbsolutePath;
+        var stream = client.GetStream();
+        var head = new List<byte>();
+        while (head.Count < 65536)
+        {
+            var b = stream.ReadByte();
+            if (b < 0)
+                return;
+            head.Add((byte)b);
+            if (head.Count >= 4 && head[^1] == '\n' && head[^2] == '\r' && head[^3] == '\n' && head[^4] == '\r')
+                break;
+        }
+        var lines = Encoding.ASCII.GetString(head.ToArray()).Split("\r\n");
+        var first = lines[0].Split(' ');
+        if (first.Length < 2)
+            return;
+        var length = lines.Select(l => l.Split(':', 2)).Where(kv => kv.Length == 2 && kv[0].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+            .Select(kv => int.TryParse(kv[1].Trim(), out var n) ? n : 0).FirstOrDefault();
+        var body = new byte[Math.Clamp(length, 0, 10_000_000)];
+        for (var read = 0; read < body.Length;)
+        {
+            var n = stream.Read(body, read, body.Length - read);
+            if (n <= 0)
+                break;
+            read += n;
+        }
+        var (status, type, bytes) = Answer(first[0], first[1].Split('?')[0], Encoding.UTF8.GetString(body), core, uiDir, done);
+        var reply = $"HTTP/1.1 {status} {(status == 200 ? "OK" : "Not Found")}\r\nContent-Type: {type}\r\nContent-Length: {bytes.Length}\r\n" +
+                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n";
+        stream.Write(Encoding.ASCII.GetBytes(reply));
+        stream.Write(bytes);
+    }
+
+    private static (int Status, string Type, byte[] Bytes) Answer(string method, string path, string body, CoreService core, string uiDir,
+        TaskCompletionSource<JsonObject> done)
+    {
+        path = Uri.UnescapeDataString(path);
         if (Verbose)
-            Console.Error.WriteLine("  " + ctx.Request.HttpMethod + " " + path);
-        string body = "";
-        if (ctx.Request.HttpMethod == "POST")
-            using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
-                body = reader.ReadToEnd();
+            Console.Error.WriteLine("  " + method + " " + path);
         byte[] bytes;
         var type = "application/json; charset=utf-8";
         if (path == "/call")
@@ -142,11 +182,7 @@ internal static class UiCheck
         {
             var file = Path.GetFullPath(Path.Combine(uiDir, path.TrimStart('/')));
             if (!file.StartsWith(uiDir + "\\", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
-            {
-                ctx.Response.StatusCode = 404;
-                ctx.Response.Close();
-                return;
-            }
+                return (404, "text/plain", Array.Empty<byte>());
             bytes = File.ReadAllBytes(file);
             // The window's pages may not connect anywhere; only here, to this check, they may.
             if (file.EndsWith("index.html", StringComparison.OrdinalIgnoreCase))
@@ -157,9 +193,6 @@ internal static class UiCheck
                 ".svg" => "image/svg+xml", ".png" => "image/png", _ => "application/octet-stream",
             };
         }
-        ctx.Response.ContentType = type;
-        ctx.Response.Headers["Cache-Control"] = "no-store";
-        ctx.Response.OutputStream.Write(bytes);
-        ctx.Response.Close();
+        return (200, type, bytes);
     }
 }
