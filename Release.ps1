@@ -3,6 +3,8 @@
 # It sets the version in both projects, builds, packs, signs and checks the signature, then commits the
 # version, tags it, pushes and creates the GitHub release with the three files (needs gh, signed in).
 # The notes come from dist\notes-<version>.md, or from the commit titles since the last release.
+# Before signing, every page of the window is opened against the built guard (Messiah.Core.exe ui-check):
+# an error stops the release.
 # -NoPublish stops after the check, for a release made by hand.
 param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
@@ -24,6 +26,13 @@ foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj') {
   [IO.File]::WriteAllText((Resolve-Path $project), $text)
 }
 & (Join-Path $PSScriptRoot 'Build.ps1')
+# Before the key is asked for: the built guard answers every page of the built window, in a hidden browser.
+$ui = if (Test-Path app\publish\ui\index.html) { 'app\publish\ui' } else { 'app\ui' }
+& core\publish\Messiah.Core.exe ui-check $ui
+if ($LASTEXITCODE -ne 0) {
+  git checkout -- core\Messiah.Core.csproj app\Messiah.App.csproj
+  throw 'The window check failed (see above). Nothing was signed or published.'
+}
 $out = Join-Path $PSScriptRoot "dist\$Version"
 dotnet run --project tools\Release -c Release -- pack $Key $Version $out
 if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }

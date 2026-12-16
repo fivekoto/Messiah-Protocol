@@ -32,7 +32,13 @@ document.addEventListener("keydown", e => {
 
 // --- Talking to the guard ---------------------------------------------------------------------------
 
+// ?live: the check before a release serves these pages next to the real guard code (Messiah.Core.exe ui-check).
+const live = !native && /[?&]live/.test(location.search);
+
 function call(op, args) {
+  if (live && !/^(app|ai)\./.test(op))
+    return fetch("/call", { method: "POST", body: JSON.stringify({ op, args: args || {} }) })
+      .then(r => r.json()).then(r => { if (!r.ok) throw new Error(r.error); return r.data; });
   if (!native) return Demo.call(op, args || {});
   return new Promise((resolve, reject) => {
     const id = ++nextId;
@@ -119,6 +125,7 @@ function day(iso) {
 
 let toastTimer;
 function toast(text, bad) {
+  if (bad && Check.on) Check.errors.push(Check.step + ": " + text);
   const box = document.getElementById("toast");
   box.textContent = text;
   box.className = "toast" + (bad ? " bad" : "");
@@ -180,7 +187,7 @@ function show(name, opts) {
   const box = document.getElementById("view");
   box.replaceChildren();
   box.scrollTop = 0;
-  views[name](box, opts || {}).catch(fail);
+  return views[name](box, opts || {}).catch(fail);
 }
 
 async function refresh(fromGuard) {
@@ -847,13 +854,53 @@ async function start() {
     try { const s = await call("app.settings"); if (s && s.lang) lang = s.lang; } catch { }
     // Opened by clicking a notification: go straight to that signal.
     try { const id = await call("app.takeOpen"); if (id === "update") setTimeout(() => show("settings", { tab: "update" }), 0); else if (id) { signalOpts = { filter: "all" }; setTimeout(() => show("signals", { open: id }), 0); } } catch { }
-  } else {
+  } else if (!live) {
     document.body.classList.add("demo");
   }
   applyWords();
+  if (Check.on) return Check.run();
   show("status");
   setInterval(loadStatus, 15000);
 }
+
+// --- The check before a release: every page once, every error written down --------------------------------------
+
+const Check = {
+  on: live && /[?&]check/.test(location.search),
+  step: "start",
+  steps: [],
+  errors: [],
+  async go(step, action) {
+    this.step = step;
+    this.steps.push(step);
+    try { await action(); } catch (e) { this.errors.push(step + ": " + (e && e.message || e)); }
+    await new Promise(r => setTimeout(r, 400)); // parts that load on their own (the report, the drawer)
+    document.querySelectorAll("#view p.bad, #drawer p.bad").forEach(x => { if (x.textContent.trim()) this.errors.push(step + ": " + x.textContent.trim()); });
+  },
+  async run() {
+    try { await this.tour(); } catch (e) { this.errors.push(this.step + ": " + (e && e.message || e)); }
+    await fetch("/done", { method: "POST", body: JSON.stringify({ steps: this.steps, errors: this.errors }) });
+  },
+  async tour() {
+    window.addEventListener("error", e => this.errors.push(this.step + ": " + e.message));
+    window.addEventListener("unhandledrejection", e => this.errors.push(this.step + ": " + (e.reason && e.reason.message || e.reason)));
+    await this.go("status", async () => { await loadStatus(); await show("status"); });
+    for (const h of [24, 168]) await this.go("report " + h, () => { document.querySelectorAll(".report-head .chip")[h === 24 ? 1 : 2]?.click(); });
+    for (const f of ["important", "all", "red"]) await this.go("signals " + f, () => show("signals", { filter: f, learned: true }));
+    await this.go("signals day", () => show("signals", { filter: "all", day: isoDay(new Date()) }));
+    await this.go("signals no day", () => show("signals", { day: "" }));
+    const first = (await call("signals", { limit: 1, learned: true }))[0];
+    if (first) {
+      await this.go("signal", () => openSignal(first.id));
+      closeDrawer();
+      if (first.pid) { await this.go("story", () => openStory(first.pid, null, first.image)); closeDrawer(); }
+    } else this.errors.push("signals: празен списък, въпреки пробните сигнали");
+    await this.go("programs", () => show("programs"));
+    await this.go("devices", () => show("devices"));
+    for (const q of ["python", "github.com", ".env", "няма-такова"]) await this.go("search " + q, () => show("search", { q }));
+    for (const tab of ["rules", "guards", "normal", "measures", "advisor", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
+  },
+};
 
 // --- Sample data for looking at the screens in a browser (never used inside the window) ---------------------------
 

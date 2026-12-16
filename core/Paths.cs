@@ -7,8 +7,11 @@ namespace Messiah.Core;
 /// <summary>Where Messiah keeps its data, and where the people of this computer keep theirs.</summary>
 internal static class Paths
 {
-    public static readonly string DataDir = Path.Combine(
+    public static string DataDir { get; private set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Messiah");
+
+    /// <summary>Only for the check before a release: a throw-away folder instead of the real data.</summary>
+    public static void UseTestFolder(string dir) => DataDir = dir;
 
     public static string Database => Path.Combine(DataDir, "messiah.db");
     public static string ConfigFile => Path.Combine(DataDir, "config.json");
