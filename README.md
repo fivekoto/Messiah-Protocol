@@ -10,6 +10,8 @@ programs *do*, which catches the things an antivirus usually lets through becaus
 - a "helper" program that quietly collects your documents;
 - scripts (Python, PowerShell, JavaScript) run by AI agents, models or installers that nobody looked at;
 - AI agents with access to the whole computer, well-meaning ones included;
+- poisoned instruction files for coding agents (`CLAUDE.md`, `AGENTS.md`, agent settings and MCP lists): a command
+  that downloads and runs code, hidden text, or a new command the agent will run by itself;
 - changes that make eavesdropping possible (proxy, DNS, certificates, a fake Wi-Fi network);
 - programs that make themselves start with Windows, or weaken its protection.
 
@@ -79,6 +81,12 @@ To check a downloaded release by hand:
 
 ```powershell
 & "C:\Program Files\Messiah\Core\Messiah.Core.exe" verify <folder with manifest.json, manifest.sig and the zip>
+```
+
+To check the agent files of a repository you just cloned, before an agent reads them:
+
+```powershell
+& "C:\Program Files\Messiah\Core\Messiah.Core.exe" agent-files <folder>
 ```
 
 Releases are for updating an installed Messiah. For now the first install is from source, as above.

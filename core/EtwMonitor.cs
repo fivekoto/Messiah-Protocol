@@ -34,6 +34,7 @@ internal sealed class EtwMonitor : IDisposable
     public long FileEvents, NetEvents, ProcEvents;
 
     private readonly Inspector inspector;
+    private readonly AgentFiles agentFiles;
 
     /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
     public Func<TimeSpan?> Idle { get; set; } = () => null;
@@ -42,6 +43,7 @@ internal sealed class EtwMonitor : IDisposable
     public EtwMonitor(SignalBus bus, Store store, Guard guard, Func<Config> config)
     {
         inspector = new Inspector(bus);
+        agentFiles = new AgentFiles(bus);
         this.bus = bus;
         this.store = store;
         this.guard = guard;
@@ -89,6 +91,7 @@ internal sealed class EtwMonitor : IDisposable
         Stop();
         session?.Dispose();
         inspector.Dispose();
+        agentFiles.Dispose();
     }
 
     // --- Processes ---------------------------------------------------------------------------------
@@ -296,6 +299,12 @@ internal sealed class EtwMonitor : IDisposable
         // not even a guarded one counts (the bait file catches programs that sweep everything).
         if (path.EndsWith('\\'))
             return;
+        if (AgentFiles.IsAgentFile(path))
+        {
+            var how = (int)d.CreateDisposition;
+            lock (gate)
+                agentFiles.Touched(path, wrote: how is 0 or 2 or 4 or 5, Get(pid));
+        }
         // file.txt:Zone.Identifier is the "downloaded from the internet" note Windows keeps next to a file, not its contents.
         var stream = path.IndexOf(':', 2);
         if (stream > 0)
@@ -394,7 +403,12 @@ internal sealed class EtwMonitor : IDisposable
     private void OnChange(int pid, string? path, string how)
     {
         Interlocked.Increment(ref FileEvents);
-        if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path) || !Rules.IsPersonalData(path))
+        if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path))
+            return;
+        if (how != "delete" && AgentFiles.IsAgentFile(path))
+            lock (gate)
+                agentFiles.Touched(path, wrote: true, Get(pid));
+        if (!Rules.IsPersonalData(path))
             return;
         lock (gate)
         {

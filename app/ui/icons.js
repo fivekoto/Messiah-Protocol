@@ -53,7 +53,7 @@ const KIND_ICON = {
   "new-program": "download", autorun: "power", defender: "shield", firewall: "wall", proxy: "route", dns: "globe",
   hosts: "fileText", listen: "radio", camera: "camera", replaced: "swap", "first-net": "globe", "remote-tool": "remote",
   rdp: "remote", gateway: "router", "lan-device": "network", wifi: "wifi", usb: "usb", "messiah-stopped": "shieldOff",
-  "rule-off": "toggle",
+  "rule-off": "toggle", "agent-file": "fileText",
 };
 
 function icon(name, cls) {

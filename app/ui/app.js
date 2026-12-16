@@ -364,27 +364,61 @@ async function openStory(pid, start, image) {
     openDrawer(el("div", { class: "detail" }, el("h2", { text: t("story.title") }), el("p", { class: "muted", text: t("story.gone") }), old));
     return;
   }
-  const line = (label, value) => value ? [el("dt", { text: label }), el("dd", { text: value })] : [];
+  const line = (label, value) => value ? [el("dt", { text: label }), el("dd", null, value)] : [];
   const actions = el("div", { class: "row wrap" });
-  if (!p.end) actions.append(el("button", { class: "btn danger", text: t("act.stop"), onclick: () => stopProgram(p.pid, p.name) }));
+  if (!p.end) actions.append(btn("danger", "stop", t("act.stop"), () => stopProgram(p.pid, p.name)));
   if (p.image && p.image.includes("\\")) {
-    actions.append(el("button", { class: "btn", text: t("act.block"), onclick: () => blockProgram(p.image, p.name) }));
-    if (native) actions.append(el("button", { class: "btn quiet", text: t("act.showFile"), onclick: () => call("app.showInFolder", { path: p.image }) }));
+    actions.append(btn("", "ban", t("act.block"), () => blockProgram(p.image, p.name)));
+    if (native) actions.append(btn("quiet", "fileText", t("act.showFile"), () => call("app.showInFolder", { path: p.image })));
   }
-  actions.append(el("button", { class: "btn ai", text: t("act.ask"), onclick: () => openAdvisor({ pid: p.pid, start: p.start, image: p.image || "" }, p.name) }));
+  actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ pid: p.pid, start: p.start, image: p.image || "" }, p.name)));
   openDrawer(el("div", { class: "detail" },
-    el("div", { class: "tag", text: t("story.title") }),
+    el("div", { class: "tag" }, icon("history"), t("story.title")),
     el("h2", { text: p.name + " (" + p.pid + ")" }),
     el("p", { class: "muted small mono", text: p.image }),
     el("dl", { class: "facts wide" },
       line(t("story.startedBy"), p.parent), line(t("story.ai"), p.ai),
       line(t("story.started"), when(p.start)), line(t("story.ended"), p.end ? when(p.end) : ""),
-      line(t("story.sentTo"), p.sentTo && p.sentTo.length ? p.sentTo.map(x => (x.name ? x.name + " (" + x.where + ")" : x.where) + ", " + kb(x.bytes)).join("; ") : ""),
+      line(t("story.sentTo"), p.sentTo && p.sentTo.length ? sentList(p.sentTo) : ""),
       line(t("story.personal"), p.personalFolders), line(t("story.secrets"), (p.secretList || []).join(", ")),
       line(t("story.changed"), p.changedFolders), line(t("story.deleted"), p.deletedFolders),
       line(t("story.children"), (p.children || []).map(c => c.name).filter((v, i, a) => a.indexOf(v) === i).join(", "))),
     actions,
     p.command && el("details", null, el("summary", { text: t("story.command") }), el("pre", { class: "story", text: p.command }))));
+}
+
+// "github.com", "bbc.co.uk": the site a name belongs to, so api.github.com and lb-1-2-3.github.com go together.
+function siteOf(name) {
+  const parts = name.toLowerCase().split(".");
+  if (parts.length <= 2) return name.toLowerCase();
+  const second = parts[parts.length - 2];
+  const keep = parts[parts.length - 1].length === 2 && ["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne"].includes(second) ? 3 : 2;
+  return parts.slice(-keep).join(".");
+}
+
+// Where a program sent data: one row per site with the total, its names and addresses underneath.
+function sentList(rows) {
+  const groups = new Map();
+  for (const x of rows) {
+    const ip = x.where.replace(/:\d+$/, "");
+    const key = x.name ? siteOf(x.name) : "";
+    const g = groups.get(key) || { site: key, bytes: 0, names: new Set(), ips: new Set() };
+    g.bytes += x.bytes;
+    if (x.name && x.name !== key) g.names.add(x.name);
+    g.ips.add(ip);
+    groups.set(key, g);
+  }
+  const list = [...groups.values()].sort((a, b) => (a.site === "") - (b.site === "") || b.bytes - a.bytes);
+  return el("ul", { class: "sent" }, list.map(g => {
+    const ips = [...g.ips];
+    const detail = [...g.names].slice(0, 3).join(", ") + (g.names.size > 3 ? " " + t("sent.more", { n: g.names.size - 3 }) : "");
+    return el("li", null,
+      el("div", null,
+        el("strong", { text: g.site || t("sent.noName") }),
+        detail && el("span", { class: "muted small", text: detail }),
+        el("span", { class: "muted small mono", text: ips.slice(0, 4).join(", ") + (ips.length > 4 ? " " + t("sent.more", { n: ips.length - 4 }) : "") })),
+      el("b", { text: kb(g.bytes) }));
+  }));
 }
 
 // --- The advisor (an AI without hands: it only explains, and only when asked) ---------------------------------
@@ -728,7 +762,10 @@ const Demo = {
         { pid: 9001, name: "curl.exe", image: "C:\\Windows\\System32\\curl.exe", start: this.ago(12), end: this.ago(12), parent: "Cursor.exe → powershell.exe", ai: "Cursor.exe", sent: 3100, places: 1, personal: 0, secrets: 0, changed: 0, deleted: 0 },
       ],
       story: () => ({ pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", command: "python helper.py --sync --all",
-        sentTo: [{ where: "185.199.110.4:443", name: "objects.githubusercontent.com", bytes: 2400000 }, { where: "140.82.112.3:443", name: "github.com", bytes: 116000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
+        sentTo: [{ where: "57.144.226.145:443", name: "edge-dgw-shv-01-sof2.facebook.com", bytes: 1150000 }, { where: "140.82.114.21:443", name: "lb-140-82-114-21-iad.github.com", bytes: 160000 },
+          { where: "140.82.114.22:443", bytes: 147000 }, { where: "146.75.0.159:443", name: "ton.twimg.com", bytes: 91000 }, { where: "35.165.15.40:443", bytes: 54000 },
+          { where: "172.64.151.110:443", name: "video.twimg.com", bytes: 37000 }, { where: "140.82.121.4:443", name: "github.com", bytes: 29000 },
+          { where: "140.82.121.6:443", name: "api.github.com", bytes: 6000 }, { where: "104.18.28.234:443", name: "grok.com", bytes: 4000 }, { where: "104.18.29.234:443", name: "grok.com", bytes: 3000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
         secretList: ["<Документи>\\Проекти\\.env (файл с ключове (.env))"], changedFolders: "", deletedFolders: "", children: [{ pid: 9150, name: "git.exe" }] }),
       devices: () => ({ networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "64-85-05-83-38-49", maker: "TP-LINK TECHNOLOGIES" }],
         devices: [{ net: "Wi-Fi „Вкъщи“", mac: "14-3F-A6-25-F1-E0", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", since: this.ago(2000) },
