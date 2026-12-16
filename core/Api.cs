@@ -55,7 +55,16 @@ internal sealed class Api
             ["ack"] = a => { store.Ack(Long(a, "id")); return true; },
             ["normal"] = a => store.MarkSignalNormal(Long(a, "id")),
             ["normalList"] = _ => store.NormalList(),
-            ["unnormal"] = a => { store.NormalRemove(Str(a, "key")); return true; },
+            ["unnormal"] = a =>
+            {
+                // One key, or several at once (a whole group from the Normal tab).
+                if (a["keys"] is JsonArray keys)
+                    foreach (var k in keys)
+                        store.NormalRemove(k!.GetValue<string>());
+                else
+                    store.NormalRemove(Str(a, "key"));
+                return true;
+            },
             ["programs"] = _ => etw.Programs(),
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
             ["devices"] = _ => Devices(),

@@ -425,3 +425,13 @@ h3.sub { margin-top: 28px; }
 ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; color: var(--muted); }
 .rule-group { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 15px; }
 .rule-group + .rules { margin-top: 8px; }
+.rules.normal li.group { align-items: flex-start; }
+.rules.normal details { flex: 1; min-width: 0; }
+.rules.normal summary { cursor: pointer; list-style: none; color: var(--ink); font-size: inherit; }
+.rules.normal summary::-webkit-details-marker { display: none; }
+.rules.normal summary > div { display: flex; flex-direction: column; }
+.rules.normal summary strong::after { content: " ▸"; color: var(--muted); font-weight: 400; }
+.rules.normal details[open] summary strong::after { content: " ▾"; }
+.rules.normal details ul.plain { margin-top: 8px; }
+.rules.normal details ul.plain li { display: flex; align-items: center; gap: 10px; padding: 2px 0; border: 0; }
+.btn.small { padding: 3px 10px; font-size: 12px; }
