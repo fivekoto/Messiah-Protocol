@@ -59,7 +59,7 @@ internal sealed class Api
             ["programs"] = _ => etw.Programs(),
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
             ["devices"] = _ => Devices(),
-            ["rules"] = _ => Catalog.All.Select(r => new { r.Kind, r.Name, r.Meaning, r.CanTurnOff, On = !core.Config.IsOff(r.Kind) }),
+            ["rules"] = _ => Catalog.All.Select(r => new { r.Kind, r.Group, r.Name, r.Meaning, r.CanTurnOff, On = !core.Config.IsOff(r.Kind) }),
             ["setRule"] = SetRule,
             ["guards"] = _ => core.Config.Guards,
             ["addGuard"] = AddGuard,

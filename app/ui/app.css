@@ -423,3 +423,5 @@ h3.sub { margin-top: 28px; }
 .story-item { margin: 6px 0; }
 .story-item summary { cursor: pointer; padding: 6px 0; }
 ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; color: var(--muted); }
+.rule-group { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 0; font-size: 15px; }
+.rule-group + .rules { margin-top: 8px; }
