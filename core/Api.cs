@@ -53,6 +53,9 @@ internal sealed class Api
             ["guards"] = _ => core.Config.Guards,
             ["addGuard"] = AddGuard,
             ["removeGuard"] = a => { core.ChangeConfig(c => c.Guards.RemoveAll(g => g.Path.Equals(Str(a, "path"), StringComparison.OrdinalIgnoreCase))); return true; },
+            ["pauseGuard"] = PauseGuard,
+            ["allowGuard"] = AllowGuard,
+            ["disallowGuard"] = a => { core.ChangeConfig(c => c.Guards.Where(g => Same(g.Path, Str(a, "path"))).ToList().ForEach(g => g.Allow.RemoveAll(x => Same(x, Str(a, "image"))))); return true; },
             ["setGuardKill"] = a => { core.ChangeConfig(c => c.Guards.Where(g => g.Path.Equals(Str(a, "path"), StringComparison.OrdinalIgnoreCase)).ToList().ForEach(g => g.Kill = Bool(a, "kill"))); return true; },
             ["kill"] = a => Reactions.Kill((int)Long(a, "pid"), store, bus),
             ["block"] = a => Reactions.Block(Str(a, "image"), store, bus),
@@ -89,6 +92,7 @@ internal sealed class Api
             RulesOff = core.Config.RulesOff.Count(k => Catalog.Find(k)?.CanTurnOff == true),
             Measures = store.Measures(true).Count,
             Guards = core.Config.Guards.Count,
+            GuardsPaused = core.Config.Guards.Count(g => g.Paused),
             Since = core.StartedAt.ToString("O"),
             Update = updater.Available,
         };
@@ -134,6 +138,67 @@ internal sealed class Api
             if (!on) c.RulesOff.Add(kind);
         });
         return true;
+    }
+
+    private static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>minutes &gt; 0: pause for that long; 0: until resumed; -1: resume now.</summary>
+    private object PauseGuard(JsonObject a)
+    {
+        var path = Str(a, "path");
+        var minutes = Long(a, "minutes");
+        DateTime? until = minutes switch { < 0 => null, 0 => DateTime.MaxValue, _ => DateTime.Now.AddMinutes(Math.Min(minutes, 24 * 60)) };
+        var found = false;
+        core.ChangeConfig(c =>
+        {
+            foreach (var g in c.Guards.Where(g => Same(g.Path, path)))
+            {
+                g.PausedUntil = until;
+                found = true;
+            }
+        });
+        if (!found)
+            throw new InvalidOperationException("Няма такава защитена папка.");
+        bus.Info(until == null ? $"Защитената папка {path} пази отново."
+            : until == DateTime.MaxValue ? $"Защитената папка {path} е на пауза, докато не я пуснеш отново."
+            : $"Защитената папка {path} е на пауза до {until:HH:mm}.");
+        return true;
+    }
+
+    /// <summary>Lets a program into a guarded folder: by its full path, or the program and folder of a guard signal.</summary>
+    private object AllowGuard(JsonObject a)
+    {
+        string path, image;
+        if (a["signal"] is JsonValue)
+        {
+            var s = store.SignalById(Long(a, "signal")) ?? throw new InvalidOperationException("Няма такъв сигнал.");
+            var key = s["key"] as string ?? "";
+            if (!(key.StartsWith("guard|") || key.StartsWith("bait|")))
+                throw new InvalidOperationException("Това не е сигнал за защитена папка.");
+            path = key[(key.LastIndexOf('|') + 1)..];
+            image = s["image"] as string ?? "";
+        }
+        else
+        {
+            path = Str(a, "path");
+            image = Str(a, "image");
+        }
+        if (!Path.IsPathFullyQualified(image) || !image.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Избери програма (.exe).");
+        var found = false;
+        core.ChangeConfig(c =>
+        {
+            foreach (var g in c.Guards.Where(g => Same(g.Path, path)))
+            {
+                found = true;
+                if (!g.Allows(image))
+                    g.Allow.Add(image);
+            }
+        });
+        if (!found)
+            throw new InvalidOperationException("Тази папка вече не е защитена.");
+        bus.Info($"{Path.GetFileName(image)} може да влиза в {path}.");
+        return Path.GetFileName(image);
     }
 
     private object AddGuard(JsonObject a)

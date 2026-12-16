@@ -571,7 +571,7 @@ internal sealed class EtwMonitor : IDisposable
 
     private void OnGuard(Proc p, string path, GuardFolder folder, bool bait)
     {
-        if (p.Killed || guard.Allowed(p.Name) || !p.GuardRaised.Add(folder.Path + (bait ? "|bait" : "")))
+        if (p.Killed || guard.Allowed(p.Name) || folder.Allows(p.Image) || !p.GuardRaised.Add(folder.Path + (bait ? "|bait" : "")))
             return;
         var stopped = "";
         if (folder.Kill)

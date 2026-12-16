@@ -9,6 +9,17 @@ internal sealed class GuardFolder
     public string Path { get; set; } = "";
     public bool Kill { get; set; } = true;
     public bool Canary { get; set; } = true;
+
+    /// <summary>Programs (full paths) that may enter this folder, because you allowed them.</summary>
+    public List<string> Allow { get; set; } = new();
+
+    /// <summary>On pause until then (DateTime.MaxValue: until you resume it). Folder, bait and settings stay.</summary>
+    public DateTime? PausedUntil { get; set; }
+
+    [JsonIgnore]
+    public bool Paused => PausedUntil is { } until && until > DateTime.Now;
+
+    public bool Allows(string image) => image.Length > 0 && Allow.Contains(image, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>config.json in the data folder. Only administrators can change it.</summary>

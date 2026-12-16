@@ -25,6 +25,8 @@ internal sealed class Guard
             var root = g.Path.TrimEnd('\\') + "\\";
             if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                 continue;
+            if (g.Paused)
+                return null;
             DateTime from;
             lock (since)
                 from = since.GetValueOrDefault(root, DateTime.MinValue);
