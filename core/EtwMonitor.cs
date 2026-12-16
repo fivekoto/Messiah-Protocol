@@ -541,7 +541,7 @@ internal sealed class EtwMonitor : IDisposable
 
         var dest = tree.SelectMany(t => t.SentTo).GroupBy(kv => kv.Key)
             .Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value))).OrderByDescending(x => x.Bytes).Take(3)
-            .Select(x => $"{x.Where} ({Rules.Kb(x.Bytes)})");
+            .Select(x => $"{Names.Label(x.Where)}, {Rules.Kb(x.Bytes)}");
         var read = tree.SelectMany(t => t.Personal.Concat(t.Secrets.Keys)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var shown = string.Join(", ", read.Take(3).Select(People.Short)) + (read.Count > 3 ? $" и още {read.Count - 3}" : "");
         var browser = Rules.Browsers.Contains(at.Name);
@@ -643,7 +643,7 @@ internal sealed class EtwMonitor : IDisposable
         {
             ["pid"] = t.Pid, ["name"] = t.Name, ["command"] = Rules.Cut(t.CommandLine, 300),
         }).Take(50).ToList();
-        d["sentTo"] = sent.Take(20).Select(x => new Dictionary<string, object?> { ["where"] = x.Where, ["bytes"] = x.Bytes }).ToList();
+        d["sentTo"] = sent.Take(20).Select(x => new Dictionary<string, object?> { ["where"] = x.Where, ["name"] = Names.Of(x.Where[..Math.Max(0, x.Where.LastIndexOf(':'))]), ["bytes"] = x.Bytes }).ToList();
         d["personalFolders"] = Proc.Folders(tree.SelectMany(t => t.Personal), 8);
         d["secretList"] = tree.SelectMany(t => t.Secrets).Select(kv => $"{People.Short(kv.Key)} ({kv.Value})").Distinct().Take(20).ToList();
         d["changedFolders"] = Proc.Folders(tree.SelectMany(t => t.Changed), 8);
