@@ -536,13 +536,31 @@ internal sealed class EtwMonitor : IDisposable
                 p.Served += size;
                 return;
             }
+            var first = !p.SentTo.ContainsKey(where);
             p.SentTo[where] = p.SentTo.GetValueOrDefault(where) + size;
+            if (first && !Rules.IsLocalAddress(addr) && !config().IsOff("bad-address") && BadList.Match(addr) is { } what)
+                OnBadAddress(p, addr, port, what);
             if (!Rules.IsLocalAddress(addr))
                 inspector.Sent(p, where);
             foreach (var a in p.SelfAndAncestors())
                 a.TreeSent += size;
             CheckLeak(p);
         }
+    }
+
+    private void OnBadAddress(Proc p, string addr, int port, string what)
+    {
+        var name = Names.Of(addr);
+        bus.Raise(new Signal
+        {
+            Kind = "bad-address", Severity = Severity.Red,
+            Title = $"{p.Name} праща към опасен адрес",
+            What = $"{p.Chain()} изпрати данни към {(name != null ? $"{name} ({addr}:{port})" : $"{addr}:{port}")}. Адресът е в списък с известни лоши адреси: {what}.",
+            Why = "Такива адреси се ползват за управление на вредни програми и за изнасяне на откраднати данни. Обикновена програма рядко има работа с тях.",
+            Todo = "Ако не знаеш защо програмата говори с този адрес, блокирай интернета ѝ и я спри. После виж историята ѝ.",
+            Key = $"bad-address|{p.KeyImage}|{addr}",
+            Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+        });
     }
 
     /// <summary>A program accepted a connection: it is a server, and what it sends back on it is an answer.</summary>
