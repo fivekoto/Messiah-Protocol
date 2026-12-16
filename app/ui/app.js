@@ -424,6 +424,7 @@ async function openSignal(id) {
   const actions = el("div", { class: "row wrap" });
   if (s.pid > 0) actions.append(btn("danger", "stop", t("act.stop"), () => stopProgram(s.pid, name)));
   if (s.image && s.image.includes("\\")) actions.append(btn("", "ban", t("act.block"), () => blockProgram(s.image, name)));
+  if (s.kind === "autorun" && /^autorun\|(run|startup|task|service)\|/.test(s.key || "")) actions.append(btn("", "power", t("act.noStart"), () => noStart(s.id)));
   const checked = el("div");
   if (s.image && s.image.includes("\\") && status && status.fileCheck) actions.append(checkFileButton(s.image, checked));
   if (s.pid > 0) actions.append(btn("", "history", t("act.story"), () => openStory(s.pid, null, s.image)));
@@ -457,6 +458,11 @@ async function stopProgram(pid, name) {
 async function blockProgram(image, name) {
   if (!await ask(t("confirm.block", { name }), t("act.block"))) return;
   try { await call("block", { image }); toast(t("done.block")); loadStatus(); } catch (e) { fail(e); }
+}
+
+async function noStart(id) {
+  if (!await ask(t("confirm.noStart"), t("act.noStart"))) return;
+  try { await call("noStart", { id }); toast(t("done.noStart")); loadStatus(); } catch (e) { fail(e); }
 }
 
 async function markNormal(id) {
@@ -729,7 +735,7 @@ async function tabMeasures(box) {
   box.append(el("ul", { class: "rules" }, rows.map(m => el("li", null,
     el("div", null, el("strong", { text: t("measures." + m.kind) + ": " + (m.detail || "") }),
       el("span", { class: "muted small", text: when(m.ts) + " · " + (m.active ? t("measures.active") : t("measures.ended")) })),
-    m.kind === "block" && m.active
+    (m.kind === "block" || m.kind === "nostart") && m.active
       ? el("button", { class: "btn", text: t("act.undo"), onclick: async () => { await call("unblock", { id: m.id }).catch(fail); loadStatus(); show("settings", { tab: "measures" }); } })
       : null))));
 }

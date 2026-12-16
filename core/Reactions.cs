@@ -43,8 +43,10 @@ internal static class Reactions
                 ?? throw new InvalidOperationException("Няма такава активна мярка.");
         if ((string?)m["kind"] == "block")
             Netsh($"advfirewall firewall delete rule name=\"{RuleName(id, (string)m["target"]!)}\"");
+        if ((string?)m["kind"] == "nostart")
+            NoStart.Revert((string)m["target"]!);
         store.EndMeasure(id);
-        bus.Info($"Отменена мярка #{id}: {m["target"]}");
+        bus.Info($"Отменена мярка #{id}: {((string?)m["kind"] == "nostart" ? m["detail"] : m["target"])}");
         return true;
     }
 
