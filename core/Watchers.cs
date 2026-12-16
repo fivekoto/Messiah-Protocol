@@ -603,6 +603,8 @@ internal sealed class CameraWatcher : Watcher
     private readonly Dictionary<string, string> seen = new();
     private readonly Dictionary<string, long> lastId = new();
     private DateTime dbStamp;
+    // Uses that started before the guard did are history, not news (the first look after an update or a restart).
+    private readonly long startedAt = DateTime.Now.AddMinutes(-2).ToFileTime();
 
     public CameraWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "camera";
@@ -709,6 +711,8 @@ internal sealed class CameraWatcher : Watcher
 
     protected override void Added(string key, string value)
     {
+        if (long.TryParse(value, out var started) && started < startedAt)
+            return;
         var label = key[..key.IndexOf('|')];
         var app = key[(key.IndexOf('|') + 1)..];
         Bus.Raise(new Signal
