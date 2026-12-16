@@ -35,6 +35,8 @@ internal static class Program
         if (args.Length > 0 && args[0] is "signals" or "stories" or "normal")
             return Command(args);
 
+        if (args.Length == 1 && args[0] == "camera-db")
+            return CameraDb();
         if (args.Length == 2 && args[0] == "agent-files")
             return AgentFiles.Scan(args[1]);
         if (args.Length == 2 && args[0] == "verify")
@@ -62,6 +64,51 @@ internal static class Program
     }
 
     /// <summary>Shows what each watcher sees right now, and what Messiah counts as personal folders. Needs no rights.</summary>
+    /// <summary>Diagnostics (as administrator): what newer Windows keeps about camera and microphone use.</summary>
+    private static int CameraDb()
+    {
+        foreach (var (k, v) in new CameraWatcher(null!).Peek().OrderBy(kv => kv.Value))
+            Console.WriteLine($"{k}  →  {(long.TryParse(v, out var t) ? DateTime.FromFileTime(t).ToString("dd.MM HH:mm:ss") : v)}");
+        var folder = @"C:\ProgramData\Microsoft\Windows\CapabilityAccessManager";
+        foreach (var f in Directory.GetFiles(folder))
+            Console.WriteLine($"{Path.GetFileName(f)}  {new FileInfo(f).Length} B  {File.GetLastWriteTime(f):HH:mm:ss}");
+        var copy = Path.Combine(Path.GetTempPath(), "messiah-cam");
+        Directory.CreateDirectory(copy);
+        try
+        {
+            foreach (var f in Directory.GetFiles(folder, "*.db*"))
+                File.Copy(f, Path.Combine(copy, Path.GetFileName(f)), true);
+            foreach (var db in Directory.GetFiles(copy, "*.db"))
+            {
+                Console.WriteLine("== " + Path.GetFileName(db));
+                using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db}");
+                c.Open();
+                var tables = new List<string>();
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT name, sql FROM sqlite_master WHERE type='table'";
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read()) { tables.Add(r.GetString(0)); Console.WriteLine(r.GetString(1)); }
+                }
+                foreach (var t in tables)
+                {
+                    using var cmd = c.CreateCommand();
+                    cmd.CommandText = $"SELECT * FROM \"{t}\" ORDER BY rowid DESC LIMIT 6";
+                    try
+                    {
+                        using var r = cmd.ExecuteReader();
+                        Console.WriteLine($"-- {t}");
+                        while (r.Read())
+                            Console.WriteLine("   " + string.Join(" | ", Enumerable.Range(0, r.FieldCount).Select(i => r.IsDBNull(i) ? "" : Convert.ToString(r.GetValue(i)))));
+                    }
+                    catch (Exception ex) { Console.WriteLine($"-- {t}: {ex.Message}"); }
+                }
+            }
+        }
+        finally { Directory.Delete(copy, true); }
+        return 0;
+    }
+
     private static int SelfCheck()
     {
         Console.WriteLine("Лични папки:");
