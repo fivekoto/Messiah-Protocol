@@ -135,9 +135,44 @@ internal static class Rules
         catch { return "(не може да бъде разчетена)"; }
     }
 
+    // git commit -m "...", gh release create --notes "...": the text is a message to people, not a command.
+    private static readonly HashSet<string> MessageVerbs = new(StringComparer.OrdinalIgnoreCase) { "commit", "tag", "notes", "release", "pr", "issue" };
+
+    internal static bool IsMessageOnly(string commandLine)
+    {
+        var line = commandLine.TrimStart();
+        string first, rest;
+        if (line.StartsWith('"'))
+        {
+            var close = line.IndexOf('"', 1);
+            if (close < 0)
+                return false;
+            first = line[1..close];
+            rest = line[(close + 1)..];
+        }
+        else
+        {
+            var space = line.IndexOf(' ');
+            first = space < 0 ? line : line[..space];
+            rest = space < 0 ? "" : line[space..];
+        }
+        var name = Path.GetFileNameWithoutExtension(first.Replace('/', '\\').Split('\\')[^1]);
+        if (!name.Equals("git", StringComparison.OrdinalIgnoreCase) && !name.Equals("gh", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var words = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length; i++)
+        {
+            if (words[i] == "-c" || words[i] == "-C") { i++; continue; } // git -c name=value, git -C folder
+            if (words[i].StartsWith('-'))
+                continue;
+            return MessageVerbs.Contains(words[i]);
+        }
+        return false;
+    }
+
     public static (Severity Sev, string Text)? DangerousCommand(string commandLine)
     {
-        if (commandLine.Length < 8)
+        if (commandLine.Length < 8 || IsMessageOnly(commandLine))
             return null;
         foreach (var (rx, sev, text) in Commands)
             if (rx.IsMatch(commandLine))

