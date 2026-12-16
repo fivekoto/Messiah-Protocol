@@ -41,6 +41,9 @@ internal sealed class Store : IDisposable
               detail TEXT, active INTEGER NOT NULL DEFAULT 1, ended TEXT);
             CREATE TABLE IF NOT EXISTS programs(
               path TEXT PRIMARY KEY, size INTEGER NOT NULL, written TEXT NOT NULL, signer TEXT, checked TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS filechecks(
+              sha TEXT PRIMARY KEY, checked TEXT NOT NULL, known INTEGER NOT NULL, bad INTEGER NOT NULL, odd INTEGER NOT NULL,
+              engines INTEGER NOT NULL, name TEXT);
             """);
         // Added after the first release: whether you have looked at the signal.
         try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
@@ -147,6 +150,13 @@ internal sealed class Store : IDisposable
     public void SetProgram(string path, long size, string written, string? signer) =>
         Exec("INSERT OR REPLACE INTO programs(path, size, written, signer, checked) VALUES($p, $s, $w, $g, $c)",
             ("$p", path.ToLowerInvariant()), ("$s", size), ("$w", written), ("$g", signer), ("$c", DateTime.Now.ToString("O")));
+
+    public Dictionary<string, object?>? GetFileCheck(string sha) =>
+        Rows("SELECT sha, checked, known, bad, odd, engines, name FROM filechecks WHERE sha=$s", ("$s", sha)).FirstOrDefault();
+
+    public void SetFileCheck(string sha, bool known, int bad, int odd, int engines, string? name) =>
+        Exec("INSERT OR REPLACE INTO filechecks(sha, checked, known, bad, odd, engines, name) VALUES($s, $c, $k, $b, $o, $e, $n)",
+            ("$s", sha), ("$c", DateTime.Now.ToString("O")), ("$k", known ? 1 : 0), ("$b", bad), ("$o", odd), ("$e", engines), ("$n", name));
 
     public string? GetState(string name) => Scalar<string>("SELECT value FROM state WHERE name=$n", ("$n", name));
 

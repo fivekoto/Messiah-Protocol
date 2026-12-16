@@ -77,6 +77,9 @@ internal sealed class Api
             ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
             ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException("Твърде кратко."),
             ["update.state"] = _ => updater.State(),
+            ["filecheck.state"] = _ => FileCheck.State(),
+            ["filecheck.setKey"] = a => { FileCheck.SetKey(Opt(a, "key")); return FileCheck.State(); },
+            ["filecheck.check"] = a => FileCheck.Now(Str(a, "path")),
             ["update.check"] = _ => updater.CheckNow(),
             ["update.install"] = _ => updater.Install(),
             ["update.setCheck"] = a => { core.ChangeConfig(c => c.UpdateCheck = Bool(a, "on")); return true; },
@@ -116,6 +119,7 @@ internal sealed class Api
             GuardsPaused = core.Config.Guards.Count(g => g.Paused),
             Since = core.StartedAt.ToString("O"),
             Update = updater.Available,
+            FileCheck = FileCheck.HasKey && !core.Config.IsOff("known-bad-file"),
         };
     }
 

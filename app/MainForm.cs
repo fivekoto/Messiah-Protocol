@@ -267,6 +267,10 @@ internal sealed class MainForm : Form
                 using (var dialog = new OpenFileDialog { Title = T("Избери програма", "Choose a program"), Filter = T("Програми", "Programs") + " (*.exe)|*.exe",
                            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
                     return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+            case "app.openFileCheckPage":
+                // A fixed address only: the pages cannot make the window open anything else.
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.virustotal.com/gui/my-apikey") { UseShellExecute = true });
+                return true;
             case "app.showInFolder":
                 var path = args["path"]?.GetValue<string>() ?? "";
                 if (File.Exists(path) || Directory.Exists(path))

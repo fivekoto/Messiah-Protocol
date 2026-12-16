@@ -43,6 +43,7 @@ internal sealed class CoreService : BackgroundService
             new GatewayWatcher(bus), new LanWatcher(bus), new WifiWatcher(bus), new RdpWatcher(bus), new DeviceWatcher(bus),
         };
         updater = new Updater(bus, store, () => config);
+        FileCheck.Start(bus);
         api = new Api(this, store, bus, etw, watchers, updater);
     }
 

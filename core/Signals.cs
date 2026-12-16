@@ -48,6 +48,7 @@ internal sealed class SignalBus
     private readonly StreamWriter? log;
 
     public Store Store => store;
+    public Config CurrentConfig => config();
 
     public SignalBus(Store store, Func<Config> config)
     {
