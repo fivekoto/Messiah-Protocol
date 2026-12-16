@@ -98,7 +98,7 @@ internal sealed class Proc
         var sent = tree.SelectMany(t => t.SentTo).GroupBy(kv => kv.Key)
             .Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value))).OrderByDescending(x => x.Bytes).ToList();
         if (sent.Count > 0)
-            sb.AppendLine($"   Изпрати:   {Rules.Kb(sent.Sum(x => x.Bytes))} към {string.Join(", ", sent.Take(4).Select(x => $"{x.Where} ({Rules.Kb(x.Bytes)})"))}");
+            sb.AppendLine($"   Изпрати:   {Rules.Kb(sent.Sum(x => x.Bytes))} към {string.Join("; ", sent.Take(4).Select(x => $"{Names.Label(x.Where)}, {Rules.Kb(x.Bytes)}"))}");
         return sb.ToString().TrimEnd();
     }
 

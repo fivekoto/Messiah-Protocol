@@ -207,8 +207,16 @@ internal sealed class Advisor
         if (story?["sentTo"] is JsonArray sent && sent.Count > 0)
         {
             var hosts = new JsonArray();
-            foreach (var where in sent.Take(3).Select(x => x?["where"]?.GetValue<string>()).Where(x => !string.IsNullOrEmpty(x)))
-                hosts.Add(await Facts.HostProfile(where!));
+            foreach (var x in sent.Take(3))
+            {
+                if (x?["where"]?.GetValue<string>() is not { Length: > 0 } where)
+                    continue;
+                var profile = await Facts.HostProfile(where);
+                // The name the program itself asked Windows for, just before it connected.
+                if (profile is JsonObject o && x["name"]?.GetValue<string>() is { Length: > 0 } asked)
+                    o["nameTheProgramAskedFor"] = asked;
+                hosts.Add(profile);
+            }
             pack["addresses"] = hosts;
         }
         return pack;

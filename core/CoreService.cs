@@ -17,6 +17,7 @@ internal sealed class CoreService : BackgroundService
     private readonly object configGate = new();
     private readonly Api api;
     private readonly Updater updater;
+    private readonly DnsListener dns = new();
 
     public Config Config => config;
     public bool EtwRunning { get; private set; }
@@ -71,6 +72,7 @@ internal sealed class CoreService : BackgroundService
         {
             etwThread = new Thread(() => RunEtw(stop)) { IsBackground = true, Name = "ETW" };
             etwThread.Start();
+            new Thread(() => RunDns(stop)) { IsBackground = true, Name = "DNS" }.Start();
         }
 
         var serving = api.Serve(stop);
@@ -90,7 +92,7 @@ internal sealed class CoreService : BackgroundService
                 var pct = (now - cpu).TotalMilliseconds / lastStats.Elapsed.TotalMilliseconds / Environment.ProcessorCount * 100;
                 var (live, kept) = etw.Counts();
                 bus.Info($"Работи · процесор {pct:0.00}% · памет {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB · " +
-                         $"събития: файлове {etw.FileEvents}, мрежа {etw.NetEvents}, процеси {etw.ProcEvents} · изгубени {etw.Lost} · процеси {live}+{kept}");
+                         $"събития: файлове {etw.FileEvents}, мрежа {etw.NetEvents}, процеси {etw.ProcEvents}, имена {dns.Answers} · изгубени {etw.Lost} · процеси {live}+{kept}");
                 cpu = now;
                 lastStats.Restart();
             }
@@ -99,11 +101,30 @@ internal sealed class CoreService : BackgroundService
         }
 
         etw.Stop();
+        dns.Stop();
         etwThread?.Join(TimeSpan.FromSeconds(5));
         await serving.ContinueWith(_ => { });
         etw.SaveOpenStories();
         store.SetState("cleanStop", "1");
         bus.Info("Messiah.Core спря нормално.");
+    }
+
+    /// <summary>Names of addresses from Windows' DNS client. If it fails, addresses are still shown, as numbers.</summary>
+    private void RunDns(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                dns.Run();
+            }
+            catch (Exception ex)
+            {
+                bus.Info("Имената на адресите не се четат: " + ex.Message + ". Ново пускане след 30 s.");
+            }
+            if (!stop.IsCancellationRequested)
+                stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
+        }
     }
 
     private void RunEtw(CancellationToken stop)

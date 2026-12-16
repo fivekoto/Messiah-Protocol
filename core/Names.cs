@@ -1,0 +1,150 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.Diagnostics.Tracing;
+using Microsoft.Diagnostics.Tracing.Parsers;
+using Microsoft.Diagnostics.Tracing.Session;
+
+namespace Messiah.Core;
+
+/// <summary>
+/// Names for addresses, so you see "github.com (140.82.112.3:443)" and not only numbers.
+///
+/// First choice: the name a program asked Windows for just before it connected, taken from Windows' own DNS
+/// client events. That is where the program meant to go. When there was no such question (a browser with its own
+/// "secure DNS", a cached answer from before Messiah started), Messiah asks the address's reverse name and keeps it
+/// only if that name leads back to the same address, because whoever owns an address can write any reverse name.
+/// </summary>
+internal static class Names
+{
+    private const int Max = 20_000;
+    private static readonly ConcurrentDictionary<string, (string Name, DateTime At)> known = new();
+    private static readonly ConcurrentDictionary<string, DateTime> asked = new();
+    private static readonly SemaphoreSlim lookups = new(2);
+
+    /// <summary>From a DNS answer: this address belongs to that name.</summary>
+    public static void Remember(string ip, string name)
+    {
+        name = name.Trim().TrimEnd('.').ToLowerInvariant();
+        if (name.Length == 0 || name.Length > 253)
+            return;
+        known[ip] = (name, DateTime.UtcNow);
+        if (known.Count > Max)
+            Prune();
+    }
+
+    private static void Prune()
+    {
+        foreach (var old in known.OrderBy(kv => kv.Value.At).Take(Max / 4).Select(kv => kv.Key).ToList())
+            known.TryRemove(old, out _);
+    }
+
+    /// <summary>The name of an address, if known. An unknown public address is looked up in the background.</summary>
+    public static string? Of(string ip)
+    {
+        if (known.TryGetValue(ip, out var k))
+            return k.Name;
+        if (!Rules.IsLocalAddress(ip) && IPAddress.TryParse(ip, out var addr))
+            LookUp(ip, addr);
+        return null;
+    }
+
+    /// <summary>"ip:port" (as Messiah keeps it) shown with its name: "github.com (140.82.112.3:443)".</summary>
+    public static string Label(string where)
+    {
+        var colon = where.LastIndexOf(':');
+        var ip = colon > 0 ? where[..colon] : where;
+        return Of(ip) is { } name ? $"{name} ({where})" : where;
+    }
+
+    /// <summary>The reverse name, kept only if it resolves back to the same address. At most two at a time, once an hour per address.</summary>
+    private static void LookUp(string ip, IPAddress addr)
+    {
+        var now = DateTime.UtcNow;
+        if (asked.TryGetValue(ip, out var at) && now - at < TimeSpan.FromHours(1))
+            return;
+        asked[ip] = now;
+        if (asked.Count > Max)
+            foreach (var old in asked.Where(kv => now - kv.Value > TimeSpan.FromHours(1)).Select(kv => kv.Key).ToList())
+                asked.TryRemove(old, out _);
+        _ = Task.Run(async () =>
+        {
+            if (!await lookups.WaitAsync(0))
+            {
+                asked.TryRemove(ip, out _); // busy: try again next time it is needed
+                return;
+            }
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                var entry = await Dns.GetHostEntryAsync(ip, cts.Token);
+                var name = entry.HostName;
+                if (string.IsNullOrEmpty(name) || name == ip)
+                    return;
+                var back = await Dns.GetHostAddressesAsync(name, cts.Token);
+                if (back.Any(b => b.Equals(addr) || (b.IsIPv4MappedToIPv6 && b.MapToIPv4().Equals(addr))))
+                    known.TryAdd(ip, (name.TrimEnd('.').ToLowerInvariant(), DateTime.UtcNow));
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) { }
+            finally
+            {
+                lookups.Release();
+            }
+        });
+    }
+}
+
+/// <summary>Listens to Windows' DNS client (a light, separate ETW session) and feeds Names.</summary>
+internal sealed class DnsListener : IDisposable
+{
+    private const string SessionName = "Messiah-Dns";
+    private static readonly Guid DnsClient = new("1C95126E-7EEA-49A9-A3FE-A378B03DDB4D"); // Microsoft-Windows-DNS-Client
+    private const int QueryCompleted = 3008;
+    private TraceEventSession? session;
+    public long Answers;
+
+    /// <summary>Blocks until Stop. Runs on its own thread.</summary>
+    public void Run()
+    {
+        session = new TraceEventSession(SessionName) { StopOnDispose = true };
+        session.EnableProvider(DnsClient, TraceEventLevel.Informational);
+        var parser = new RegisteredTraceEventParser(session.Source);
+        parser.All += OnEvent;
+        session.Source.Process();
+    }
+
+    private void OnEvent(TraceEvent e)
+    {
+        if ((int)e.ID != QueryCompleted)
+            return;
+        try
+        {
+            if (e.PayloadByName("QueryStatus") is { } status && Convert.ToInt64(status) != 0)
+                return;
+            if (e.PayloadByName("QueryName") is not string name || e.PayloadByName("QueryResults") is not string results)
+                return;
+            // "type:  5 cname.example.net;::ffff:1.2.3.4;2606:50c0::153;" — addresses, sometimes an alias first.
+            foreach (var part in results.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var text = part.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase) ? part[7..] : part;
+                if (IPAddress.TryParse(text, out var ip))
+                {
+                    Names.Remember(ip.ToString(), name);
+                    Interlocked.Increment(ref Answers);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+    }
+
+    public void Stop()
+    {
+        try { session?.Stop(); } catch { }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        session?.Dispose();
+    }
+}

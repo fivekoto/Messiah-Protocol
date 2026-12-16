@@ -121,7 +121,7 @@ internal sealed class Inspector : IDisposable
             Severity = signer != null ? Severity.Gray : Severity.Yellow,
             Learnable = true,
             Title = $"{file.Name} излезе в интернет за първи път",
-            What = $"{People.Short(image)} се свърза с {where}" +
+            What = $"{People.Short(image)} се свърза с {Names.Label(where)}" +
                    (signer != null ? $". Подписана е от {signer}." : ". Програмата не е подписана: не се знае кой я е направил.") +
                    (p.Ai != null ? $" Пусната е от ИИ инструмента {p.Ai.Name}." : ""),
             Why = "Всяка програма, която говори с интернет, може да изпраща данни. Новите са тези, които още не познаваш.",
