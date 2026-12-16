@@ -596,10 +596,79 @@ internal sealed class ListenWatcher : Watcher
 internal sealed class CameraWatcher : Watcher
 {
     private const string Store = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+    // Newer Windows 11 keeps camera and microphone use here (readable only by SYSTEM, which the guard is);
+    // the registry values above then stay as they were the day it switched.
+    private const string Db = @"C:\ProgramData\Microsoft\Windows\CapabilityAccessManager\CapabilityAccessManager.db";
+
+    private readonly Dictionary<string, string> seen = new();
+    private readonly Dictionary<string, long> lastId = new();
+    private DateTime dbStamp;
+
     public CameraWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "camera";
 
     protected override Dictionary<string, string> Look()
+    {
+        if (File.Exists(Db))
+        {
+            try
+            {
+                LookInDatabase();
+                return new Dictionary<string, string>(seen);
+            }
+            catch (UnauthorizedAccessException) { } // not SYSTEM (self-check as administrator): the registry still helps
+        }
+        return LookInRegistry();
+    }
+
+    /// <summary>
+    /// Keeps, per program and device, when its last use started. Only rows added since the last look are read
+    /// (by their ID), and only when the database or its log has changed: a few rows a minute at most.
+    /// </summary>
+    private void LookInDatabase()
+    {
+        var stamp = new[] { Db, Db + "-wal" }.Where(File.Exists).Max(File.GetLastWriteTimeUtc);
+        if (stamp == dbStamp)
+            return;
+        using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Db};Mode=ReadOnly;Pooling=False");
+        c.Open();
+        foreach (var (table, app) in new[]
+        {
+            ("NonPackagedUsageHistory", "(SELECT StringValue FROM BinaryFullPaths WHERE ID = h.BinaryFullPath)"),
+            ("PackagedUsageHistory", "(SELECT StringValue FROM PackageFamilyNames WHERE ID = h.PackageFamilyName)"),
+        })
+        {
+            using var cmd = c.CreateCommand();
+            // The first time: the last few thousand rows are enough to know what is in use and what was used lately.
+            cmd.CommandText = lastId.TryGetValue(table, out var after)
+                ? $"SELECT h.ID, cap.StringValue, {app}, h.LastUsedTimeStart, h.LastUsedTimeStop FROM {table} h JOIN Capabilities cap ON cap.ID = h.Capability WHERE h.ID > $after AND cap.StringValue IN ('webcam', 'microphone') ORDER BY h.ID"
+                : $"SELECT h.ID, cap.StringValue, {app}, h.LastUsedTimeStart, h.LastUsedTimeStop FROM {table} h JOIN Capabilities cap ON cap.ID = h.Capability WHERE h.ID > (SELECT MAX(ID) FROM {table}) - 5000 AND cap.StringValue IN ('webcam', 'microphone') ORDER BY h.ID";
+            cmd.Parameters.AddWithValue("$after", after);
+            var max = after;
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                {
+                    max = Math.Max(max, r.GetInt64(0));
+                    if (r.IsDBNull(2))
+                        continue;
+                    var label = r.GetString(1) == "webcam" ? "камерата" : "микрофона";
+                    var key = $"{label}|{r.GetString(2)}";
+                    var started = r.GetInt64(3).ToString();
+                    if (!seen.TryGetValue(key, out var old) || string.CompareOrdinal(started.PadLeft(20, '0'), old.PadLeft(20, '0')) > 0)
+                        seen[key] = started;
+                }
+            if (max == 0)
+            {
+                using var top = c.CreateCommand();
+                top.CommandText = $"SELECT IFNULL(MAX(ID), 0) FROM {table}";
+                max = (long)top.ExecuteScalar()!;
+            }
+            lastId[table] = max;
+        }
+        dbStamp = stamp;
+    }
+
+    private Dictionary<string, string> LookInRegistry()
     {
         var look = new Dictionary<string, string>();
         foreach (var person in People.Profiles)
@@ -630,18 +699,36 @@ internal sealed class CameraWatcher : Watcher
             look[$"{label}|{app}"] = "on";
     }
 
+    /// <summary>The same program used the device again (a newer start in the database).</summary>
+    protected override void Changed(string key, string before, string after)
+    {
+        // "on" before is the registry from an older Windows: switching to the database is not a new use.
+        if (long.TryParse(after, out var a) && long.TryParse(before, out var b) && a > b)
+            Added(key, after);
+    }
+
     protected override void Added(string key, string value)
     {
         var label = key[..key.IndexOf('|')];
         var app = key[(key.IndexOf('|') + 1)..];
         Bus.Raise(new Signal
         {
-            Kind = "camera", Severity = Severity.Yellow, Learnable = true,
-            Title = $"{Path.GetFileName(app)} използва {label}",
+            // Not learned silently: being filmed or recorded is worth knowing the first time, even while learning.
+            Kind = "camera", Severity = Severity.Yellow, Learnable = false,
+            Title = $"{AppName(app)} използва {label}",
             What = $"{People.Short(app)} включи {label}.",
             Why = "Програма с достъп до камерата или микрофона може да те записва.",
             Todo = "Нормално е по време на разговор. Ако не говориш с никого, спри програмата.",
             Key = "camera|" + key,
         });
+    }
+
+    /// <summary>"brave.exe" for a program, "WindowsCamera" for a Store app (Microsoft.WindowsCamera_8wekyb3d8bbwe).</summary>
+    private static string AppName(string app)
+    {
+        if (app.Contains('\\'))
+            return Path.GetFileName(app);
+        var name = app.Split('_')[0];
+        return name.Contains('.') ? name[(name.LastIndexOf('.') + 1)..] : name;
     }
 }
