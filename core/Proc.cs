@@ -39,9 +39,23 @@ internal sealed class Proc
     public bool Killed;
     public readonly HashSet<string> GuardRaised = new(StringComparer.OrdinalIgnoreCase);
 
+    // A server: connections it accepted (remote ip:port) and what it sent back on them, which is an answer, not a leak.
+    public readonly Dictionary<string, DateTime> Inbound = new();
+    public readonly Dictionary<string, DateTime> InboundFrom = new();
+    public DateTime LastInbound;
+    public long Served;
+    // Files asked of it from outside that look like secrets (a scan): their paths, and which of them exist.
+    public readonly List<string> Probes = new();
+    public readonly List<string> ProbesFound = new();
+    public DateTime ProbeAt;
+    public Severity? ProbeRaised;
+
+    /// <summary>Accepted a connection from the internet in the last two minutes.</summary>
+    public bool Serving => DateTime.Now - LastInbound < TimeSpan.FromMinutes(2);
+
     public string Name => Image.Length > 0 ? Path.GetFileName(Image) : (Pid == 4 ? "System" : "?");
     public string KeyImage => Image.ToLowerInvariant();
-    public bool Acted => Personal.Count + Secrets.Count + Changed.Count + Deleted.Count + SentTo.Count > 0;
+    public bool Acted => Personal.Count + Secrets.Count + Changed.Count + Deleted.Count + SentTo.Count + Probes.Count > 0;
 
     /// <summary>Ancestors up to (not including) the processes at the top of everyone's tree.</summary>
     public IEnumerable<Proc> SelfAndAncestors()
@@ -99,6 +113,9 @@ internal sealed class Proc
             .Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value))).OrderByDescending(x => x.Bytes).ToList();
         if (sent.Count > 0)
             sb.AppendLine($"   Изпрати:   {Rules.Kb(sent.Sum(x => x.Bytes))} към {string.Join("; ", sent.Take(4).Select(x => $"{Names.Label(x.Where)}, {Rules.Kb(x.Bytes)}"))}");
+        var served = tree.Sum(t => t.Served);
+        if (served > 0)
+            sb.AppendLine($"   Отговори:  {Rules.Kb(served)} на връзки отвън от {tree.SelectMany(t => t.InboundFrom.Keys).Distinct().Count()} адреса");
         return sb.ToString().TrimEnd();
     }
 
