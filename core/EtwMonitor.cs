@@ -571,6 +571,10 @@ internal sealed class EtwMonitor : IDisposable
 
     private void OnGuard(Proc p, string path, GuardFolder folder, bool bait)
     {
+        // System (pid 4) is Windows itself reading for others (the disk cache, Defender, indexing): it says nothing
+        // about which program wanted the file, and it cannot be stopped.
+        if (p.Pid == 4)
+            return;
         if (p.Killed || guard.Allowed(p.Name) || folder.Allows(p.Image) || !p.GuardRaised.Add(folder.Path + (bait ? "|bait" : "")))
             return;
         var stopped = "";
