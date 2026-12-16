@@ -39,7 +39,7 @@ internal sealed class Api
         ops = new()
         {
             ["status"] = Status,
-            ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Str(a, "until")),
+            ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Opt(a, "until")),
             ["search"] = a =>
             {
                 var q = Str(a, "q").Trim();
@@ -260,6 +260,8 @@ internal sealed class Api
     private static long Long(JsonObject a, string name, long fallback = 0) =>
         a[name] is JsonValue v && v.TryGetValue<long>(out var n) ? n : fallback;
     private static bool Bool(JsonObject a, string name) => a[name] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    /// <summary>For arguments a window of an older version does not send.</summary>
+    private static string? Opt(JsonObject a, string name) => a[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     private static string Str(JsonObject a, string name) =>
         a[name]?.GetValue<string>() ?? throw new ArgumentException($"Липсва „{name}“.");
 
