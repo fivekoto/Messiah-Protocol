@@ -78,6 +78,8 @@ internal sealed class EtwMonitor : IDisposable
         k.FileIODelete += d => OnChange(d.ProcessID, d.FileName, "delete");
         k.TcpIpSend += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
         k.TcpIpSendIPV6 += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
+        k.TcpIpAccept += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
+        k.TcpIpAcceptIPV6 += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
         session.Source.Process();
     }
 
@@ -133,7 +135,10 @@ internal sealed class EtwMonitor : IDisposable
                 p.Parent = parent;
                 parent.Children.Add(p);
             }
-            p.Ai = Rules.IsAiTool(p.Image, p.CommandLine) ? p : p.Parent?.Ai;
+            // A script host counts as the AI tool only when nothing above it is one: powershell started by Claude with
+            // "claude" somewhere in its command is Claude's shell, and the signal should name Claude.
+            var inherited = p.Parent?.Ai;
+            p.Ai = Rules.IsAiTool(p.Image, p.CommandLine) && (inherited == null || !Rules.Interpreters.Contains(p.Name)) ? p : inherited;
             live[d.ProcessID] = p;
 
             // Already running when Messiah started: remember only.
@@ -284,6 +289,8 @@ internal sealed class EtwMonitor : IDisposable
             pendingCreates.Clear();
         if (pendingOpenIf.Count > 20000)
             pendingOpenIf.Clear();
+        foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
+            RaiseScan(p);
     }
 
     // --- Files -------------------------------------------------------------------------------------
@@ -336,12 +343,10 @@ internal sealed class EtwMonitor : IDisposable
             // Creating or overwriting a file is writing, not reading (a download, a save).
             if (disposition is 0 or 2 or 4 or 5)
                 return;
-            if (disposition == 3)
-            {
+            // Open, or open-if: it is a read only if the file was there. Wait for the end of the create to know:
+            // a file that does not exist was asked for, not read (a scan asking a web server for .env).
+            if (disposition is 1 or 3)
                 pendingOpenIf[d.IrpPtr] = (p, path);
-                return;
-            }
-            Read(p, path, personal);
         }
     }
 
@@ -355,7 +360,12 @@ internal sealed class EtwMonitor : IDisposable
         if (Path.GetExtension(path).Length == 0 && Directory.Exists(path))
             return;
         if (Rules.Secret(path, p.Name) is { } secret)
-            OnSecret(p, path, secret);
+        {
+            if (p.Serving)
+                Probe(p, path, found: true);
+            else
+                OnSecret(p, path, secret);
+        }
         else if (personal && p.Personal.Add(path))
             OnPersonalRead(p, path);
     }
@@ -389,6 +399,8 @@ internal sealed class EtwMonitor : IDisposable
                     Read(open.P, open.Path, Rules.IsPersonalData(open.Path));
                 else if (d.NtStatus == 0 && (ulong)d.ExtraInfo == FileCreated)
                     open.P.Created.Add(open.Path);
+                else if (d.NtStatus != 0 && Rules.MaybeSecret(open.Path))
+                    Probe(open.P, open.Path, found: false);
             }
             if (!pendingCreates.Remove(d.IrpPtr, out var hit) || d.NtStatus != 0)
                 return;
@@ -518,6 +530,12 @@ internal sealed class EtwMonitor : IDisposable
             if (!p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
                 p.Image = full;
             var where = addr + ":" + port;
+            // An answer on a connection someone else opened (a server replying) is not this program sending your data out.
+            if (p.Inbound.ContainsKey(where))
+            {
+                p.Served += size;
+                return;
+            }
             p.SentTo[where] = p.SentTo.GetValueOrDefault(where) + size;
             if (!Rules.IsLocalAddress(addr))
                 inspector.Sent(p, where);
@@ -525,6 +543,84 @@ internal sealed class EtwMonitor : IDisposable
                 a.TreeSent += size;
             CheckLeak(p);
         }
+    }
+
+    /// <summary>A program accepted a connection: it is a server, and what it sends back on it is an answer.</summary>
+    private void OnAccept(int pid, string addr, int port)
+    {
+        Interlocked.Increment(ref NetEvents);
+        if (pid <= 4 || pid == ownPid)
+            return;
+        lock (gate)
+        {
+            var p = Get(pid);
+            if (!p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
+                p.Image = full;
+            if (p.Inbound.Count > 5000)
+                p.Inbound.Clear();
+            p.Inbound[addr + ":" + port] = DateTime.Now;
+            if (!config().CountLocal && Rules.IsLocalAddress(addr))
+                return; // this computer or the home network, not the internet (the tests count local ones)
+            p.LastInbound = DateTime.Now;
+            if (p.InboundFrom.Count > 500)
+                p.InboundFrom.Clear();
+            p.InboundFrom[addr] = DateTime.Now;
+        }
+    }
+
+    /// <summary>
+    /// A server that people on the internet can reach looked for a secret-looking file (.env, .git-credentials,
+    /// id_rsa...). Bots ask every server they find for these. One signal per scan, not one per file:
+    /// yellow when none of them exist (nothing got out), red when one does (it may have been sent).
+    /// </summary>
+    private void Probe(Proc p, string path, bool found)
+    {
+        if (!p.Serving)
+            return; // not a server answering someone: a program that looked for a file that is not there
+        if (DateTime.Now - p.ProbeAt > TimeSpan.FromHours(1))
+        {
+            p.Probes.Clear();
+            p.ProbesFound.Clear();
+            p.ProbeRaised = null;
+        }
+        p.ProbeAt = DateTime.Now;
+        if (p.Probes.Count < 50 && !p.Probes.Contains(path, StringComparer.OrdinalIgnoreCase))
+            p.Probes.Add(path);
+        if (found && !p.ProbesFound.Contains(path, StringComparer.OrdinalIgnoreCase))
+            p.ProbesFound.Add(path);
+        var want = p.ProbesFound.Count > 0 ? Severity.Red : Severity.Yellow;
+        // Wait for a few files (or 30 s, see Prune) so the signal tells the whole scan; a file that exists is raised at once.
+        if ((p.ProbeRaised == null && (found || p.Probes.Count >= 3)) || (p.ProbeRaised != null && p.ProbeRaised < want))
+            RaiseScan(p);
+    }
+
+    private void RaiseScan(Proc p)
+    {
+        var severity = p.ProbesFound.Count > 0 ? Severity.Red : Severity.Yellow;
+        p.ProbeRaised = severity;
+        var from = p.InboundFrom.Where(kv => DateTime.Now - kv.Value < TimeSpan.FromMinutes(10))
+            .OrderByDescending(kv => kv.Value).Select(kv => kv.Key).ToList();
+        var asked = string.Join(", ", p.Probes.Take(6).Select(Path.GetFileName)) + (p.Probes.Count > 6 ? $" и още {p.Probes.Count - 6}" : "");
+        var folder = People.Short(Path.GetDirectoryName(p.Probes[0]) ?? "");
+        bus.Raise(new Signal
+        {
+            Kind = "scan", Severity = severity, Learnable = false,
+            Title = severity == Severity.Red
+                ? $"Някой от интернет взе файл с ключове от сървъра ти ({p.Name})"
+                : $"Някой от интернет търси пароли в сървъра ти ({p.Name})",
+            What = $"{p.Name} прие връзки от {string.Join(", ", from.Take(4))}{(from.Count > 4 ? $" и още {from.Count - 4}" : "")} " +
+                   $"и потърси в {folder}: {asked}. " +
+                   (severity == Severity.Red
+                       ? $"Съществуват и вероятно са изпратени: {string.Join(", ", p.ProbesFound.Select(People.Short))}."
+                       : "Нито един от тези файлове не съществува: нищо не е изтекло."),
+            Why = "Ботове обикалят интернет и питат всеки сървър, който намерят, за забравени .env, ключове и пароли. " +
+                  $"Щом стигат до {p.Name}, тази програма е отворена към интернет (препратен порт в рутера или публичен адрес).",
+            Todo = severity == Severity.Red
+                ? "Махни тези файлове от папката на сървъра и смени ключовете и паролите в тях. Ако не ти трябва достъп отвън, спри сървъра."
+                : "Ако не ти трябва достъп до тази програма отвън, спри я или махни препращането на порта в рутера.",
+            Key = $"scan|{p.KeyImage}|{severity}",
+            Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+        });
     }
 
     /// <summary>
