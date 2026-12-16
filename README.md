@@ -107,8 +107,10 @@ dotnet run --project tools\Release -- keygen E:\messiah-release.key      # once:
 powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\messiah-release.key
 ```
 
-`Release.ps1` sets the version, builds, signs and verifies the release in `dist\<version>`, then prints the commands
-to tag it and publish it on GitHub.
+`Release.ps1` sets the version, builds, signs and verifies the release in `dist\<version>`, then commits the version,
+tags it, pushes and creates the GitHub release (with `gh`). The notes are `dist
+otes-<version>.md` if it exists,
+otherwise the commit titles since the last release. `-NoPublish` stops after the check.
 
 ## License
 

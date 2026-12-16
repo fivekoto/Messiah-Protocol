@@ -1,16 +1,22 @@
-# Makes a signed release in dist\<version>. Run it from the Messiah folder with the release key at hand:
+# Makes a signed release and publishes it. Run it from the Messiah folder with the release key at hand:
 #   powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\messiah-release.key
-# It sets the version in both projects, builds, packs and signs. Publishing on GitHub is the last step, by hand.
+# It sets the version in both projects, builds, packs, signs and checks the signature, then commits the
+# version, tags it, pushes and creates the GitHub release with the three files (needs gh, signed in).
+# The notes come from dist\notes-<version>.md, or from the commit titles since the last release.
+# -NoPublish stops after the check, for a release made by hand.
 param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-  [Parameter(Mandatory)][string]$Key
+  [Parameter(Mandatory)][string]$Key,
+  [switch]$NoPublish
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 if (-not (Test-Path $Key)) { throw "The key file $Key is not there." }
 if ((Get-Content core\UpdateKey.cs -Raw) -match 'Public = ""') { throw 'core\UpdateKey.cs has no key. Make one first: dotnet run --project tools\Release -- keygen <key file>' }
-if (git status --porcelain) { Write-Warning 'There are uncommitted changes. A release should be built from committed code.' }
+if (git status --porcelain) { throw 'There are uncommitted changes. Commit them first: a release is built from committed code.' }
+if (git tag --list "v$Version") { throw "v$Version is already released." }
+if (-not $NoPublish -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh (GitHub CLI) is needed to publish. Or run with -NoPublish.' }
 
 foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj') {
   $text = Get-Content $project -Raw
@@ -25,7 +31,28 @@ if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'The release does not verify.' }
 
 Write-Host ''
-Write-Host "Ready: $out" -ForegroundColor Green
-Write-Host 'Next, by hand:'
-Write-Host "  git commit -am `"Version $Version`"; git tag v$Version; git push origin main v$Version"
-Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" --title `"Messiah $Version`" --notes-file <notes.md>"
+Write-Host "Signed and checked: $out" -ForegroundColor Green
+if ($NoPublish) {
+  Write-Host 'Next, by hand:'
+  Write-Host "  git commit -am `"Version $Version`"; git tag v$Version; git push origin main v$Version"
+  Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" --title `"Messiah $Version`" --notes-file <notes.md>"
+  return
+}
+
+$notes = Join-Path $PSScriptRoot "dist\notes-$Version.md"
+if (-not (Test-Path $notes)) {
+  $previous = try { git describe --tags --abbrev=0 2>$null } catch { $null }
+  $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
+  $titles = git log $range --no-merges --format='- %s' | Where-Object { $_ -notmatch '^- Version \d' }
+  [IO.File]::WriteAllLines($notes, [string[]](@($titles) + '' + 'Every file is listed with its SHA-256 in `manifest.json`, signed in `manifest.sig`.'))
+}
+git commit -qam "Version $Version"
+if ($LASTEXITCODE -ne 0) { throw 'Could not commit the version.' }
+git tag "v$Version"
+git push -q origin main "v$Version"
+if ($LASTEXITCODE -ne 0) { throw 'Could not push. The version is committed and tagged here: push it, then create the release by hand.' }
+$repo = gh repo view --json nameWithOwner -q .nameWithOwner
+gh release create "v$Version" "$out\Messiah-$Version.zip" "$out\manifest.json" "$out\manifest.sig" --repo $repo --title "Messiah $Version" --notes-file $notes
+if ($LASTEXITCODE -ne 0) { throw 'The release was not created. The tag is pushed: create it by hand with gh release create.' }
+Write-Host ''
+Write-Host "Released: https://github.com/$repo/releases/tag/v$Version" -ForegroundColor Green
