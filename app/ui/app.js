@@ -226,10 +226,50 @@ async function viewStatus(box) {
       el("ul", { class: "problems" }, s.problems.map(p => el("li", { text: p.error }))));
   }
 
+  const report = el("section", { class: "report" });
+  box.append(report);
+  showReport(report);
+
   box.append(el("h2", { text: t("status.recent") }));
   const list = await call("signals", { limit: 6, min: 1 });
   box.append(list.length ? signalList(list) : el("p", { class: "muted", text: t("status.none") }));
 }
+
+// --- The report: what happened over a period, sorted into important, worth a look and noise -------------------
+
+let reportHours = 12;
+
+async function showReport(box) {
+  const chip = h => el("button", { class: "chip" + (reportHours === h ? " on" : ""), text: t("report.h" + h),
+    onclick: () => { reportHours = h; box.replaceChildren(); showReport(box); } });
+  box.append(el("div", { class: "report-head" },
+    el("h2", null, icon("history"), t("report.title")),
+    el("div", { class: "row" }, chip(12), chip(24), chip(168)),
+    el("span", { class: "grow" }),
+    btn("ai", "sparkle", t("report.ask"), () => openAdvisor({ report: reportHours }, t("report.askTitle", { h: t("report.h" + reportHours) })))));
+  let r;
+  try { r = await call("report", { hours: reportHours }); } catch (e) { box.append(el("p", { class: "bad", text: e.message })); return; }
+  const levels = ["important", "check", "noise"];
+  const by = Object.fromEntries(levels.map(l => [l, r.groups.filter(g => g.level === l)]));
+  box.append(el("p", { class: "muted", text: r.total === 0 ? t("report.empty") :
+    t("report.summary", { n: r.total, i: by.important.length, c: by.check.length, q: by.noise.reduce((a, g) => a + g.count, 0) }) +
+    (r.quiet ? " " + t("report.quiet", { a: hm(r.quiet.from), b: hm(r.quiet.to) }) : "") }));
+  for (const level of levels) {
+    const groups = by[level];
+    if (!groups.length) continue;
+    const list = el("ul", { class: "report-list " + level }, groups.map(g =>
+      el("li", null, el("button", { class: "signal " + (g.severity === 2 ? "red" : g.severity === 1 ? "yellow" : "gray"), onclick: () => openSignal(g.id) },
+        el("span", { class: "kind" }, kindIcon(g.kind)),
+        el("span", { class: "r-body" },
+          el("span", { class: "s-title", text: g.title + (g.count > 1 ? "  ×" + g.count : "") }),
+          el("span", { class: "muted small", text: g.verdict })),
+        el("time", { text: g.count > 1 && hm(g.first) !== hm(g.last) ? hm(g.first) + "–" + hm(g.last) : when(g.last) })))));
+    if (level === "noise") box.append(el("details", null, el("summary", { text: t("report.noise", { n: groups.length }) }), list));
+    else box.append(el("h3", { text: t("report." + level) }), list);
+  }
+}
+
+function hm(iso) { return new Date(iso).toLocaleTimeString(lang === "en" ? "en-GB" : "bg-BG", { hour: "2-digit", minute: "2-digit" }); }
 
 function card(ico, title, value, note, cls, onclick) {
   return el(onclick ? "button" : "div", { class: "card " + (cls || ""), onclick },
@@ -423,7 +463,8 @@ function sentList(rows) {
 
 // --- The advisor (an AI without hands: it only explains, and only when asked) ---------------------------------
 
-const AdviceHeads = ["Какво е", "Какво направи", "Нормално ли е", "Какво да направиш", "What it is", "What it did", "Is it normal", "What to do"];
+const AdviceHeads = ["Какво е", "Какво направи", "Нормално ли е", "Какво да направиш", "What it is", "What it did", "Is it normal", "What to do",
+  "Важно", "За проверка", "Шум", "Important", "Worth a look", "Noise"];
 
 async function openAdvisor(target, title) {
   const box = el("div", { class: "detail" }, el("div", { class: "tag ai", text: t("ai.title") }), el("h2", { text: title || "" }));
@@ -753,6 +794,13 @@ const Demo = {
         rulesOff: 1, measures: 1, guards: 1, since: this.ago(190) }),
       signals: () => s.filter(x => x.severity >= (a.min || 0) && (a.learned || !x.learned) && (!a.before || x.id < a.before)).slice(0, a.limit || 100),
       signal: () => s.find(x => x.id === a.id),
+      report: () => ({ total: 23, quiet: { from: "2026-12-16T03:03:00", to: "2026-12-16T07:02:00" }, groups: [
+        { level: "important", verdict: "Програма, достъпна от интернет, е проверявана отвън за пароли и ключове.", kind: "scan", process: "httpd.exe", count: 1, severity: 1, id: 9001, first: "2026-12-16T08:07:31", last: "2026-12-16T08:07:31", title: "Някой от интернет търси пароли в сървъра ти (httpd.exe)" },
+        { level: "important", verdict: "Случи се, докато не беше на компютъра.", kind: "leak", process: "msedge.exe", count: 1, severity: 2, id: 9002, first: "2026-12-16T07:18:17", last: "2026-12-16T07:18:17", title: "msedge.exe изнася данни, докато те нямаше" },
+        { level: "check", verdict: "Работа на ИИ инструмента claude.exe: вероятно задача, която си му дал.", kind: "secret", process: "python.exe", count: 2, severity: 2, id: 9003, first: "2026-12-16T09:59:43", last: "2026-12-16T10:00:11", title: "python.exe отвори файл с ключове (.env)" },
+        { level: "check", verdict: "Камера или микрофон. Ако не си ги ползвал ти по това време, провери.", kind: "camera", process: "", count: 1, severity: 1, id: 9004, first: "2026-12-16T02:53:19", last: "2026-12-16T02:53:19", title: "Claude използва микрофона" },
+        { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "ai-script", process: "claude.exe", count: 14, severity: 0, id: 9005, first: "2026-12-16T03:02:58", last: "2026-12-16T10:12:50", title: "claude.exe пусна powershell.exe" },
+        { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "first-net", process: "steamwebhelper.exe", count: 3, severity: 1, id: 9006, first: "2026-12-16T07:02:25", last: "2026-12-16T09:07:04", title: "steamwebhelper.exe излезе в интернет за първи път" }] }),
       ack: () => { s.forEach(x => { if (!a.id || x.id === a.id) x.acked = 1; }); return true; },
       normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
       programs: () => [

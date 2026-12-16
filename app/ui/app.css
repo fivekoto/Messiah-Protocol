@@ -397,3 +397,15 @@ h3.sub { margin-top: 28px; }
 .sent li > div { display: flex; flex-direction: column; min-width: 0; }
 .sent li span { overflow-wrap: anywhere; }
 .sent b { font-weight: 600; white-space: nowrap; }
+
+/* The report on the status page */
+.report { margin-top: 18px; }
+.report-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.report-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; }
+.report h3 { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
+.report-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.report-list .signal { grid-template-columns: 30px 1fr 110px; border: 1px solid var(--line); border-radius: 10px; }
+.report-list .r-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.report-list.important .signal { border-color: var(--red-soft); }
+.report details { margin-top: 12px; }
+.report summary { cursor: pointer; color: var(--muted); }

@@ -51,7 +51,7 @@ const KIND_ICON = {
   guard: "folderLock", bait: "target", sweep: "search", "mass-change": "fileX", secret: "key", leak: "upload",
   command: "terminal", hidden: "eyeOff", "from-document": "mail", "ai-script": "sparkle", script: "terminal",
   "new-program": "download", autorun: "power", defender: "shield", firewall: "wall", proxy: "route", dns: "globe",
-  hosts: "fileText", listen: "radio", camera: "camera", replaced: "swap", "first-net": "globe", "remote-tool": "remote",
+  hosts: "fileText", listen: "radio", scan: "radio", camera: "camera", replaced: "swap", "first-net": "globe", "remote-tool": "remote",
   rdp: "remote", gateway: "router", "lan-device": "network", wifi: "wifi", usb: "usb", "messiah-stopped": "shieldOff",
   "rule-off": "toggle", "agent-file": "fileText",
 };

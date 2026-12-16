@@ -41,6 +41,7 @@ internal sealed class Api
             ["status"] = Status,
             ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned")),
             ["signal"] = a => store.SignalById(Long(a, "id")),
+            ["report"] = a => Report.Build(store, (int)Long(a, "hours", 12)),
             ["ack"] = a => { store.Ack(Long(a, "id")); return true; },
             ["normal"] = a => store.MarkSignalNormal(Long(a, "id")),
             ["normalList"] = _ => store.NormalList(),

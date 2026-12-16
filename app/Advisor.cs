@@ -176,6 +176,12 @@ internal sealed class Advisor
     {
         var pack = new JsonObject();
         JsonNode? program;
+        if (a["report"] is JsonValue)
+        {
+            // A whole period: the grouped signals are the facts; no single program to look at.
+            pack["messiahReport"] = Data(await core.Call("report", new JsonObject { ["hours"] = a["report"]!.GetValue<int>() }))?.DeepClone();
+            return pack;
+        }
         if (a["signal"] is JsonValue)
         {
             var reply = await core.Call("aiSignal", new JsonObject { ["id"] = a["signal"]!.GetValue<long>() });
@@ -251,6 +257,11 @@ internal sealed class Advisor
           What it did
           Is it normal
           What to do
+          For a report over a period (messiahReport), write instead under these four headings:
+          Important
+          Worth a look
+          Noise
+          What to do
           Parts like <Documents> or <user> were hidden on purpose.
           """
         : """
@@ -270,6 +281,11 @@ internal sealed class Advisor
           Какво е
           Какво направи
           Нормално ли е
+          Какво да направиш
+          За отчет за период (messiahReport) пиши вместо това под тези четири заглавия:
+          Важно
+          За проверка
+          Шум
           Какво да направиш
           Части като <Документи> и <потребител> са скрити нарочно.
           """;
