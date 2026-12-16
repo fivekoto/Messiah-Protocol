@@ -75,7 +75,9 @@ internal sealed class SignalBus
         {
             if (store.IsNormal(s.Key))
                 return;
-            if (recent.TryGetValue(s.Key, out var last) && s.Time - last < Repeat)
+            // Camera and microphone: every use counts. A second of camera to take a photo right after a call
+            // must not hide behind the call's signal; programs you trust are marked normal instead.
+            if (s.Kind != "camera" && recent.TryGetValue(s.Key, out var last) && s.Time - last < Repeat)
                 return;
             recent[s.Key] = s.Time;
             if (recent.Count > 5000)
