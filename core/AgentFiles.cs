@@ -131,6 +131,17 @@ internal sealed class AgentFiles : IDisposable
         @"|(ba|z)?sh\s+<\(\s*(curl|wget)|iex\s*\(\s*(new-object|iwr|irm|invoke-)|python3?\s+-c\s+[""'][^\n]{0,200}(urlopen|requests\.get)[^\n]{0,200}exec\(",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex Address = new(@"https?://|[\w-]+(\.[\w-]+)+(:\d+)?/|\d{1,3}(\.\d{1,3}){3}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Download-and-run with a real address. "curl ... | bash" in a guide that explains install commands is not one.</summary>
+    private static bool IsDownloadRun(string line)
+    {
+        foreach (Match m in DownloadRun.Matches(line))
+            if (Address.IsMatch(line.AsSpan(Math.Max(0, m.Index - 20), Math.Min(line.Length - Math.Max(0, m.Index - 20), m.Length + 220)).ToString()))
+                return true;
+        return false;
+    }
+
     private static readonly Regex EncodedPs = new(@"\b(powershell|pwsh)(\.exe)?\b[^\n]{0,80}\s-(e|ec|enc|encodedcommand)\s+[A-Za-z0-9+/=]{24,}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex DecodeRun = new(
@@ -158,7 +169,7 @@ internal sealed class AgentFiles : IDisposable
         {
             var line = lines[i];
             var at = $"ред {i + 1}: {Quote(line)}";
-            if (DownloadRun.IsMatch(line))
+            if (IsDownloadRun(line))
                 red.Add("сваля и пуска код, " + at);
             else if (EncodedPs.IsMatch(line))
                 red.Add("кодиран PowerShell, " + at);
@@ -238,7 +249,7 @@ internal sealed class AgentFiles : IDisposable
             }
         }
         return found.DistinctBy(f => f.Command).Take(50)
-            .Select(f => (f.What, f.Command, DownloadRun.IsMatch(f.Command) || EncodedPs.IsMatch(f.Command) || DecodeRun.IsMatch(f.Command) ||
+            .Select(f => (f.What, f.Command, IsDownloadRun(f.Command) || EncodedPs.IsMatch(f.Command) || DecodeRun.IsMatch(f.Command) ||
                                              (Secrets.IsMatch(f.Command) && SendOut.IsMatch(f.Command))))
             .ToList();
     }

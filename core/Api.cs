@@ -296,7 +296,10 @@ internal sealed class Api
     {
         await using var _ = pipe;
         var client = GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var pid) ? Native.ImagePath(pid) : "";
-        if (!client.Equals(WindowExe, StringComparison.OrdinalIgnoreCase))
+        // After an update the window that was running is renamed to Messiah.exe.old-<ticks> by the guard itself
+        // (only administrators can write there); it keeps talking until it hands over to the new one.
+        var renamed = client.StartsWith(WindowExe + ".old-", StringComparison.OrdinalIgnoreCase) && client[(WindowExe.Length + 5)..].All(char.IsAsciiDigit);
+        if (!client.Equals(WindowExe, StringComparison.OrdinalIgnoreCase) && !renamed)
         {
             bus.Info($"Отказана връзка от {(client.Length > 0 ? client : "непозната програма")}: само прозорецът на Messiah говори с пазача.");
             return;

@@ -30,6 +30,8 @@ internal sealed class MainForm : Form
     private bool balloonUpdate;
     private string? updateShown;
     private DateTime ownFileStamp;
+    // Taken at start: once the guard renames the running file, Environment.ProcessPath follows it to the old name.
+    private static readonly string? OwnPath = Environment.ProcessPath;
     private string trayState = "";
     private bool exiting;
     private bool ready;
@@ -285,6 +287,8 @@ internal sealed class MainForm : Form
 
     private async Task Poll()
     {
+        if (HandOverToNewWindow())
+            return;
         var status = await core.Call("status", null);
         if (status["ok"]?.GetValue<bool>() != true)
         {
@@ -293,8 +297,6 @@ internal sealed class MainForm : Form
             return;
         }
         var s = status["data"]!;
-        if (HandOverToNewWindow())
-            return;
         if (s["update"]?.GetValue<string>() is { } newVersion && newVersion != updateShown)
         {
             updateShown = newVersion;
@@ -339,7 +341,7 @@ internal sealed class MainForm : Form
     {
         try
         {
-            var exe = Environment.ProcessPath;
+            var exe = OwnPath;
             if (exe == null || !File.Exists(exe))
                 return false;
             var stamp = File.GetLastWriteTimeUtc(exe);
