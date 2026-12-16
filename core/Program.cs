@@ -44,6 +44,8 @@ internal static class Program
         if (args.Length == 2 && args[0] == "--apply")
             return Updater.Apply(args[1]);
 
+        if (args.Length >= 1 && args[0] == "bad-address")
+            return BadList.Cli(args[1..]);
         if (args.Length >= 2 && args[0] == "ui-check")
             return UiCheck.Run(args[1]);
         if (args.Contains("--self-check"))

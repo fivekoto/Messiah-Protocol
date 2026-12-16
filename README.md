@@ -10,6 +10,7 @@ programs *do*, which catches the things an antivirus usually lets through becaus
 - a "helper" program that quietly collects your documents;
 - scripts (Python, PowerShell, JavaScript) run by AI agents, models or installers that nobody looked at;
 - AI agents with access to the whole computer, well-meaning ones included;
+- connections to known bad addresses, from public lists downloaded twice a day (nothing is sent; `Messiah.Core.exe bad-address <ip>` looks one up);
 - scans from the internet: a server on this computer asked for `.env`, keys and passwords (one signal per scan);
 - poisoned instruction files for coding agents (`CLAUDE.md`, `AGENTS.md`, agent settings and MCP lists): a command
   that downloads and runs code, hidden text, or a new command the agent will run by itself;

@@ -89,6 +89,7 @@ internal sealed class CoreService : BackgroundService
                 w.Tick(store);
             store.SetState("heartbeat", DateTime.Now.ToString("O"));
             updater.Tick();
+            BadList.Tick(config);
             if (lastStats.Elapsed > TimeSpan.FromMinutes(5))
             {
                 var now = Process.GetCurrentProcess().TotalProcessorTime;
