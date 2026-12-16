@@ -184,8 +184,18 @@ internal sealed class AutorunWatcher : Watcher
         catch { }
     }
 
+    /// <summary>Changes Messiah makes itself ("do not start"): not reported back as news.</summary>
+    private static readonly HashSet<string> Expected = new(StringComparer.OrdinalIgnoreCase);
+    public static void Expect(string key) { lock (Expected) Expected.Add(key); }
+
     protected override void Added(string key, string value) => Report(key, value, isNew: true);
-    protected override void Changed(string key, string before, string after) => Report(key, after, isNew: false, before);
+    protected override void Changed(string key, string before, string after)
+    {
+        lock (Expected)
+            if (Expected.Remove(key))
+                return;
+        Report(key, after, isNew: false, before);
+    }
 
     private void Report(string key, string value, bool isNew, string? before = null)
     {

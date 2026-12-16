@@ -71,6 +71,7 @@ internal sealed class Api
             ["kill"] = a => Reactions.Kill((int)Long(a, "pid"), store, bus),
             ["block"] = a => Reactions.Block(Str(a, "image"), store, bus),
             ["unblock"] = a => Reactions.Unblock(Long(a, "id"), store, bus),
+            ["noStart"] = a => NoStart.Do(Long(a, "id"), store, bus),
             ["measures"] = a => store.Measures(Bool(a, "active")),
             // For the advisor and MCP: facts only, nothing here changes anything.
             ["aiSignal"] = AiSignal,
