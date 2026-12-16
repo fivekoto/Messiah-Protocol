@@ -637,14 +637,25 @@ async function viewSettings(box, opts) {
 async function tabRules(box) {
   box.append(el("p", { class: "help", text: t("rules.help") }));
   const rules = await call("rules");
-  box.append(el("ul", { class: "rules" }, rules.map(r => el("li", null,
+  const order = ["files", "commands", "net", "system", "devices", "messiah"];
+  const groups = order.map(g => [g, rules.filter(r => (r.group || "messiah") === g)]).filter(([, rs]) => rs.length);
+  for (const [g, rs] of groups) {
+    const off = rs.filter(r => !r.on).length;
+    box.append(el("h3", { class: "rule-group" }, t("rules.g." + g),
+      el("span", { class: "muted small", text: off ? t("rules.offCount", { n: off }) : "" })));
+    box.append(ruleList(rs));
+  }
+}
+
+function ruleList(rules) {
+  return el("ul", { class: "rules" }, rules.map(r => el("li", null,
     el("span", { class: "rule-ico" }, kindIcon(r.kind)),
     el("div", null, el("strong", { text: r.name }), el("span", { class: "muted", text: r.meaning })),
     r.canTurnOff
       ? el("label", { class: "switch" }, el("input", { type: "checkbox", checked: r.on, onchange: async e => {
           try { await call("setRule", { kind: r.kind, on: e.target.checked }); loadStatus(); } catch (err) { e.target.checked = !e.target.checked; fail(err); }
         } }), el("i"))
-      : el("span", { class: "muted small", text: t("rules.locked") })))));
+      : el("span", { class: "muted small", text: t("rules.locked") }))));
 }
 
 async function tabGuards(box) {
@@ -908,9 +919,9 @@ const Demo = {
                   { net: "Wi-Fi „Вкъщи“", mac: "02-00-5E-10-00-03", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", since: this.ago(30) },
                   { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, maker: null, since: this.ago(5000) }] }),
       rules: () => [
-        { kind: "leak", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
-        { kind: "ai-script", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },
-        { kind: "messiah-stopped", name: "Messiah беше спрян", meaning: "Пазачът е бил спрян, докато Windows работи.", canTurnOff: false, on: true }],
+        { kind: "leak", group: "files", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
+        { kind: "ai-script", group: "commands", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },
+        { kind: "messiah-stopped", group: "messiah", name: "Messiah беше спрян", meaning: "Пазачът е бил спрян, докато Windows работи.", canTurnOff: false, on: true }],
       guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true, allow: ["C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"], pausedUntil: null },
                      { path: "D:\\Архив", kill: false, canary: true, allow: [], pausedUntil: new Date(Date.now() + 600000).toISOString() }],
       pauseGuard: () => true, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,

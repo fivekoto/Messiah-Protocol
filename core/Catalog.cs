@@ -3,7 +3,47 @@ namespace Messiah.Core;
 /// <summary>Every rule Messiah has, with the name and the one-line meaning shown in settings.</summary>
 internal static class Catalog
 {
-    public sealed record Rule(string Kind, string Name, string Meaning, bool CanTurnOff = true);
+    public sealed record Rule(string Kind, string Name, string Meaning, bool CanTurnOff = true)
+    {
+        /// <summary>The section in settings: files, commands, system, net, devices, messiah.</summary>
+        public string Group => Groups[Kind];
+    }
+
+    private static readonly Dictionary<string, string> Groups = new()
+    {
+        ["guard"] = "files",
+        ["bait"] = "files",
+        ["sweep"] = "files",
+        ["mass-change"] = "files",
+        ["secret"] = "files",
+        ["leak"] = "files",
+        ["command"] = "commands",
+        ["hidden"] = "commands",
+        ["from-document"] = "commands",
+        ["agent-file"] = "commands",
+        ["ai-script"] = "commands",
+        ["script"] = "commands",
+        ["new-program"] = "commands",
+        ["autorun"] = "system",
+        ["defender"] = "system",
+        ["firewall"] = "system",
+        ["proxy"] = "system",
+        ["dns"] = "system",
+        ["hosts"] = "system",
+        ["replaced"] = "system",
+        ["scan"] = "net",
+        ["listen"] = "net",
+        ["first-net"] = "net",
+        ["remote-tool"] = "net",
+        ["rdp"] = "net",
+        ["gateway"] = "net",
+        ["lan-device"] = "net",
+        ["wifi"] = "net",
+        ["camera"] = "devices",
+        ["usb"] = "devices",
+        ["messiah-stopped"] = "messiah",
+        ["rule-off"] = "messiah",
+    };
 
     public static readonly Rule[] All =
     {
