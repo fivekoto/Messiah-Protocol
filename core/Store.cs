@@ -227,6 +227,10 @@ internal sealed class Store : IDisposable
         return rows;
     }
 
+    /// <summary>All signals since a moment, oldest first (for the report; at most 5000).</summary>
+    public List<Dictionary<string, object?>> SignalsSince(DateTime since) =>
+        Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $t ORDER BY id LIMIT 5000", ("$t", since.ToString("O")));
+
     public Dictionary<string, object?>? SignalById(long id) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE id=$id", ("$id", id)).FirstOrDefault();
 
