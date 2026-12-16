@@ -217,11 +217,12 @@ internal sealed class Store : IDisposable
     private const string SignalColumns = "id, ts, kind, severity, learned, acked, pid, process, image, title, what, why, todo, facts, key";
 
     /// <summary>Newest first. before: only older than this id (paging); after: only newer (polling).</summary>
-    public List<Dictionary<string, object?>> Signals(long before, long after, int limit, int minSeverity, bool withLearned)
+    /// <summary>until: only older than this moment (to jump to a day).</summary>
+    public List<Dictionary<string, object?>> Signals(long before, long after, int limit, int minSeverity, bool withLearned, string? until = null)
     {
         var rows = Rows($"SELECT {SignalColumns} FROM signals WHERE ($b <= 0 OR id < $b) AND id > $a AND severity >= $s " +
-                        "AND ($l = 1 OR learned = 0) ORDER BY id DESC LIMIT $n",
-            ("$b", before), ("$a", after), ("$s", minSeverity), ("$l", withLearned ? 1 : 0), ("$n", Math.Clamp(limit, 1, 500)));
+                        "AND ($l = 1 OR learned = 0) AND ($u = '' OR ts < $u) ORDER BY id DESC LIMIT $n",
+            ("$b", before), ("$a", after), ("$s", minSeverity), ("$l", withLearned ? 1 : 0), ("$u", until ?? ""), ("$n", Math.Clamp(limit, 1, 500)));
         foreach (var row in rows)
             row["normal"] = row["key"] is string k && IsNormal(k);
         return rows;
@@ -230,6 +231,29 @@ internal sealed class Store : IDisposable
     /// <summary>All signals since a moment, oldest first (for the report; at most 5000).</summary>
     public List<Dictionary<string, object?>> SignalsSince(DateTime since) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $t ORDER BY id LIMIT 5000", ("$t", since.ToString("O")));
+
+    /// <summary>
+    /// Everything stored that mentions a program, an address, a site or a file: signals (with learned ones), stories of
+    /// finished processes, measures and what you marked normal. Case is ignored for Latin letters (SQLite LIKE).
+    /// </summary>
+    public Dictionary<string, object?> Search(string q)
+    {
+        var like = "%" + q.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%";
+        const string esc = " ESCAPE '!'";
+        var signals = Rows($"SELECT {SignalColumns} FROM signals WHERE title LIKE $q{esc} OR what LIKE $q{esc} OR process LIKE $q{esc} " +
+                           $"OR image LIKE $q{esc} OR key LIKE $q{esc} ORDER BY id DESC LIMIT 300", ("$q", like));
+        foreach (var row in signals)
+            row["normal"] = row["key"] is string k && IsNormal(k);
+        return new()
+        {
+            ["signals"] = signals,
+            ["stories"] = Rows($"SELECT ts, pid, image, story FROM stories WHERE image LIKE $q{esc} OR story LIKE $q{esc} ORDER BY id DESC LIMIT 40", ("$q", like)),
+            ["measures"] = Rows($"SELECT id, ts, kind, target, detail, active, ended FROM measures WHERE target LIKE $q{esc} OR detail LIKE $q{esc} ORDER BY id DESC LIMIT 20", ("$q", like)),
+            ["normal"] = Rows($"SELECT n.key, n.since, n.how, (SELECT title FROM signals s WHERE s.key=n.key ORDER BY id DESC LIMIT 1) AS title " +
+                              $"FROM normal n WHERE n.key LIKE $q{esc} ORDER BY n.since DESC LIMIT 20", ("$q", like)),
+            ["programs"] = Rows($"SELECT path, signer, checked FROM programs WHERE path LIKE $q{esc} OR signer LIKE $q{esc} ORDER BY checked DESC LIMIT 20", ("$q", like)),
+        };
+    }
 
     public Dictionary<string, object?>? SignalById(long id) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE id=$id", ("$id", id)).FirstOrDefault();

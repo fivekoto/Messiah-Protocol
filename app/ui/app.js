@@ -20,7 +20,15 @@ function t(key, vars) {
 function applyWords() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
+  document.querySelectorAll("[data-t-placeholder]").forEach(el => { el.placeholder = t(el.dataset.tPlaceholder); });
 }
+
+document.getElementById("find").addEventListener("submit", e => { e.preventDefault(); startSearch(document.getElementById("find-q").value); });
+// Ctrl+F or "/" jumps to the search box, as in most programs.
+document.addEventListener("keydown", e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+  if ((e.ctrlKey && e.key.toLowerCase() === "f") || (e.key === "/" && !typing)) { e.preventDefault(); document.getElementById("find-q").focus(); }
+});
 
 // --- Talking to the guard ---------------------------------------------------------------------------
 
@@ -159,7 +167,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 // --- Navigation -------------------------------------------------------------------------------------------
 
-const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, devices: viewDevices, settings: viewSettings };
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, devices: viewDevices, settings: viewSettings, search: viewSearch };
 
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button[data-view]");
@@ -298,17 +306,23 @@ async function viewSignals(box, opts) {
     chip("important", t("signals.important")), chip("all", t("signals.all")), chip("red", t("signals.red")),
     el("label", { class: "check" }, el("input", { type: "checkbox", checked: o.learned, onchange: e => show("signals", { learned: e.target.checked }) }), t("signals.learned")),
     el("span", { class: "grow" }),
+    el("label", { class: "day-jump", title: t("signals.dayHint") }, icon("history"),
+      el("input", { type: "date", value: o.day || "", max: isoDay(new Date()), onchange: e => show("signals", { day: e.target.value || "" }) })),
+    o.day ? el("button", { class: "chip on", text: t("signals.dayClear"), onclick: () => show("signals", { day: "" }) }) : null,
     el("button", { class: "btn quiet", text: t("signals.ackAll"), onclick: async () => { await call("ack", { id: 0 }); refresh(true); } })));
 
   const min = o.filter === "red" ? 2 : o.filter === "important" ? 1 : 0;
   const holder = el("div");
   box.append(holder);
   let before = 0;
+  const days = { last: "" };
+  // A chosen day shows that day and what came before it: the list starts at the end of that day.
+  const until = o.day ? new Date(new Date(o.day + "T00:00:00").getTime() + 86400000).toISOString() : "";
   const more = async () => {
-    const rows = await call("signals", { limit: 60, min, learned: o.learned, before });
+    const rows = await call("signals", { limit: 60, min, learned: o.learned, before, until });
     if (!rows.length && !before) { holder.append(el("p", { class: "muted", text: t("signals.empty") })); return; }
     holder.querySelector(".more")?.remove();
-    holder.append(signalList(rows));
+    holder.append(signalList(rows, days));
     if (rows.length === 60) {
       before = rows[rows.length - 1].id;
       holder.append(el("button", { class: "btn quiet more", text: t("signals.more"), onclick: more }));
@@ -318,13 +332,78 @@ async function viewSignals(box, opts) {
   if (o.open) { const id = o.open; delete o.open; openSignal(id); }
 }
 
-function signalList(rows) {
-  return el("ul", { class: "signals" }, rows.map(s =>
-    el("li", null, el("button", { class: "signal " + sevClass(s) + (s.acked || s.learned ? "" : " unread"), onclick: () => openSignal(s.id) },
+// days: pass an object to get a heading whenever the day changes ({ last } carries over between pages).
+function signalList(rows, days) {
+  const items = [];
+  for (const s of rows) {
+    if (days) {
+      const d = new Date(s.ts).toDateString();
+      if (d !== days.last) { days.last = d; items.push(el("li", { class: "day-head", text: dayTitle(s.ts) })); }
+    }
+    items.push(el("li", null, el("button", { class: "signal " + sevClass(s) + (s.acked || s.learned ? "" : " unread"), onclick: () => openSignal(s.id) },
       el("span", { class: "kind" }, kindIcon(s.kind)),
       el("span", { class: "s-title", text: s.title }),
       el("span", { class: "s-proc", text: s.process || "" }),
-      el("time", { text: when(s.ts) })))));
+      el("time", { text: days ? hm(s.ts) : when(s.ts) }))));
+  }
+  return el("ul", { class: "signals" + (days ? " by-day" : "") }, items);
+}
+
+/// "Днес", "Вчера", or "понеделник, 14 декември".
+function dayTitle(iso) {
+  const d = new Date(iso), now = new Date();
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return t("day.today");
+  if (d.toDateString() === y.toDateString()) return t("day.yesterday");
+  return d.toLocaleDateString(lang === "en" ? "en-GB" : "bg-BG", { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
+function isoDay(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+
+// --- Search: everything about a program, an address, a site or a file in one place ------------------------------
+
+async function viewSearch(box, opts) {
+  const q = (opts.q || "").trim();
+  document.getElementById("find-q").value = q;
+  box.append(el("h1", { class: "page-title", text: t("search.title", { q }) }));
+  let r;
+  try { r = await call("search", { q }); } catch (e) { box.append(el("p", { class: "bad", text: e.message })); return; }
+  const total = r.now.length + r.signals.length + r.stories.length + r.measures.length + r.normal.length;
+  if (!total) { box.append(el("p", { class: "muted", text: t("search.none", { q }) })); return; }
+  box.append(el("p", { class: "muted", text: t("search.summary", { s: r.signals.length, n: r.now.length, h: r.stories.length }) }));
+
+  if (r.now.length) {
+    box.append(el("h2", { text: t("search.now") }),
+      el("ul", { class: "signals" }, r.now.map(p => el("li", null,
+        el("button", { class: "signal gray", onclick: () => openStory(p.pid, p.start, p.image) },
+          el("span", { class: "kind" }, icon(p.end ? "history" : "app")),
+          el("span", { class: "r-body" },
+            el("span", { class: "s-title", text: p.name + " (" + p.pid + ")" + (p.end ? " · " + t("search.ended") : "") }),
+            el("span", { class: "muted small", text: [p.why, p.sent ? t("search.sent", { kb: kb(p.sent), n: p.places }) : "", p.personal ? t("search.personal", { n: p.personal }) : "", p.secrets ? t("search.secrets", { n: p.secrets }) : ""].filter(Boolean).join(" · ") })),
+          el("span", { class: "s-proc", text: p.ai ? "ИИ: " + p.ai : "" }),
+          el("time", { text: when(p.start) }))))));
+  }
+  if (r.signals.length) box.append(el("h2", { text: t("search.signals") }), signalList(r.signals, { last: "" }));
+  if (r.stories.length) {
+    box.append(el("h2", { text: t("search.stories") }),
+      ...r.stories.map(s => el("details", { class: "story-item" },
+        el("summary", { text: when(s.ts) + " · " + ((s.image || "").split("\\").pop() || "?") + " (" + s.pid + ")" }),
+        el("pre", { class: "story", text: s.story }))));
+  }
+  if (r.measures.length) {
+    box.append(el("h2", { text: t("search.measures") }),
+      el("ul", { class: "plain" }, r.measures.map(m => el("li", { text: when(m.ts) + " · " + m.kind + " · " + m.target + (m.active ? "" : " (" + t("search.ended") + ")") }))));
+  }
+  if (r.normal.length) {
+    box.append(el("h2", { text: t("search.normal") }),
+      el("ul", { class: "plain" }, r.normal.map(n => el("li", { text: (n.title || n.key) + " · " + when(n.since) }))));
+  }
+}
+
+function startSearch(q) {
+  q = (q || "").trim();
+  if (q.length < 2) return;
+  show("search", { q });
 }
 
 async function openSignal(id) {
@@ -792,7 +871,16 @@ const Demo = {
         lastId: 12, learning: true, learningUntil: this.ago(-2 * 1440), watching: true, lost: 0, events: 120000,
         problems: [{ name: "wifi", error: "Windows не дава името и точката на Wi-Fi без разрешение за местоположение (Настройки → Поверителност → Местоположение)." }],
         rulesOff: 1, measures: 1, guards: 1, since: this.ago(190) }),
-      signals: () => s.filter(x => x.severity >= (a.min || 0) && (a.learned || !x.learned) && (!a.before || x.id < a.before)).slice(0, a.limit || 100),
+      signals: () => s.filter(x => x.severity >= (a.min || 0) && (a.learned || !x.learned) && (!a.before || x.id < a.before) && (!a.until || x.ts < a.until)).slice(0, a.limit || 100),
+      search: () => {
+        const q = (a.q || "").toLowerCase();
+        return { q: a.q, signals: s.filter(x => [x.title, x.what, x.process, x.image].join(" ").toLowerCase().includes(q)),
+          now: "github.com".includes(q) || "python".includes(q) ? [{ pid: 9120, name: "python.exe", image: s[0].image, start: new Date(Date.now() - 240000).toISOString(),
+            why: "връзка: github.com (140.82.121.4:443)", sent: 190000, places: 3, personal: 41, secrets: 1, ai: "Cursor.exe" }] : [],
+          stories: q.length > 1 && "python".includes(q) ? [{ ts: new Date(Date.now() - 86400000).toISOString(), pid: 7712, image: "C:\\Python312\\python.exe",
+            story: "── История: python.exe (7712) приключи ──\n   Пуснат от: Cursor.exe\n   Живя:      12.4 s\n   Изпрати:   190 KB към github.com (140.82.121.4:443), 29 KB" }] : [],
+          measures: [], normal: [] };
+      },
       signal: () => s.find(x => x.id === a.id),
       report: () => ({ total: 23, quiet: { from: "2026-12-16T03:03:00", to: "2026-12-16T07:02:00" }, groups: [
         { level: "important", verdict: "Програма, достъпна от интернет, е проверявана отвън за пароли и ключове.", kind: "scan", process: "httpd.exe", count: 1, severity: 1, id: 9001, first: "2026-12-16T08:07:31", last: "2026-12-16T08:07:31", title: "Някой от интернет търси пароли в сървъра ти (httpd.exe)" },

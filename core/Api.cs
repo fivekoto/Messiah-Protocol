@@ -39,7 +39,17 @@ internal sealed class Api
         ops = new()
         {
             ["status"] = Status,
-            ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned")),
+            ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Str(a, "until")),
+            ["search"] = a =>
+            {
+                var q = Str(a, "q").Trim();
+                if (q.Length < 2)
+                    throw new ArgumentException("Напиши поне 2 знака.");
+                var found = store.Search(q);
+                found["q"] = q;
+                found["now"] = etw.Search(q);
+                return found;
+            },
             ["signal"] = a => store.SignalById(Long(a, "id")),
             ["report"] = a => Report.Build(store, (int)Long(a, "hours", 12)),
             ["ack"] = a => { store.Ack(Long(a, "id")); return true; },
