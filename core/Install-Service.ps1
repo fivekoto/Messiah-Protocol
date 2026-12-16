@@ -20,6 +20,7 @@ $exe = Join-Path $target 'Messiah.Core.exe'
 $windowDir = Join-Path $env:ProgramFiles 'Messiah'
 $window = Join-Path $windowDir 'Messiah.exe'
 $runKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
+$shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Messiah.lnk'
 $repo = Split-Path -Parent (Split-Path -Parent $self)
 
 function Stop-Window {
@@ -39,6 +40,7 @@ if ($Remove) {
   Stop-Window
   sc.exe delete $name | Out-Null
   Remove-ItemProperty $runKey -Name 'Messiah' -ErrorAction SilentlyContinue
+  Remove-Item $shortcut -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $windowDir -ErrorAction SilentlyContinue
   Write-Host 'Messiah е премахнат. Данните остават в C:\ProgramData\Messiah.'
   Read-Host 'Enter затваря прозореца'
@@ -62,6 +64,12 @@ Copy-Item (Join-Path $windowSource 'Messiah.exe') $window -Force
 Remove-Item -Recurse -Force (Join-Path $windowDir 'ui') -ErrorAction SilentlyContinue
 Copy-Item -Recurse (Join-Path $windowSource 'ui') (Join-Path $windowDir 'ui')
 Set-ItemProperty $runKey -Name 'Messiah' -Value "`"$window`" --tray"
+# A Start menu entry for everyone on this computer.
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+$link.TargetPath = $window
+$link.WorkingDirectory = $windowDir
+$link.Description = 'Messiah'
+$link.Save()
 
 if (-not (Get-Service $name -ErrorAction SilentlyContinue)) {
   New-Service -Name $name -BinaryPathName "`"$exe`"" -DisplayName 'Messiah' -StartupType Automatic `
