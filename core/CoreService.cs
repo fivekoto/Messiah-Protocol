@@ -20,6 +20,9 @@ internal sealed class CoreService : BackgroundService
     private readonly DnsListener dns = new();
 
     public Config Config => config;
+    internal Api Api => api;
+    internal SignalBus Bus => bus;
+    internal Store Store => store;
     public bool EtwRunning { get; private set; }
     public DateTime StartedAt { get; } = DateTime.Now;
 

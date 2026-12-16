@@ -84,6 +84,16 @@ internal sealed class Api
         };
     }
 
+    public object? Handle(string op, JsonObject args) =>
+        ops.TryGetValue(op, out var handler) ? handler(args) : throw new InvalidOperationException("Непозната заявка: " + op);
+
+    /// <summary>The same answer as on the pipe, for the check before a release.</summary>
+    public string Reply(string op, JsonObject args)
+    {
+        try { return JsonSerializer.Serialize(new { ok = true, data = Handle(op, args) }, Out); }
+        catch (Exception ex) { return JsonSerializer.Serialize(new { ok = false, error = ex.Message }, Out); }
+    }
+
     // --- Requests ---------------------------------------------------------------------------------
 
     private object Status(JsonObject _)
@@ -334,9 +344,7 @@ internal sealed class Api
                 id = req["id"]?.DeepClone();
                 var op = req["op"]?.GetValue<string>() ?? "";
                 var args = req["args"] as JsonObject ?? new JsonObject();
-                if (!ops.TryGetValue(op, out var handler))
-                    throw new InvalidOperationException("Непозната заявка: " + op);
-                var data = handler(args);
+                var data = Handle(op, args);
                 reply = JsonSerializer.Serialize(new { id, ok = true, data }, Out);
             }
             catch (Exception ex)

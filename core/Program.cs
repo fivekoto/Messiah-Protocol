@@ -44,6 +44,8 @@ internal static class Program
         if (args.Length == 2 && args[0] == "--apply")
             return Updater.Apply(args[1]);
 
+        if (args.Length >= 2 && args[0] == "ui-check")
+            return UiCheck.Run(args[1]);
         if (args.Contains("--self-check"))
             return SelfCheck();
 
