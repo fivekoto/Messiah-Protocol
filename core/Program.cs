@@ -44,6 +44,17 @@ internal static class Program
         if (args.Length == 2 && args[0] == "--apply")
             return Updater.Apply(args[1]);
 
+        if (args.Length == 2 && args[0] == "look")
+        {
+            // One look of a watcher, without comparing or remembering: root-cert, extensions.
+            var bus = new SignalBus(new Store(Paths.Database, readOnly: true), () => new Config());
+            Watcher? w = args[1] switch { "root-cert" => new RootCertWatcher(bus), "extensions" => new ExtensionWatcher(bus), _ => null };
+            if (w == null)
+                return 2;
+            foreach (var (k, v) in w.Peek().OrderBy(kv => kv.Key))
+                Console.WriteLine($"{k}  {v}");
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "bad-address")
             return BadList.Cli(args[1..]);
         if (args.Length >= 2 && args[0] == "ui-check")

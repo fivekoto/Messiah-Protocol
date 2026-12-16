@@ -41,6 +41,7 @@ internal sealed class CoreService : BackgroundService
             new AutorunWatcher(bus), new DefenderWatcher(bus), new FirewallWatcher(bus), new ProxyWatcher(bus),
             new DnsWatcher(bus), new HostsWatcher(bus), new ListenWatcher(bus), new CameraWatcher(bus),
             new GatewayWatcher(bus), new LanWatcher(bus), new WifiWatcher(bus), new RdpWatcher(bus), new DeviceWatcher(bus),
+            new RootCertWatcher(bus), new ExtensionWatcher(bus),
         };
         updater = new Updater(bus, store, () => config);
         FileCheck.Start(bus);

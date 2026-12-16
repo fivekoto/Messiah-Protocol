@@ -12,6 +12,7 @@ programs *do*, which catches the things an antivirus usually lets through becaus
 - AI agents with access to the whole computer, well-meaning ones included;
 - connections to known bad addresses, from public lists downloaded twice a day (nothing is sent; `Messiah.Core.exe bad-address <ip>` looks one up);
 - known bad programs, by fingerprint, with your own free key for a public file-checking service (Settings → File check; only the SHA-256 is sent, never the file);
+- new trusted root certificates (they allow reading HTTPS) and new browser extensions;
 - scans from the internet: a server on this computer asked for `.env`, keys and passwords (one signal per scan);
 - poisoned instruction files for coding agents (`CLAUDE.md`, `AGENTS.md`, agent settings and MCP lists): a command
   that downloads and runs code, hidden text, or a new command the agent will run by itself;
