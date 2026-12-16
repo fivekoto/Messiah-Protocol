@@ -37,6 +37,9 @@ internal sealed class Config
     public bool IsOff(string kind) => RulesOff.Contains(kind) && Catalog.Find(kind)?.CanTurnOff != false;
     public int WatchSeconds { get; set; } = 10;
 
+    /// <summary>Ask GitHub once a day whether there is a new signed release. Installing always waits for you.</summary>
+    public bool UpdateCheck { get; set; } = true;
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,

@@ -22,12 +22,14 @@ internal sealed class Api
     private readonly SignalBus bus;
     private readonly EtwMonitor etw;
     private readonly IReadOnlyList<Watcher> watchers;
+    private readonly Updater updater;
     private readonly Dictionary<string, Func<JsonObject, object?>> ops;
     private DateTime idleAt = DateTime.MinValue;
     private TimeSpan idle;
 
-    public Api(CoreService core, Store store, SignalBus bus, EtwMonitor etw, IReadOnlyList<Watcher> watchers)
+    public Api(CoreService core, Store store, SignalBus bus, EtwMonitor etw, IReadOnlyList<Watcher> watchers, Updater updater)
     {
+        this.updater = updater;
         this.core = core;
         this.store = store;
         this.bus = bus;
@@ -60,6 +62,10 @@ internal sealed class Api
             ["aiSignal"] = AiSignal,
             ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
             ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException("Твърде кратко."),
+            ["update.state"] = _ => updater.State(),
+            ["update.check"] = _ => updater.CheckNow(),
+            ["update.install"] = _ => updater.Install(),
+            ["update.setCheck"] = a => { core.ChangeConfig(c => c.UpdateCheck = Bool(a, "on")); return true; },
             ["idle"] = a => { idle = TimeSpan.FromSeconds(Long(a, "seconds")); idleAt = DateTime.Now; return true; },
         };
     }
@@ -84,6 +90,7 @@ internal sealed class Api
             Measures = store.Measures(true).Count,
             Guards = core.Config.Guards.Count,
             Since = core.StartedAt.ToString("O"),
+            Update = updater.Available,
         };
     }
 

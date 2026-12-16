@@ -30,7 +30,8 @@ programs *do*, which catches the things an antivirus usually lets through becaus
 
 ## Privacy
 
-- Messiah does not read the content of your traffic and sends nothing anywhere on its own.
+- Messiah does not read the content of your traffic and sends nothing about you anywhere on its own.
+- Once a day it asks GitHub whether there is a new release (see [Updates](#updates)). This can be turned off.
 - The optional **advisor** explains a signal with an AI model of your choice: a local model on this computer or
   network, or Claude (Anthropic). With Claude, the facts are shown to you first, your user and computer names are
   removed, and nothing is sent until you press **Send**. Keys are stored encrypted for your Windows user (DPAPI).
@@ -61,6 +62,27 @@ powershell -ExecutionPolicy Bypass -File core\Install-Service.ps1 -Remove
 
 The window is in Bulgarian and English.
 
+## Updates
+
+Messiah updates itself only from the releases of this repository, and only with your click:
+
+- Once a day the guard reads the latest release's `manifest.json`, which lists every file with its SHA-256, and
+  `manifest.sig`, its signature. A release not signed with the author's release key, or not newer than the
+  installed version, is ignored. The public half of the key is built into Messiah (`core/UpdateKey.cs`); the private
+  half never touches this repository.
+- When you press **Install**, the guard downloads the files into its own folder (only SYSTEM and administrators can
+  write there), checks every hash, then the new guard replaces the files and starts. If it does not start, the old
+  files are put back. The guard stops for about ten seconds while this happens.
+- A copy you build yourself has no key unless you make one, so it does not update itself.
+
+To check a downloaded release by hand:
+
+```powershell
+& "C:\Program Files\Messiah\Core\Messiah.Core.exe" verify <folder with manifest.json, manifest.sig and the zip>
+```
+
+Releases are for updating an installed Messiah. For now the first install is from source, as above.
+
 ## Tests
 
 `core/tests` holds end-to-end tests that **really trigger** the signals, with harmless stand-ins: a fake data thief
@@ -69,6 +91,16 @@ setting and a hosts line. Each test undoes its changes at the end.
 
 > Read a test before you run it. They need administrator rights and change system settings for a few seconds;
 > if a test is stopped halfway, some of those changes may stay and must be undone by hand.
+
+## Making a release (maintainer)
+
+```powershell
+dotnet run --project tools\Release -- keygen E:\messiah-release.key      # once: the signing key, kept offline
+powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\messiah-release.key
+```
+
+`Release.ps1` sets the version, builds, signs and verifies the release in `dist\<version>`, then prints the commands
+to tag it and publish it on GitHub.
 
 ## License
 

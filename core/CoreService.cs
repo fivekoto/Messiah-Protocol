@@ -16,6 +16,7 @@ internal sealed class CoreService : BackgroundService
     private DateTime configStamp;
     private readonly object configGate = new();
     private readonly Api api;
+    private readonly Updater updater;
 
     public Config Config => config;
     public bool EtwRunning { get; private set; }
@@ -37,7 +38,8 @@ internal sealed class CoreService : BackgroundService
             new DnsWatcher(bus), new HostsWatcher(bus), new ListenWatcher(bus), new CameraWatcher(bus),
             new GatewayWatcher(bus), new LanWatcher(bus), new WifiWatcher(bus), new RdpWatcher(bus), new DeviceWatcher(bus),
         };
-        api = new Api(this, store, bus, etw, watchers);
+        updater = new Updater(bus, store, () => config);
+        api = new Api(this, store, bus, etw, watchers, updater);
     }
 
     /// <summary>A change from the window: written to config.json and in effect at once.</summary>
@@ -81,6 +83,7 @@ internal sealed class CoreService : BackgroundService
             foreach (var w in watchers)
                 w.Tick(store);
             store.SetState("heartbeat", DateTime.Now.ToString("O"));
+            updater.Tick();
             if (lastStats.Elapsed > TimeSpan.FromMinutes(5))
             {
                 var now = Process.GetCurrentProcess().TotalProcessorTime;
