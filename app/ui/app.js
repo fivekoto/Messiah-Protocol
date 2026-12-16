@@ -723,9 +723,36 @@ async function tabNormal(box) {
   box.append(el("p", { class: "help", text: t("normal.help") }));
   const rows = await call("normalList");
   if (!rows.length) { box.append(el("p", { class: "muted", text: t("normal.empty") })); return; }
-  box.append(el("ul", { class: "rules" }, rows.map(r => el("li", null,
-    el("div", null, el("strong", { text: r.title || r.key }), el("span", { class: "muted small", text: (r.how === "user" ? t("normal.user") : t("normal.learned")) + " · " + day(r.since) })),
-    el("button", { class: "btn quiet", text: t("act.remove"), onclick: async () => { await call("unnormal", { key: r.key }).catch(fail); show("settings", { tab: "normal" }); } })))));
+  const again = () => show("settings", { tab: "normal" });
+  const remove = async keys => { try { await call("unnormal", { keys }); again(); } catch (e) { fail(e); } };
+  // The same thing many times (one program on many ports, one task changed again and again) is one row.
+  const groups = new Map();
+  for (const r of rows) {
+    const name = r.title || r.key;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(r);
+  }
+  const how = rs => rs.every(r => r.how === "user") ? t("normal.user") : rs.every(r => r.how !== "user") ? t("normal.learned") : t("normal.both");
+  box.append(el("p", { class: "muted small", text: t("normal.count", { n: rows.length, g: groups.size }) }));
+  box.append(el("ul", { class: "rules normal" }, [...groups].map(([name, rs]) => {
+    const meta = how(rs) + " · " + day(rs[0].since) + (rs.length > 1 ? " · ×" + rs.length : "");
+    const head = el("div", null, el("strong", { text: name }), el("span", { class: "muted small", text: meta }));
+    const all = el("button", { class: "btn quiet", text: rs.length > 1 ? t("normal.removeAll", { n: rs.length }) : t("act.remove"), onclick: () => remove(rs.map(r => r.key)) });
+    if (rs.length === 1) return el("li", null, el("div", null, head.firstChild, el("span", { class: "muted small", text: meta + " · " + keyDetail(rs[0].key) })), all);
+    return el("li", { class: "group" },
+      el("details", null, el("summary", null, head),
+        el("ul", { class: "plain" }, rs.map(r => el("li", { class: "row" },
+          el("span", { class: "muted small grow", text: keyDetail(r.key) + " · " + day(r.since) }),
+          el("button", { class: "btn quiet small", text: t("act.remove"), onclick: () => remove([r.key]) }))))),
+      all);
+  })));
+}
+
+/// What tells one remembered thing from another of the same kind: "порт 24571", "Работен плот", "parsecd.exe".
+function keyDetail(key) {
+  const parts = key.split("|").slice(1).filter(p => p && !/^\d{15,}$/.test(p));
+  if (key.startsWith("listen|") && /^\d+$/.test(parts[parts.length - 1] || "")) return t("normal.port", { p: parts[parts.length - 1] });
+  return parts.map(p => p.includes("\\") ? p.split("\\").pop() : p).join(" · ").slice(0, 120);
 }
 
 async function tabMeasures(box) {
@@ -1009,7 +1036,9 @@ const Demo = {
       guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true, allow: ["C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"], pausedUntil: null },
                      { path: "D:\\Архив", kill: false, canary: true, allow: [], pausedUntil: new Date(Date.now() + 600000).toISOString() }],
       pauseGuard: () => true, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,
-      normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" }],
+      normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" },
+        ...[24571, 27108, 26408, 24060].map(p => ({ key: "listen|system|" + p, since: this.ago(60), how: "learned", title: "System чака връзки от мрежата" })),
+        { key: "sweep|c:\\windows\\system32\\sihost.exe|Работен плот", since: this.ago(500), how: "user", title: "sihost.exe претърсва лични файлове" }],
       measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
       "app.settings": () => ({ lang: "bg" }),
       "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
