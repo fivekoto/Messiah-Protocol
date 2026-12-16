@@ -727,6 +727,46 @@ internal sealed class EtwMonitor : IDisposable
         }
     }
 
+    /// <summary>
+    /// Processes of the last half hour that match a search: by name or path, by an address or site they talked to,
+    /// or by a file they read or changed. Each says why it matched.
+    /// </summary>
+    public List<Dictionary<string, object?>> Search(string q)
+    {
+        bool Has(string? s) => s != null && s.Contains(q, StringComparison.OrdinalIgnoreCase);
+        lock (gate)
+        {
+            var found = new List<Dictionary<string, object?>>();
+            foreach (var p in live.Values.Concat(dead))
+            {
+                if (p.Pid == ownPid)
+                    continue;
+                string? why = Has(p.Name) || Has(p.Image) ? "" : null;
+                if (why == null)
+                    foreach (var where in p.SentTo.Keys.Concat(p.InboundFrom.Keys))
+                    {
+                        var name = Names.Of(where.Contains(':') && where.Count(c => c == ':') == 1 ? where[..where.LastIndexOf(':')] : where);
+                        if (Has(where) || Has(name))
+                        {
+                            why = "връзка: " + (name != null ? $"{name} ({where})" : where);
+                            break;
+                        }
+                    }
+                why ??= p.Personal.Concat(p.Secrets.Keys).Concat(p.Changed).Concat(p.Deleted).FirstOrDefault(Has) is { } file ? "файл: " + People.Short(file) : null;
+                if (why == null && Has(p.CommandLine))
+                    why = "команда";
+                if (why == null || (!p.Acted && why == "" && p.End != null))
+                    continue;
+                var d = Describe(p, full: false);
+                d["why"] = why;
+                found.Add(d);
+                if (found.Count >= 100)
+                    break;
+            }
+            return found.OrderByDescending(d => (string)d["start"]!).ToList();
+        }
+    }
+
     /// <summary>Everything Messiah knows about one process (alive or recently ended).</summary>
     public Dictionary<string, object?>? Story(int pid, string? start)
     {

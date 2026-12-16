@@ -409,3 +409,17 @@ h3.sub { margin-top: 28px; }
 .report-list.important .signal { border-color: var(--red-soft); }
 .report details { margin-top: 12px; }
 .report summary { cursor: pointer; color: var(--muted); }
+
+/* Search in the side bar, day headings, search results */
+.find { margin-top: 14px; }
+.find input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); font: inherit; font-size: 13px; }
+.find input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.signals.by-day .day-head { padding: 14px 16px 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--line); }
+.signals.by-day .day-head:first-child { border-top: 0; padding-top: 4px; }
+.day-jump { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.day-jump input { background: var(--soft); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 13px; color-scheme: dark; }
+.page-title { margin: 0 0 6px; font-size: 22px; }
+.signal .r-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.story-item { margin: 6px 0; }
+.story-item summary { cursor: pointer; padding: 6px 0; }
+ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; color: var(--muted); }

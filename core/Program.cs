@@ -32,7 +32,7 @@ internal static class Program
             Console.WriteLine("\nИзключване: добави вида в \"rulesOff\" в C:\\ProgramData\\Messiah\\config.json (нужни са права на администратор).");
             return 0;
         }
-        if (args.Length > 0 && args[0] is "signals" or "stories" or "normal" or "report")
+        if (args.Length > 0 && args[0] is "signals" or "stories" or "normal" or "report" or "search")
             return Command(args);
 
         if (args.Length == 1 && args[0] == "camera-db")
@@ -174,6 +174,16 @@ internal static class Program
                         (r["quiet"] is Dictionary<string, object?> q ? $" Най-дълго тихо: {DateTime.Parse((string)q["from"]!):HH:mm}–{DateTime.Parse((string)q["to"]!):HH:mm}." : ""));
                     foreach (var g in (List<Dictionary<string, object?>>)r["groups"]!)
                         Console.WriteLine($"  {g["level"],-9} {g["title"]}{((int)g["count"]! > 1 ? $" ×{g["count"]}" : "")}\n            {g["verdict"]}");
+                }
+                return 0;
+            case "search" when args.Length > 1:
+                using (var store = new Store(Paths.Database, readOnly: true))
+                {
+                    var r = store.Search(args[1]);
+                    foreach (var (part, rows) in r)
+                        Console.WriteLine($"{part}: {((System.Collections.ICollection)rows!).Count}");
+                    foreach (var row in ((List<Dictionary<string, object?>>)r["signals"]!).Take(8))
+                        Console.WriteLine($"  #{row["id"]} {row["ts"]?.ToString()?[..16]} {row["title"]}");
                 }
                 return 0;
             case "stories":
