@@ -46,9 +46,10 @@ internal static class Program
 
         if (args.Length == 2 && args[0] == "look")
         {
-            // One look of a watcher, without comparing or remembering: root-cert, extensions.
+            // One look of a watcher, without comparing or remembering.
             var bus = new SignalBus(new Store(Paths.Database, readOnly: true), () => new Config());
-            Watcher? w = args[1] switch { "root-cert" => new RootCertWatcher(bus), "extensions" => new ExtensionWatcher(bus), _ => null };
+            Watcher? w = args[1] switch { "root-cert" => new RootCertWatcher(bus), "extensions" => new ExtensionWatcher(bus),
+                "autorun" => new AutorunWatcher(bus), "listen" => new ListenWatcher(bus), _ => null };
             if (w == null)
                 return 2;
             foreach (var (k, v) in w.Peek().OrderBy(kv => kv.Key))

@@ -28,6 +28,14 @@ internal abstract class Watcher
     protected virtual void Changed(string key, string before, string after) { }
     protected virtual void Removed(string key, string before) { }
 
+    /// <summary>Raised when what a look holds changes meaning: the first look of a new form only remembers,
+    /// so an update of Messiah does not report every entry as changed.</summary>
+    protected virtual int Form => 1;
+    /// <summary>Keep what was seen once even after it goes away, so coming back is not news
+    /// (a port Windows opens and closes every hour).</summary>
+    protected virtual bool Remember => false;
+    private string StateKey => "look:" + Name + (Form > 1 ? ":" + Form : "");
+
     /// <summary>One look without comparing or storing (self-check).</summary>
     public Dictionary<string, string> Peek() => Look();
 
@@ -48,7 +56,7 @@ internal abstract class Watcher
         var compact = now.ToDictionary(kv => kv.Key, kv => Compact(kv.Value));
         if (last == null)
         {
-            lastSaved = store.GetState("look:" + Name);
+            lastSaved = store.GetState(StateKey);
             last = lastSaved == null ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(lastSaved);
         }
         if (last != null)
@@ -66,13 +74,18 @@ internal abstract class Watcher
             }
             foreach (var (k, v) in last)
                 if (!now.ContainsKey(k))
-                    Removed(k, v);
+                {
+                    if (Remember)
+                        compact[k] = v;
+                    else
+                        Removed(k, v);
+                }
         }
         last = compact;
         var json = JsonSerializer.Serialize(compact);
         if (json != lastSaved)
         {
-            store.SetState("look:" + Name, json);
+            store.SetState(StateKey, json);
             lastSaved = json;
         }
     }
@@ -102,6 +115,11 @@ internal sealed class AutorunWatcher : Watcher
 
     public AutorunWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "autorun";
+    // 2: tasks by what they run (not when the file was written), services without version folders.
+    protected override int Form => 2;
+
+    /// <summary>The command of each task file, read again only when the file is written.</summary>
+    private readonly Dictionary<string, (long Written, string Command)> taskCommands = new(StringComparer.OrdinalIgnoreCase);
 
     protected override Dictionary<string, string> Look()
     {
@@ -137,8 +155,18 @@ internal sealed class AutorunWatcher : Watcher
         var tasks = Path.Combine(Environment.SystemDirectory, "Tasks");
         try
         {
+            // Windows rewrites some tasks every time it plans the next run; only a new command is news.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var file in Directory.EnumerateFiles(tasks, "*", SearchOption.AllDirectories))
-                look["task|" + file[(tasks.Length + 1)..]] = File.GetLastWriteTimeUtc(file).Ticks.ToString();
+            {
+                seen.Add(file);
+                var written = File.GetLastWriteTimeUtc(file).Ticks;
+                if (!taskCommands.TryGetValue(file, out var known) || known.Written != written)
+                    taskCommands[file] = known = (written, TaskCommand(file));
+                look["task|" + file[(tasks.Length + 1)..]] = known.Command;
+            }
+            foreach (var gone in taskCommands.Keys.Where(k => !seen.Contains(k)).ToList())
+                taskCommands.Remove(gone);
         }
         catch { }
 
@@ -149,7 +177,8 @@ internal sealed class AutorunWatcher : Watcher
             if (s?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string image)
                 continue;
             var start = s.GetValue("Start") is int st ? st : -1;
-            look[$"service|{name}"] = image;
+            // An update that only moves the program to a new version folder is the same service.
+            look[$"service|{name}"] = Rules.Stable(image);
             if (ProtectionServices.Contains(name))
                 look[$"service-start|{name}"] = start.ToString();
         }
@@ -184,18 +213,9 @@ internal sealed class AutorunWatcher : Watcher
         catch { }
     }
 
-    /// <summary>Changes Messiah makes itself ("do not start"): not reported back as news.</summary>
-    private static readonly HashSet<string> Expected = new(StringComparer.OrdinalIgnoreCase);
-    public static void Expect(string key) { lock (Expected) Expected.Add(key); }
-
+    // "Do not start" turns a task off without changing what it runs, so it is not reported back as news.
     protected override void Added(string key, string value) => Report(key, value, isNew: true);
-    protected override void Changed(string key, string before, string after)
-    {
-        lock (Expected)
-            if (Expected.Remove(key))
-                return;
-        Report(key, after, isNew: false, before);
-    }
+    protected override void Changed(string key, string before, string after) => Report(key, after, isNew: false, before);
 
     private void Report(string key, string value, bool isNew, string? before = null)
     {
@@ -224,7 +244,7 @@ internal sealed class AutorunWatcher : Watcher
                 where = "папката Startup";
                 break;
             case "service":
-                command = value;
+                command = ServiceImage(name) ?? value;
                 where = "услуга " + name;
                 break;
             case "winlogon":
@@ -260,6 +280,12 @@ internal sealed class AutorunWatcher : Watcher
             risky ? "Ако не си инсталирал нещо току-що, премахни записа и провери програмата."
                   : "Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е.",
             $"{kind}|{name}|{value}"));
+    }
+
+    private static string? ServiceImage(string name)
+    {
+        using var s = TryOpen(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Services\" + name);
+        return s?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
     }
 
     private static string TaskCommand(string file)
@@ -569,6 +595,7 @@ internal sealed class ListenWatcher : Watcher
 {
     public ListenWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "listen";
+    protected override bool Remember => true;
 
     protected override Dictionary<string, string> Look()
     {

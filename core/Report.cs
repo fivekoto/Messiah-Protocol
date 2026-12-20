@@ -17,7 +17,9 @@ internal static class Report
         var rows = store.SignalsSince(from);
 
         var groups = rows
-            .GroupBy(r => (Kind: Str(r, "kind"), Process: Str(r, "process")))
+            // By title too: the start-with-Windows signals have no program, and one red entry must not
+            // lend its title to seventy quiet ones.
+            .GroupBy(r => (Kind: Str(r, "kind"), Process: Str(r, "process"), Title: Str(r, "title")))
             .Select(g => Group(g.Key.Kind, g.Key.Process, g.ToList()))
             .OrderBy(g => Rank((string)g["level"]!))
             .ThenByDescending(g => (long)g["severity"]!)

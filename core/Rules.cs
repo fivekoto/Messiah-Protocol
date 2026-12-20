@@ -219,11 +219,15 @@ internal static class Rules
         (@"\discord\Local Storage\", "сесията на Discord", new[] { "Discord.exe" }),
     };
 
+    /// <summary>A blank to copy from (.env.example), which a project keeps in git on purpose: no keys in it.</summary>
+    private static readonly Regex EnvTemplate = new(@"\.(example|sample|template|dist|defaults?|tmpl|tpl)$", RegexOptions.IgnoreCase);
+
     /// <summary>What secret this path is, if any, for this reader. A program reading its own data is not a secret access.</summary>
     public static string? Secret(string path, string reader)
     {
         var file = Path.GetFileName(path);
-        if (file.Equals(".env", StringComparison.OrdinalIgnoreCase) || file.StartsWith(".env.", StringComparison.OrdinalIgnoreCase))
+        if ((file.Equals(".env", StringComparison.OrdinalIgnoreCase) || file.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) &&
+            !EnvTemplate.IsMatch(file))
             return "файл с ключове (.env)";
         foreach (var (root, owner) in BrowserRoots)
         {
@@ -273,6 +277,23 @@ internal static class Rules
     public static bool IsWindows(string image) =>
         image.StartsWith(WindowsDir, StringComparison.OrdinalIgnoreCase) &&
         !image.Contains(@"\Temp\", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> SetupNames = Set(
+        "SetupHost.exe", "SetupPrep.exe", "SetupPlatform.exe", "WindowsUpdateBox.exe", "TiWorker.exe",
+        "TrustedInstaller.exe", "MoUsoCoreWorker.exe", "wuaucltcore.exe", "wuauclt.exe", "UsoClient.exe");
+
+    /// <summary>The Windows updater and installer, run from Windows or from the folders it unpacks an upgrade into
+    /// (only administrators can write there). It looks through every disk for programs that would not survive
+    /// the upgrade; stopping it breaks the update.</summary>
+    public static bool IsWindowsSetup(string image)
+    {
+        if (!SetupNames.Contains(Path.GetFileName(image)))
+            return false;
+        var drive = Path.GetPathRoot(WindowsDir) ?? @"C:\";
+        return IsWindows(image) ||
+               new[] { "$WINDOWS.~BT", "$WINDOWS.~WS", "$WinREAgent" }.Any(d =>
+                   image.StartsWith(Path.Combine(drive, d) + "\\", StringComparison.OrdinalIgnoreCase));
+    }
 
     private static readonly Regex VersionPart = new(@"\\(v?\d+(\.\d+)+[^\\]*|[0-9a-f]{12,}|app-\d[^\\]*)(?=\\)", RegexOptions.IgnoreCase);
     private static readonly Regex StorePackage = new(@"\\WindowsApps\\([^_\\]+)_[^\\]+", RegexOptions.IgnoreCase);

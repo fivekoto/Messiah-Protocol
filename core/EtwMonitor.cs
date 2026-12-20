@@ -706,7 +706,12 @@ internal sealed class EtwMonitor : IDisposable
         if (p.Killed || guard.Allowed(p.Name) || folder.Allows(p.Image) || !p.GuardRaised.Add(folder.Path + (bait ? "|bait" : "")))
             return;
         var stopped = "";
-        if (folder.Kill)
+        // The Windows updater reads every disk before an upgrade. It is written down, not stopped and not red:
+        // stopping it is what broke an upgrade once.
+        var setup = Rules.IsWindowsSetup(p.Image);
+        if (setup)
+            stopped = " Това е обновяването на Windows: не е спряно.";
+        else if (folder.Kill)
         {
             if (Rules.Untouchable.Contains(p.Name))
                 stopped = " Процесът е част от Windows или Messiah и не е спрян.";
@@ -718,13 +723,15 @@ internal sealed class EtwMonitor : IDisposable
         }
         bus.Raise(new Signal
         {
-            Kind = bait ? "bait" : "guard", Severity = Severity.Red,
+            Kind = bait ? "bait" : "guard", Severity = setup ? Severity.Yellow : Severity.Red,
             Title = bait ? $"{p.Name} отвори стръвта в защитена папка" : $"{p.Name} влезе в защитена папка",
             What = $"{p.Chain()} отвори {(bait ? "файла-стръв " : "")}{People.Short(path)}.{stopped}",
             Why = bait
                 ? "Никой не отваря този файл нарочно. Програма, която го отвори, чете всичко в папката."
                 : "Ти си казал, че програмите нямат работа в тази папка.",
-            Todo = "Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново.",
+            Todo = setup
+                ? "Нищо: преди голямо обновяване Windows преглежда всички дискове за програми, които няма да работят след него."
+                : "Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново.",
             Key = $"{(bait ? "bait" : "guard")}|{p.KeyImage}|{folder.Path.ToLowerInvariant()}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });

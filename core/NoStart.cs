@@ -101,7 +101,6 @@ internal static class NoStart
                 return u with { Before = before };
             }
             case "task":
-                AutorunWatcher.Expect("task|" + u.Name.TrimStart('\\'));
                 Run("schtasks.exe", $"/Change /TN \"{u.Name}\" /{(on ? "ENABLE" : "DISABLE")}");
                 return u;
             case "service":
