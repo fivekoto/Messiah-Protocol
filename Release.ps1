@@ -20,7 +20,7 @@ if (git status --porcelain) { throw 'There are uncommitted changes. Commit them 
 if (git tag --list "v$Version") { throw "v$Version is already released." }
 if (-not $NoPublish -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh (GitHub CLI) is needed to publish. Or run with -NoPublish.' }
 
-foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj') {
+foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\Setup.csproj') {
   $text = Get-Content $project -Raw
   $text = $text -replace '<Version>[^<]*</Version>', "<Version>$Version</Version>"
   [IO.File]::WriteAllText((Resolve-Path $project), $text)
@@ -30,7 +30,7 @@ foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj') {
 $ui = if (Test-Path app\publish\ui\index.html) { 'app\publish\ui' } else { 'app\ui' }
 & core\publish\Messiah.Core.exe ui-check $ui
 if ($LASTEXITCODE -ne 0) {
-  git checkout -- core\Messiah.Core.csproj app\Messiah.App.csproj
+  git checkout -- core\Messiah.Core.csproj app\Messiah.App.csproj tools\Setup\Setup.csproj
   throw 'The window check failed (see above). Nothing was signed or published.'
 }
 $out = Join-Path $PSScriptRoot "dist\$Version"
@@ -39,9 +39,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }
 & core\publish\Messiah.Core.exe verify $out
 if ($LASTEXITCODE -ne 0) { throw 'The release does not verify.' }
 # The installer: the guard with the signed release at its end. It checks itself the way it will check before installing.
-& core\publish\Messiah.Core.exe make-setup $out
+dotnet publish tools\Setup -c Release --nologo -v q
+if ($LASTEXITCODE -ne 0) { throw 'The installer did not build.' }
+& core\publish\Messiah.Core.exe make-setup $out tools\Setup\publish\Messiah-Setup.exe
 if ($LASTEXITCODE -ne 0) { throw 'The installer was not made.' }
-& "$out\Messiah-Setup.exe" --check
+$setup = "$out\Messiah-Setup-$Version.exe"
+& core\publish\Messiah.Core.exe check-setup $setup
 if ($LASTEXITCODE -ne 0) { throw 'The installer does not verify.' }
 
 Write-Host ''
@@ -49,7 +52,7 @@ Write-Host "Signed and checked: $out" -ForegroundColor Green
 if ($NoPublish) {
   Write-Host 'Next, by hand:'
   Write-Host "  git commit -am `"Version $Version`"; git tag v$Version; git push origin main v$Version"
-  Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" `"$out\Messiah-Setup.exe`" --title `"Messiah $Version`" --notes-file <notes.md>"
+  Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" `"$setup`" --title `"Messiah $Version`" --notes-file <notes.md>"
   return
 }
 
@@ -66,19 +69,19 @@ git tag "v$Version"
 git push -q origin main "v$Version"
 if ($LASTEXITCODE -ne 0) { throw 'Could not push. The version is committed and tagged here: push it, then create the release by hand.' }
 $repo = gh repo view --json nameWithOwner -q .nameWithOwner
-gh release create "v$Version" "$out\Messiah-$Version.zip" "$out\manifest.json" "$out\manifest.sig" "$out\Messiah-Setup.exe" --repo $repo --title "Messiah $Version" --notes-file $notes
+gh release create "v$Version" "$out\Messiah-$Version.zip" "$out\manifest.json" "$out\manifest.sig" $setup --repo $repo --title "Messiah $Version" --notes-file $notes
 if ($LASTEXITCODE -ne 0) { throw 'The release was not created. The tag is pushed: create it by hand with gh release create.' }
 
-# Only the newest release carries the installer (https://github.com/<repo>/releases/latest/download/Messiah-Setup.exe),
+# Only the newest release carries the installer (Messiah-Setup-<version>.exe, on https://github.com/<repo>/releases/latest),
 # and only the last 5 releases are kept: the updater needs only the newest; the others are for going back. Tags stay.
 # gh writes to the error stream when something is not there; that must not stop the script after the release is out.
 $ErrorActionPreference = 'Continue'
 $tags = @((gh release list --repo $repo --limit 200 --json tagName,createdAt | ConvertFrom-Json) | Sort-Object createdAt -Descending | ForEach-Object tagName)
 foreach ($tag in $tags | Where-Object { $_ -ne "v$Version" }) {
   $assets = (gh release view $tag --repo $repo --json assets | ConvertFrom-Json).assets.name
-  if ($assets -contains 'Messiah-Setup.exe') {
-    gh release delete-asset $tag Messiah-Setup.exe --repo $repo --yes
-    if ($LASTEXITCODE -eq 0) { Write-Host "Removed the installer from $tag." }
+  foreach ($asset in @($assets) | Where-Object { $_ -like 'Messiah-Setup*.exe' }) {
+    gh release delete-asset $tag $asset --repo $repo --yes
+    if ($LASTEXITCODE -eq 0) { Write-Host "Removed $asset from $tag." }
   }
 }
 foreach ($tag in $tags | Select-Object -Skip 5) {

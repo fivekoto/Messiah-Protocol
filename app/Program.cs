@@ -15,6 +15,13 @@ internal static class Program
             Mcp.Run().GetAwaiter().GetResult();
             return;
         }
+        // From Installed apps: ask, then let the guard remove Messiah (as administrator).
+        if (args.Contains("--uninstall"))
+        {
+            ApplicationConfiguration.Initialize();
+            Uninstall.Run();
+            return;
+        }
         // Started by the old window after an update: wait until it is gone, so the mutex is free.
         var after = Array.IndexOf(args, "--after");
         if (after >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out var oldPid))

@@ -1,6 +1,6 @@
 ﻿# Builds Messiah: the guard (core\publish) and the window (app\publish). Then install with core\Install-Service.ps1.
 $ErrorActionPreference = 'Stop'
-foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj') {
+foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\Setup.csproj') {
   dotnet publish (Join-Path $PSScriptRoot $project) -c Release --nologo -v q
   if ($LASTEXITCODE -ne 0) { throw "Неуспешно: $project" }
 }

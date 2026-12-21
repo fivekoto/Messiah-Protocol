@@ -9,8 +9,9 @@
 //   Messiah.Core.exe verify <folder> check a downloaded release (manifest.json, manifest.sig and the zip)
 //   Messiah.Core.exe agent-files <folder>  check CLAUDE.md, AGENTS.md, agent settings and MCP lists in a folder
 //   Messiah.Core.exe uninstall       remove Messiah (what Installed apps runs); asks whether to delete the data
-//   Messiah.Core.exe make-setup <folder>  for Release.ps1: this program + the signed release = Messiah-Setup.exe
-//   Messiah-Setup.exe [--check]      the installer: this program with a signed release at its end
+//   Messiah.Core.exe make-setup <folder> <installer.exe>  for Release.ps1: installer + signed release = Messiah-Setup-<v>.exe
+//   Messiah.Core.exe check-setup <Messiah-Setup-x.exe>    the release inside an installer is signed and whole
+//   Messiah.Core.exe install-release <folder>             what the installer runs (elevated) to install a checked release
 
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,12 +29,14 @@ internal static class Program
         Console.OutputEncoding = Encoding.UTF8;
         var self = Environment.ProcessPath ?? "";
 
-        if (Setup.IsInstaller(self))
-            return args.Contains("--check") ? Setup.Check(self) : Setup.Install(self, args);
         if (args.Length >= 1 && args[0] == "uninstall")
             return Setup.Uninstall(self, args);
-        if (args.Length == 2 && args[0] == "make-setup")
-            return Setup.Make(args[1]);
+        if (args.Length >= 2 && args[0] == "install-release")
+            return Setup.InstallRelease(args[1], args);
+        if (args.Length == 3 && args[0] == "make-setup")
+            return Setup.Make(args[1], args[2]);
+        if (args.Length == 2 && args[0] == "check-setup")
+            return Setup.Check(args[1]);
 
         if (args.Length > 0 && args[0] == "rules")
         {

@@ -18,5 +18,8 @@ core/tests/*.log
 Thumbs.db
 dist/
 tools/Release/bin/
+tools/Setup/bin/
+tools/Setup/obj/
+tools/Setup/publish/
 tools/Release/obj/
 *.key

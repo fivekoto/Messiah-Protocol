@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The graphical installer. Release.ps1 adds the signed release to the end of the published file
+       (core: make-setup), which gives Messiah-Setup-<version>.exe. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\messiah.ico</ApplicationIcon>
+    <AssemblyName>Messiah-Setup</AssemblyName>
+    <RootNamespace>Messiah.Setup</RootNamespace>
+    <Product>Messiah</Product>
+    <AssemblyTitle>Messiah Setup</AssemblyTitle>
+    <Description>Messiah Setup</Description>
+    <Company>Messiah Protocol</Company>
+    <Version>2.0.9</Version>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\core\UpdateKey.cs" Link="UpdateKey.cs" />
+  </ItemGroup>
+  <!-- It runs once: a compressed single file is the smaller download. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishDir>publish\</PublishDir>
+  </PropertyGroup>
+</Project>

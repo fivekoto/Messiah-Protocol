@@ -65,22 +65,21 @@ internal static class Setup
         }
     }
 
-    /// <summary>Is this file an installer (the guard with a release at its end)? Only asked when not started as Messiah.Core.exe.</summary>
-    public static bool IsInstaller(string? self) =>
-        self != null && !Path.GetFileName(self).Equals("Messiah.Core.exe", StringComparison.OrdinalIgnoreCase) && Read(self) != null;
-
-    /// <summary>Messiah.Core.exe make-setup &lt;release folder&gt;: this program + the release = Messiah-Setup.exe in that folder.</summary>
-    public static int Make(string folder)
+    /// <summary>
+    /// Messiah.Core.exe make-setup &lt;release folder&gt; &lt;installer program&gt;: the graphical installer + the signed
+    /// release = Messiah-Setup-&lt;version&gt;.exe in that folder.
+    /// </summary>
+    public static int Make(string folder, string baseExe)
     {
         var manifest = File.ReadAllBytes(Path.Combine(folder, "manifest.json"));
         var sig = File.ReadAllBytes(Path.Combine(folder, "manifest.sig"));
         var m = Updater.Verify(manifest, Convert.FromBase64String(Encoding.ASCII.GetString(sig).Trim()));
         var zip = Path.Combine(folder, m.Zip);
-        var output = Path.Combine(folder, "Messiah-Setup.exe");
+        var output = Path.Combine(folder, $"Messiah-Setup-{m.Version}.exe");
         using (var o = File.Create(output))
         {
-            using (var self = File.OpenRead(Environment.ProcessPath!))
-                self.CopyTo(o);
+            using (var front = File.OpenRead(baseExe))
+                front.CopyTo(o);
             using (var z = File.OpenRead(zip))
                 z.CopyTo(o);
             o.Write(manifest);
@@ -123,7 +122,7 @@ internal static class Setup
         return (m, files);
     }
 
-    /// <summary>Messiah-Setup.exe --check: the package is signed and whole. Installs nothing.</summary>
+    /// <summary>Messiah.Core.exe check-setup &lt;installer&gt;: the package inside is signed and whole. Installs nothing.</summary>
     public static int Check(string self)
     {
         try
@@ -142,57 +141,67 @@ internal static class Setup
 
     // --- Installing ------------------------------------------------------------------------------------------------
 
-    public static int Install(string self, string[] args)
+    /// <summary>
+    /// Messiah.Core.exe install-release &lt;folder&gt; [--quiet]: what the graphical installer runs, elevated, from the
+    /// guard it took out of its own package. The folder holds the release as it is published (zip, manifest.json,
+    /// manifest.sig): everything is checked again here before a file is put in place. Each step is one line of output.
+    /// </summary>
+    public static int InstallRelease(string folder, string[] args)
     {
         var quiet = args.Contains("--quiet");
         if (!Paths.IsElevated())
-            return Elevate(self, args);
-        Console.Title = "Messiah";
-        Say(T("Messiah: инсталиране", "Messiah: install"));
-        Say(T("Проверка на подписа и файловете…", "Checking the signature and the files…"));
-        UpdateManifest m;
-        string files;
+            return Fail(T("Нужни са права на администратор.", "Administrator rights are needed."), quiet);
+        var temp = Path.Combine(Path.GetTempPath(), "Messiah-setup-" + Guid.NewGuid().ToString("N"));
+        var backup = temp + "-previous";
         try
         {
-            (m, files) = Unpack(self);
-        }
-        catch (Exception ex)
-        {
-            return Fail(ex.Message, quiet);
-        }
-        var temp = Path.GetDirectoryName(files)!;
-        try
-        {
-            var installed = InstalledVersion();
-            var version = Version.Parse(m.Version);
-            Say(T($"Пакетът е подписан от Messiah и е цял: версия {m.Version}.", $"The package is signed by Messiah and complete: version {m.Version}."));
-            if (installed != null)
-                Say(T($"Инсталирана е {installed.ToString(3)}: ще бъде заменена. Данните и настройките остават.",
-                      $"{installed.ToString(3)} is installed: it will be replaced. Data and settings stay."));
-            if (installed != null && installed > version &&
-                !Ask(T("Инсталираната версия е по-нова. Да я заменя ли с по-старата?", "The installed version is newer. Replace it with the older one?"), false, quiet))
-                return Done(T("Нищо не е променено.", "Nothing was changed."), quiet, 1);
-            if (!quiet && !Ask(T($"Да инсталирам ли Messiah {m.Version}?", $"Install Messiah {m.Version}?"), true, quiet))
-                return Done(T("Нищо не е променено.", "Nothing was changed."), quiet, 1);
+            Say(T("Проверка на подписа и файловете…", "Checking the signature and the files…"));
+            var m = Updater.Verify(File.ReadAllBytes(Path.Combine(folder, "manifest.json")),
+                Convert.FromBase64String(File.ReadAllText(Path.Combine(folder, "manifest.sig")).Trim()));
+            Updater.Unpack(m, Path.Combine(folder, m.Zip), temp);
+            Say(T($"Подписан от Messiah, всички {m.Files.Count} файла съвпадат.", $"Signed by Messiah, all {m.Files.Count} files match."));
 
+            Say(T("Спиране на работещия Messiah…", "Stopping the running Messiah…"));
+            var hadService = ServiceExists();
             StopService();
             StopWindows();
-            Directory.CreateDirectory(InstallDir);
-            // Screens of an older version must not stay behind.
-            try { Directory.Delete(Path.Combine(InstallDir, "ui"), recursive: true); } catch { }
-            Updater.Copy(files, InstallDir, _ => { });
-            Say(T("Файловете са в ", "The files are in ") + InstallDir);
+            // What is there now is kept, to be put back if the new one does not get going.
+            if (File.Exists(CoreExe))
+                Updater.Copy(InstallDir, backup, _ => { });
+            try
+            {
+                Say(T("Поставяне на файловете…", "Putting the files in place…"));
+                Directory.CreateDirectory(InstallDir);
+                // Screens of an older version must not stay behind.
+                try { Directory.Delete(Path.Combine(InstallDir, "ui"), recursive: true); } catch { }
+                Updater.Copy(temp, InstallDir, _ => { });
 
-            using (var run = Registry.LocalMachine.CreateSubKey(RunKey))
-                run.SetValue("Messiah", $"\"{WindowExe}\" --tray");
-            MakeShortcut(Shortcut, WindowExe, InstallDir);
-            Register(m.Version);
-            InstallService();
-            Say(T("Пазачът работи като услуга на Windows.", "The guard runs as a Windows service."));
-            // The window as the person who is signed in, not as administrator: explorer starts it with normal rights.
-            try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{WindowExe}\"") { UseShellExecute = false }); } catch { }
-            return Done(T("Готово. Messiah работи; иконата му е до часовника. Премахва се от Инсталирани приложения.",
-                          "Done. Messiah is running; its icon is by the clock. Remove it from Installed apps."), quiet, 0);
+                Say(T("Записване в Windows…", "Registering with Windows…"));
+                using (var run = Registry.LocalMachine.CreateSubKey(RunKey))
+                    run.SetValue("Messiah", $"\"{WindowExe}\" --tray");
+                MakeShortcut(Shortcut, WindowExe, InstallDir);
+                Register(m.Version);
+                Say(T("Пускане на пазача…", "Starting the guard…"));
+                InstallService();
+            }
+            catch when (Directory.Exists(backup))
+            {
+                Say(T("Неуспех: връщане на предишната версия…", "Failed: putting the previous version back…"));
+                try
+                {
+                    StopService();
+                    Updater.Copy(backup, InstallDir, _ => { });
+                    if (hadService)
+                        using (var sc = new ServiceController(ServiceName))
+                            sc.Start();
+                }
+                catch { }
+                throw;
+            }
+            if (!args.Contains("--no-window"))
+                // The window as the person who is signed in, not as administrator: explorer starts it with normal rights.
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{WindowExe}\"") { UseShellExecute = false })?.Dispose(); } catch { }
+            return Done(T($"Messiah {m.Version} е инсталиран и работи.", $"Messiah {m.Version} is installed and running."), quiet, 0);
         }
         catch (Exception ex)
         {
@@ -201,10 +210,12 @@ internal static class Setup
         finally
         {
             try { Directory.Delete(temp, recursive: true); } catch { }
+            try { Directory.Delete(backup, recursive: true); } catch { }
         }
     }
 
-    private static Version? InstalledVersion()
+    /// <summary>The installed version, for the installer to say what it replaces.</summary>
+    public static Version? InstalledVersion()
     {
         try
         {
@@ -245,7 +256,8 @@ internal static class Setup
             k.SetValue("Publisher", "Messiah Protocol");
             k.SetValue("DisplayIcon", WindowExe);
             k.SetValue("InstallLocation", InstallDir);
-            k.SetValue("UninstallString", $"\"{CoreExe}\" uninstall");
+            // The window asks (graphically) and then runs "Messiah.Core.exe uninstall --quiet" as administrator.
+            k.SetValue("UninstallString", $"\"{WindowExe}\" --uninstall");
             k.SetValue("URLInfoAbout", "https://github.com/" + Updater.Repo);
             k.SetValue("NoModify", 1, RegistryValueKind.DWord);
             k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -284,8 +296,10 @@ internal static class Setup
             var start = new ProcessStartInfo(copy) { UseShellExecute = false };
             foreach (var a in args)
                 start.ArgumentList.Add(a);
-            Process.Start(start)!.Dispose();
-            return 0;
+            // Wait for it: the window that asked shows the result when this ends.
+            using var copyRun = Process.Start(start)!;
+            copyRun.WaitForExit();
+            return copyRun.ExitCode;
         }
         Console.Title = "Messiah";
         Say(T("Messiah: премахване", "Messiah: remove"));
@@ -309,8 +323,11 @@ internal static class Setup
             if (deleteData)
                 DeleteFolder(Paths.DataDir);
             Say(deleteData ? T("Данните са изтрити.", "The data is deleted.") : T($"Данните остават в {Paths.DataDir}.", $"The data stays in {Paths.DataDir}."));
-            // This copy goes away at the next restart.
+            // This copy (and the window's copy that asked) go away at the next restart.
             MoveFileEx(self, null, 4 /* MOVEFILE_DELAY_UNTIL_REBOOT */);
+            var also = Array.IndexOf(args, "--also-delete");
+            if (also >= 0 && also + 1 < args.Length && Path.GetFileName(args[also + 1]).StartsWith("Messiah-uninstall-", StringComparison.OrdinalIgnoreCase))
+                MoveFileEx(args[also + 1], null, 4);
             return Done(T("Messiah е премахнат.", "Messiah is removed."), quiet, 0);
         }
         catch (Exception ex)
@@ -372,9 +389,12 @@ internal static class Setup
         }
     }
 
+    private static bool ServiceExists() =>
+        ServiceController.GetServices().Any(s => s.ServiceName.Equals(ServiceName, StringComparison.OrdinalIgnoreCase));
+
     private static void StopService()
     {
-        if (!ServiceController.GetServices().Any(s => s.ServiceName.Equals(ServiceName, StringComparison.OrdinalIgnoreCase)))
+        if (!ServiceExists())
             return;
         try { Sc($"failure {ServiceName} reset= 0 actions= \"\""); } catch { } // no self-restart while it is stopped on purpose
         using var sc = new ServiceController(ServiceName);
