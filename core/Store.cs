@@ -238,6 +238,11 @@ internal sealed class Store : IDisposable
         return rows;
     }
 
+    /// <summary>For the start-up view: when signals with keys under a prefix were first and last raised.</summary>
+    public List<Dictionary<string, object?>> KeyHistory(string prefix) =>
+        Rows("SELECT key, MIN(ts) AS first, MAX(ts) AS last, MAX(id) AS id FROM signals WHERE key LIKE $p ESCAPE '!' GROUP BY key",
+            ("$p", prefix.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%"));
+
     /// <summary>All signals since a moment, oldest first (for the report; at most 5000).</summary>
     public List<Dictionary<string, object?>> SignalsSince(DateTime since) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $t ORDER BY id LIMIT 5000", ("$t", since.ToString("O")));

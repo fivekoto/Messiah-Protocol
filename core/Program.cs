@@ -56,6 +56,16 @@ internal static class Program
                 Console.WriteLine($"{k}  {v}");
             return 0;
         }
+        if (args.Length == 1 && args[0] == "startup")
+        {
+            // What starts with Windows and the important settings, as the window shows them (read only).
+            var store = new Store(Paths.Database, readOnly: true);
+            var bus = new SignalBus(store, () => new Config());
+            var watchers = new Watcher[] { new HostsWatcher(bus), new ProxyWatcher(bus), new DnsWatcher(bus), new RootCertWatcher(bus), new ExtensionWatcher(bus), new DefenderWatcher(bus) };
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(Startup.List(store, watchers),
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            return 0;
+        }
         if (args.Length >= 1 && args[0] == "bad-address")
             return BadList.Cli(args[1..]);
         if (args.Length >= 2 && args[0] == "ui-check")

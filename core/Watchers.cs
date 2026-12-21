@@ -197,7 +197,7 @@ internal sealed class AutorunWatcher : Watcher
         catch { /* one locked key must not hide the rest */ }
     }
 
-    private static RegistryKey? TryOpen(RegistryKey root, string path)
+    internal static RegistryKey? TryOpen(RegistryKey root, string path)
     {
         try { return root.OpenSubKey(path); } catch { return null; }
     }
@@ -288,7 +288,7 @@ internal sealed class AutorunWatcher : Watcher
         return s?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
     }
 
-    private static string TaskCommand(string file)
+    internal static string TaskCommand(string file)
     {
         try
         {

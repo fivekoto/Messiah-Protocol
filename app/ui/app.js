@@ -174,7 +174,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 // --- Navigation -------------------------------------------------------------------------------------------
 
-const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, devices: viewDevices, settings: viewSettings, search: viewSearch };
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch };
 
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button[data-view]");
@@ -638,6 +638,130 @@ async function viewDevices(box) {
   if (!d.networks.length) box.append(el("p", { class: "muted", text: t("devices.empty") }));
 }
 
+// --- What starts with Windows (read only) ------------------------------------------------------------------------
+
+const StartGroups = ["login", "task", "service", "deep"];
+const SettingGroups = ["hosts", "proxy", "dns", "root-cert", "extension", "defender"];
+
+async function viewStartup(box, opts) {
+  box.append(el("h1", { class: "page-title", text: t("startup.title") }), el("p", { class: "help", text: t("startup.help") }));
+  const wait = el("p", { class: "muted", text: t("startup.loading") });
+  box.append(wait);
+  const d = await call("startup");
+  wait.remove();
+  const tab = opts.tab || "start";
+  const fresh = [...d.items, ...d.settings].filter(x => x.new);
+  box.append(el("div", { class: "toolbar" },
+    el("button", { class: "chip" + (tab === "start" ? " on" : ""), text: t("startup.tabStart", { n: d.items.filter(i => !i.windows).length }), onclick: () => show("startup", { tab: "start" }) }),
+    el("button", { class: "chip" + (tab === "settings" ? " on" : ""), text: t("startup.tabSettings", { n: d.settings.length }), onclick: () => show("startup", { tab: "settings" }) })));
+
+  if (fresh.length) {
+    box.append(el("div", { class: "startup-new" },
+      el("h2", { text: t("startup.fresh", { n: fresh.length }) }),
+      el("p", { class: "muted", text: d.viewed ? t("startup.freshSince", { d: when(d.viewed) }) : t("startup.freshFirst") }),
+      el("ul", { class: "plain" }, fresh.map(x => el("li", null,
+        el("button", { class: "link", text: x.name, onclick: () => x.group in StartGroupSet ? openStartItem(x, d) : openSetting(x) }),
+        el("span", { class: "muted small", text: " · " + (x.where || t("startup.g." + x.group)) + " · " + when(x.changed || x.since) }))))));
+  }
+  // What is on screen now counts as seen: next time only what changed after this shows as new.
+  call("startup.seen").catch(() => {});
+
+  if (tab === "settings") {
+    for (const g of SettingGroups) {
+      const rows = d.settings.filter(x => x.group === g);
+      box.append(el("h2", { text: t("startup.g." + g) }), el("p", { class: "muted small", text: t("startup.gh." + g) }));
+      box.append(rows.length ? el("ul", { class: "startup" }, rows.map(x => settingRow(x))) : el("p", { class: "muted", text: t("startup.none." + g) }));
+    }
+    return;
+  }
+
+  for (const g of StartGroups) {
+    const rows = d.items.filter(i => i.group === g);
+    const theirs = rows.filter(i => !i.windows), windows = rows.filter(i => i.windows);
+    if (!rows.length && g !== "deep") continue;
+    box.append(el("h2", { text: t("startup.g." + g) }), el("p", { class: "muted small", text: t("startup.gh." + g) }));
+    if (theirs.length) box.append(el("ul", { class: "startup" }, theirs.map(i => startRow(i, d))));
+    else box.append(el("p", { class: "muted", text: t(g === "deep" ? "startup.deepClean" : "startup.onlyWindows") }));
+    if (windows.length)
+      box.append(el("details", { class: "windows-part" }, el("summary", { text: t("startup.windows", { n: windows.length }) }),
+        el("ul", { class: "startup" }, windows.map(i => startRow(i, d)))));
+  }
+}
+
+const StartGroupSet = { login: 1, task: 1, service: 1, deep: 1 };
+
+function levelDot(level) { return el("span", { class: "dot " + ["ok", "yellow", "red"][level || 0] }); }
+
+function sinceText(x, d) {
+  if (!x.since) return t("startup.beforeMessiah");
+  return t("startup.since", { d: day(x.since) });
+}
+
+function startRow(i, d) {
+  return el("li", { class: "start-item" + (i.on ? "" : " off"), onclick: () => openStartItem(i, d) },
+    levelDot(i.level),
+    el("div", { class: "start-main" },
+      el("div", null, el("strong", { text: i.name }), i.new ? el("span", { class: "pill new", text: t("startup.newPill") }) : null,
+        i.on ? null : el("span", { class: "pill", text: t("startup.offPill") })),
+      el("div", { class: "muted small mono cut", text: i.command }),
+      i.flags.length && i.level > 0 ? el("div", { class: "small flag-line" + (i.level > 1 ? " red" : ""), text: i.flags.filter(f => f.level > 0).map(f => f.text).join(" ") }) : null),
+    el("div", { class: "start-side muted small" },
+      el("div", { text: i.windows ? "Windows" : i.signer || t("startup.unsigned") }),
+      el("div", { text: sinceText(i, d) })));
+}
+
+function settingRow(x) {
+  return el("li", { class: "start-item", onclick: () => openSetting(x) },
+    levelDot(x.level),
+    el("div", { class: "start-main" },
+      el("div", null, el("strong", { text: x.name }), x.new ? el("span", { class: "pill new", text: t("startup.newPill") }) : null),
+      el("div", { class: "muted small mono cut", text: x.value }),
+      x.flags.length ? el("div", { class: "small flag-line" + (x.level > 1 ? " red" : ""), text: x.flags.map(f => f.text).join(" ") }) : null),
+    el("div", { class: "start-side muted small" }, el("div", { text: sinceText(x) })));
+}
+
+function openStartItem(i, d) {
+  const facts = { group: i.group, where: i.where, name: i.name, command: i.command, file: i.file, signer: i.windows ? "Windows" : i.signer || null,
+    on: i.on, missing: i.missing, firstSeenByMessiah: i.since || "before Messiah was installed", lastChanged: i.changed || null,
+    marks: i.flags.map(f => f.text) };
+  const actions = el("div", { class: "row wrap" });
+  actions.append(btn("ai", "sparkle", t("startup.ask"), () => openAdvisor({ startup: facts }, i.name)));
+  if (i.signal) actions.append(btn("", "bell", t("startup.toSignal"), () => openSignal(i.signal)));
+  const checked = el("div");
+  if (i.file && i.file.includes("\\") && !i.missing && status && status.fileCheck) actions.append(checkFileButton(i.file, checked));
+  openDrawer(el("div", { class: "detail" },
+    el("div", { class: "tag " + ["gray", "yellow", "red"][i.level || 0] }, icon("power"), i.where),
+    el("h2", { text: i.name }),
+    i.flags.length ? el("div", { class: "sec" }, el("h3", { text: t("startup.marks") }),
+      el("ul", { class: "plain" }, i.flags.map(f => el("li", null, levelDot(f.level), " " + f.text)))) : null,
+    el("dl", { class: "facts" },
+      el("dt", { text: t("startup.command") }), el("dd", { class: "mono", text: i.command }),
+      i.file ? [el("dt", { text: t("startup.file") }), el("dd", { class: "mono", text: i.file + (i.missing ? " — " + t("startup.missing") : "") })] : null,
+      el("dt", { text: t("startup.signer") }), el("dd", { text: i.windows ? "Windows" : i.signer || t("startup.unsigned") }),
+      el("dt", { text: t("startup.state") }), el("dd", { text: i.on ? t("startup.on") : t("startup.off") }),
+      el("dt", { text: t("startup.seenSince") }), el("dd", { text: sinceText(i, d) }),
+      i.changed && i.changed !== i.since ? [el("dt", { text: t("startup.changed") }), el("dd", { text: when(i.changed) })] : null),
+    actions, checked,
+    el("p", { class: "muted small", text: t("startup.readOnly") })));
+}
+
+function openSetting(x) {
+  const facts = { group: x.group, name: x.name, value: x.value, firstSeenByMessiah: x.since || "before Messiah was installed", marks: x.flags.map(f => f.text) };
+  const actions = el("div", { class: "row wrap" });
+  actions.append(btn("ai", "sparkle", t("startup.ask"), () => openAdvisor({ startup: facts }, x.name)));
+  if (x.signal) actions.append(btn("", "bell", t("startup.toSignal"), () => openSignal(x.signal)));
+  openDrawer(el("div", { class: "detail" },
+    el("div", { class: "tag " + ["gray", "yellow", "red"][x.level || 0] }, icon("fileText"), t("startup.g." + x.group)),
+    el("h2", { text: x.name }),
+    el("p", { class: "muted", text: t("startup.gh." + x.group) }),
+    x.flags.length ? el("ul", { class: "plain" }, x.flags.map(f => el("li", null, levelDot(f.level), " " + f.text))) : null,
+    el("dl", { class: "facts" },
+      el("dt", { text: t("startup.value") }), el("dd", { class: "mono", text: x.value }),
+      el("dt", { text: t("startup.seenSince") }), el("dd", { text: sinceText(x) })),
+    actions,
+    el("p", { class: "muted small", text: t("startup.readOnly") })));
+}
+
 // --- Settings -------------------------------------------------------------------------------------------------
 
 async function viewSettings(box, opts) {
@@ -908,7 +1032,7 @@ async function tabAbout(box) {
 // --- Start ------------------------------------------------------------------------------------------------------
 
 function decorateNav() {
-  const pics = { status: "status", signals: "bell", programs: "app", devices: "network", settings: "sliders" };
+  const pics = { status: "status", signals: "bell", programs: "app", devices: "network", startup: "power", settings: "sliders" };
   document.querySelectorAll("#nav button").forEach(b => b.prepend(icon(pics[b.dataset.view])));
 }
 
@@ -961,6 +1085,10 @@ const Check = {
     } else this.errors.push("signals: празен списък, въпреки пробните сигнали");
     await this.go("programs", () => show("programs"));
     await this.go("devices", () => show("devices"));
+    await this.go("startup", () => show("startup"));
+    await this.go("startup item", () => document.querySelector("#view .start-item")?.click());
+    closeDrawer();
+    await this.go("startup settings", () => show("startup", { tab: "settings" }));
     for (const q of ["python", "github.com", ".env", "няма-такова"]) await this.go("search " + q, () => show("search", { q }));
     for (const tab of ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
   },
@@ -1029,6 +1157,36 @@ const Demo = {
         devices: [{ net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-02", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", since: this.ago(2000) },
                   { net: "Wi-Fi „Вкъщи“", mac: "02-00-5E-10-00-03", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", since: this.ago(30) },
                   { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, maker: null, since: this.ago(5000) }] }),
+      startup: () => {
+        const it = (group, name, where, command, file, signer, extra) => Object.assign({ group, name, where, command, file, signer, windows: false, on: true, missing: false,
+          since: null, changed: null, signal: 0, new: false, level: 0, flags: [] }, extra);
+        return { installed: this.ago(9000), viewed: this.ago(3000), items: [
+          it("login", "Updater", "При влизане · Ivan", "\"C:\\Users\\Ivan\\AppData\\Roaming\\svc\\upd.exe\" /silent", "C:\\Users\\Ivan\\AppData\\Roaming\\svc\\upd.exe", null,
+            { since: this.ago(40), changed: this.ago(40), signal: 11, new: true, level: 2, flags: [{ level: 2, text: "Тръгва от папка, в която всяка програма може да пише, и няма подпис." }] }),
+          it("login", "MicrosoftEdgeAutoLaunch_B7BE9CEC", "При влизане · Ivan", "\"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe\" --no-startup-window --win-session-start",
+            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "Microsoft Corporation"),
+          it("login", "Discord", "При влизане · Ivan", "\"C:\\Users\\Ivan\\AppData\\Local\\Discord\\Update.exe\" --processStart Discord.exe", "C:\\Users\\Ivan\\AppData\\Local\\Discord\\Update.exe", "Discord Inc.",
+            { flags: [{ level: 0, text: "Тръгва от папка на потребителя (така се инсталират някои програми)." }] }),
+          it("login", "Steam", "При влизане · Ivan", "\"C:\\Program Files (x86)\\Steam\\steam.exe\" -silent", "C:\\Program Files (x86)\\Steam\\steam.exe", "Valve Corp.", { on: false }),
+          it("login", "SecurityHealth", "При влизане · компютъра", "%windir%\\system32\\SecurityHealthSystray.exe", "C:\\Windows\\system32\\SecurityHealthSystray.exe", null, { windows: true }),
+          it("task", "BackupHelper", "Планирана задача", "powershell.exe -w hidden -enc SQBFAFgA…", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", null,
+            { since: this.ago(4000), level: 2, signal: 9, flags: [{ level: 2, text: "Пуска скрита (кодирана) команда: IEX (New-Object Net.WebClient).DownloadString(…)" }] }),
+          it("task", "GoogleUpdaterTaskSystem", "Планирана задача", "\"C:\\Program Files (x86)\\Google\\GoogleUpdater\\updater.exe\" --wake", "C:\\Program Files (x86)\\Google\\GoogleUpdater\\updater.exe", "Google LLC"),
+          it("task", "Microsoft\\Windows\\UpdateOrchestrator\\Schedule Scan", "Планирана задача", "%systemroot%\\system32\\usoclient.exe StartScan", "C:\\Windows\\system32\\usoclient.exe", null, { windows: true }),
+          it("service", "PostgreSQL Server 18 (postgresql-x64-18)", "Услуга", "\"C:\\Program Files\\PostgreSQL\\18\\bin\\pg_ctl.exe\" runservice -N postgresql-x64-18", "C:\\Program Files\\PostgreSQL\\18\\bin\\pg_ctl.exe", null,
+            { level: 1, flags: [{ level: 1, text: "Програмата няма подпис: не се знае кой я е направил." }] }),
+          it("service", "Corsair (CorsairLLAccess)", "Драйвер", "\\??\\C:\\Program Files\\Corsair\\CorsairLLAccess64.sys", "C:\\Program Files\\Corsair\\CorsairLLAccess64.sys", null,
+            { missing: true, level: 1, flags: [{ level: 1, text: "Файлът, който трябва да тръгне, го няма. Остатък от махната програма или нещо изтрито." }] }),
+          it("service", "Windows Defender (WinDefend)", "Услуга", "\"C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18\\MsMpEng.exe\"", "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18\\MsMpEng.exe", "Microsoft Windows", { windows: true }),
+          it("deep", "Shell", "Winlogon (влизане в Windows)", "explorer.exe", "C:\\Windows\\explorer.exe", null, { windows: true }),
+        ], settings: [
+          { group: "hosts", name: "ase.autodesk.com", value: "127.0.0.1", since: null, signal: 0, new: false, level: 0, flags: [] },
+          { group: "dns", name: "Wi-Fi", value: "192.168.1.1", since: null, signal: 0, new: false, level: 0, flags: [] },
+          { group: "root-cert", name: "Microsoft Root Certificate Authority 2011 (до 22.03.2036)", value: "на компютъра", since: null, signal: 0, new: false, level: 0, flags: [] },
+          { group: "extension", name: "uBlock Origin", value: "Brave · Ivan · Default", since: this.ago(600), signal: 0, new: true, level: 0, flags: [] },
+        ] };
+      },
+      "startup.seen": () => true,
       rules: () => [
         { kind: "leak", group: "files", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
         { kind: "ai-script", group: "commands", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },

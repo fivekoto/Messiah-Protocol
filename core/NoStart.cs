@@ -125,7 +125,7 @@ internal static class NoStart
     }
 
     /// <summary>The program in a service command line: "C:\x\y.exe" -k a, or C:\x\y.exe -k a.</summary>
-    private static string ExeOf(string command)
+    internal static string ExeOf(string command)
     {
         command = Environment.ExpandEnvironmentVariables(command.Trim());
         if (command.StartsWith('"'))

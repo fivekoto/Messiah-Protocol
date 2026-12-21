@@ -182,6 +182,16 @@ internal sealed class Advisor
             pack["messiahReport"] = Data(await core.Call("report", new JsonObject { ["hours"] = a["report"]!.GetValue<int>() }))?.DeepClone();
             return pack;
         }
+        if (a["startup"] is JsonObject entry)
+        {
+            // An entry of the start-up view: what starts, from where, signed by whom, and what Messiah noted.
+            pack["startupEntry"] = entry.DeepClone();
+            if (entry["file"]?.GetValue<string>() is { Length: > 3 } file && file.Contains('\\'))
+                pack["file"] = Facts.FileProfile(file);
+            if (Facts.ScriptFromCommand(entry["command"]?.GetValue<string>()) is { } startScript)
+                pack["script"] = Facts.ScriptSummary(startScript);
+            return pack;
+        }
         if (a["signal"] is JsonValue)
         {
             var reply = await core.Call("aiSignal", new JsonObject { ["id"] = a["signal"]!.GetValue<long>() });
@@ -262,6 +272,8 @@ internal sealed class Advisor
           Worth a look
           Noise
           What to do
+          For a start-up entry (startupEntry) use the first four headings; under "What it did" say what it starts,
+          when (at sign-in, on a schedule, as a service) and since when Messiah has seen it.
           Parts like <Documents> or <user> were hidden on purpose.
           """
         : """
@@ -287,6 +299,8 @@ internal sealed class Advisor
           За проверка
           Шум
           Какво да направиш
+          За запис при старт (startupEntry) ползвай първите четири заглавия; под „Какво направи“ кажи какво пуска,
+          кога (при влизане, по график, като услуга) и от кога Messiah го вижда.
           Части като <Документи> и <потребител> са скрити нарочно.
           """;
 

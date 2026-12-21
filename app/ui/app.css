@@ -435,3 +435,28 @@ ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; col
 .rules.normal details ul.plain { margin-top: 8px; }
 .rules.normal details ul.plain li { display: flex; align-items: center; gap: 10px; padding: 2px 0; border: 0; }
 .btn.small { padding: 3px 10px; font-size: 12px; }
+
+/* --- What starts with Windows ------------------------------------------------------------------------------ */
+
+.startup-new { background: var(--yellow-soft); border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--line)); border-radius: var(--radius); padding: 12px 16px; margin: 4px 0 8px; }
+.startup-new h2 { margin: 0 0 2px; font-size: 16px; color: var(--yellow); }
+.startup-new ul.plain { margin-top: 8px; color: var(--ink); }
+button.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
+button.link:hover { text-decoration: underline; }
+ul.startup { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.start-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; border-top: 1px solid var(--line); cursor: pointer; }
+.start-item:first-child { border-top: 0; }
+.start-item:hover { background: var(--soft); }
+.start-item.off { opacity: 0.6; }
+.start-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.start-main strong { font-weight: 600; margin-right: 6px; }
+.start-side { text-align: right; flex: 0 0 auto; max-width: 34%; }
+.cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
+.flag-line { color: var(--yellow); }
+.dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; display: inline-block; background: var(--green); }
+.dot.yellow { background: var(--yellow); }
+.dot.red { background: var(--red); }
+.pill.new { background: var(--yellow-soft); color: var(--yellow); margin-right: 4px; }
+.windows-part { margin: 10px 0 0; }
+.windows-part summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.flag-line.red { color: var(--red); }
