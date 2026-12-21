@@ -71,9 +71,15 @@ if ($LASTEXITCODE -ne 0) { throw 'The release was not created. The tag is pushed
 
 # Only the newest release carries the installer (https://github.com/<repo>/releases/latest/download/Messiah-Setup.exe),
 # and only the last 5 releases are kept: the updater needs only the newest; the others are for going back. Tags stay.
-$tags = @(gh release list --repo $repo --limit 200 --json tagName,createdAt -q 'sort_by(.createdAt) | reverse | .[].tagName')
+# gh writes to the error stream when something is not there; that must not stop the script after the release is out.
+$ErrorActionPreference = 'Continue'
+$tags = @((gh release list --repo $repo --limit 200 --json tagName,createdAt | ConvertFrom-Json) | Sort-Object createdAt -Descending | ForEach-Object tagName)
 foreach ($tag in $tags | Where-Object { $_ -ne "v$Version" }) {
-  gh release delete-asset $tag Messiah-Setup.exe --repo $repo --yes 2>$null | Out-Null
+  $assets = (gh release view $tag --repo $repo --json assets | ConvertFrom-Json).assets.name
+  if ($assets -contains 'Messiah-Setup.exe') {
+    gh release delete-asset $tag Messiah-Setup.exe --repo $repo --yes
+    if ($LASTEXITCODE -eq 0) { Write-Host "Removed the installer from $tag." }
+  }
 }
 foreach ($tag in $tags | Select-Object -Skip 5) {
   gh release delete $tag --repo $repo --yes
