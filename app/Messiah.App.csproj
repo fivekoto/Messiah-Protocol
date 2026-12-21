@@ -9,7 +9,7 @@
     <AssemblyName>Messiah</AssemblyName>
     <RootNamespace>Messiah.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>2.0.6</Version>
+    <Version>2.0.7</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- It sits by the clock all day: small memory over speed. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
