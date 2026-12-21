@@ -143,15 +143,21 @@ internal static class NoStart
         }
     }
 
-    /// <summary>The program in a service command line: "C:\x\y.exe" -k a, or C:\x\y.exe -k a.</summary>
+    /// <summary>
+    /// The program in a command line: "C:\x\y.exe" -k a, or C:\x y\z.exe -k a without quotes. Drivers and
+    /// libraries count too: \??\C:\Program Files\x\y.sys has spaces and no quotes, and must not end at "C:\Program".
+    /// </summary>
     internal static string ExeOf(string command)
     {
         command = Environment.ExpandEnvironmentVariables(command.Trim());
         if (command.StartsWith('"'))
             return command[1..].Split('"')[0];
-        var end = command.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-        return end > 0 ? command[..(end + 4)] : command.Split(' ')[0];
+        var m = ProgramFile.Match(command);
+        return m.Success ? m.Groups[1].Value : command.Split(' ')[0];
     }
+
+    private static readonly System.Text.RegularExpressions.Regex ProgramFile = new(
+        @"^(.*?\.(?:exe|sys|dll|com|scr|bat|cmd))(?=$|[\s,""])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static void Run(string exe, string args)
     {
