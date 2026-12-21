@@ -37,6 +37,8 @@ internal sealed class Proc
     public Severity? LeakRaised;
     public readonly HashSet<string> SecretRaised = new();
     public bool Killed;
+    /// <summary>Which of Windows' own activities this is ("" for none, null until worked out).</summary>
+    public string? Activity;
     public readonly HashSet<string> GuardRaised = new(StringComparer.OrdinalIgnoreCase);
 
     // A server: connections it accepted (remote ip:port) and what it sent back on them, which is an answer, not a leak.

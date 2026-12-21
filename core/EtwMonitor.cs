@@ -34,6 +34,8 @@ internal sealed class EtwMonitor : IDisposable
     public long FileEvents, NetEvents, ProcEvents;
 
     private readonly Inspector inspector;
+    /// <summary>What Windows does on its own, by the hour (for the window's "In the background").</summary>
+    public readonly WindowsActivity Activity;
     private readonly AgentFiles agentFiles;
 
     /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
@@ -43,6 +45,7 @@ internal sealed class EtwMonitor : IDisposable
     public EtwMonitor(SignalBus bus, Store store, Guard guard, Func<Config> config)
     {
         inspector = new Inspector(bus);
+        Activity = new WindowsActivity(store);
         agentFiles = new AgentFiles(bus);
         this.bus = bus;
         this.store = store;
@@ -145,6 +148,7 @@ internal sealed class EtwMonitor : IDisposable
             inspector.Started(p, baseline: d.Opcode != TraceEventOpcode.Start);
             if (d.Opcode != TraceEventOpcode.Start)
                 return;
+            Activity.Started(p);
             OnNewProcess(p);
             Prune();
         }
@@ -437,6 +441,7 @@ internal sealed class EtwMonitor : IDisposable
 
     private void OnPersonalRead(Proc p, string path)
     {
+        Activity.Read(p);
         foreach (var a in p.SelfAndAncestors())
             a.TreeRead++;
         var cfg = config();
@@ -523,10 +528,17 @@ internal sealed class EtwMonitor : IDisposable
         if (pid <= 0 || pid == ownPid || size <= 0)
             return;
         if (!config().CountLocal && Rules.IsLocalAddress(addr))
+        {
+            // Not a leak, but Windows sharing updates with the computers at home is part of what it does.
+            lock (gate)
+                if (live.TryGetValue(pid, out var known))
+                    Activity.Sent(known, addr, size, home: true);
             return;
+        }
         lock (gate)
         {
             var p = Get(pid);
+            Activity.Sent(p, addr, size, home: Rules.IsLocalAddress(addr));
             if (!p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
                 p.Image = full;
             var where = addr + ":" + port;

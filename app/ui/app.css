@@ -460,3 +460,9 @@ ul.startup { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid va
 .windows-part { margin: 10px 0 0; }
 .windows-part summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 .flag-line.red { color: var(--red); }
+.win-item .start-main { gap: 4px; }
+.strip-box { margin: 6px 0 2px; max-width: 560px; }
+.strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 34px; align-items: end; }
+.strip .bar { display: block; background: var(--accent); border-radius: 2px 2px 0 0; opacity: 0.85; }
+.strip .bar.none { height: 2px; background: var(--line); opacity: 1; }
+.strip-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: 10.5px; color: var(--muted); margin-top: 2px; }

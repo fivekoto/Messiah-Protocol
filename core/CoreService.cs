@@ -92,6 +92,7 @@ internal sealed class CoreService : BackgroundService
             store.SetState("heartbeat", DateTime.Now.ToString("O"));
             updater.Tick();
             BadList.Tick(config);
+            etw.Activity.Save(store);
             if (lastStats.Elapsed > TimeSpan.FromMinutes(5))
             {
                 var now = Process.GetCurrentProcess().TotalProcessorTime;
@@ -111,6 +112,7 @@ internal sealed class CoreService : BackgroundService
         etwThread?.Join(TimeSpan.FromSeconds(5));
         await serving.ContinueWith(_ => { });
         etw.SaveOpenStories();
+        etw.Activity.Save(store, now: true);
         store.SetState("cleanStop", "1");
         bus.Info("Messiah.Core спря нормално.");
     }

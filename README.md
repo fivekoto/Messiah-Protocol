@@ -19,10 +19,14 @@ programs *do*, which catches the things an antivirus usually lets through becaus
 - changes that make eavesdropping possible (proxy, DNS, certificates, a fake Wi-Fi network);
 - programs that make themselves start with Windows, or weaken its protection.
 
-The **Start-up** page lists, for reading only, everything that starts with Windows (sign-in entries, scheduled tasks,
-services and drivers, Winlogon and IFEO) and the settings a takeover changes (hosts, proxy, DNS, trusted roots,
-browser extensions, Defender exclusions): who signed each one, since when Messiah has seen it, what is new since you
-last looked, and a mark with one line on why when something looks wrong. `Messiah.Core.exe startup` prints the same.
+The **Windows** page shows, for reading only:
+- **Starts with Windows:** sign-in entries, scheduled tasks, services and drivers, Winlogon and IFEO, with who signed
+  each one, since when Messiah has seen it, what is new since you last looked, and a mark with one line on why when
+  something looks wrong (`Messiah.Core.exe startup` prints the same);
+- **In the background:** what Windows did on its own over the last 24 hours, hour by hour (updates, Defender,
+  indexing, sharing updates on the network, reports to Microsoft, maintenance, Store, Microsoft programs with no
+  window), with how much was sent and where. Counted from events the guard already sees, kept for two days;
+- **Important settings:** hosts, proxy, DNS, trusted roots, browser extensions, Defender exclusions.
 
 > **Status: early preview.** Messiah works and is used daily, but it is young: expect false alarms, and do not rely
 > on it as your only protection. Bug reports are welcome.

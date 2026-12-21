@@ -644,16 +644,17 @@ const StartGroups = ["login", "task", "service", "deep"];
 const SettingGroups = ["hosts", "proxy", "dns", "root-cert", "extension", "defender"];
 
 async function viewStartup(box, opts) {
-  box.append(el("h1", { class: "page-title", text: t("startup.title") }), el("p", { class: "help", text: t("startup.help") }));
+  const tab = opts.tab || "start";
+  box.append(el("h1", { class: "page-title", text: t("startup.title") }),
+    el("div", { class: "toolbar" }, ["start", "background", "settings"].map(x =>
+      el("button", { class: "chip" + (tab === x ? " on" : ""), text: t("startup.tab." + x), onclick: () => show("startup", { tab: x }) }))),
+    el("p", { class: "help", text: t("startup.help." + tab) }));
+  if (tab === "background") return viewBackground(box);
   const wait = el("p", { class: "muted", text: t("startup.loading") });
   box.append(wait);
   const d = await call("startup");
   wait.remove();
-  const tab = opts.tab || "start";
   const fresh = [...d.items, ...d.settings].filter(x => x.new);
-  box.append(el("div", { class: "toolbar" },
-    el("button", { class: "chip" + (tab === "start" ? " on" : ""), text: t("startup.tabStart", { n: d.items.filter(i => !i.windows).length }), onclick: () => show("startup", { tab: "start" }) }),
-    el("button", { class: "chip" + (tab === "settings" ? " on" : ""), text: t("startup.tabSettings", { n: d.settings.length }), onclick: () => show("startup", { tab: "settings" }) })));
 
   if (fresh.length) {
     box.append(el("div", { class: "startup-new" },
@@ -689,6 +690,73 @@ async function viewStartup(box, opts) {
 }
 
 const StartGroupSet = { login: 1, task: 1, service: 1, deep: 1 };
+
+// --- What Windows does on its own, over the last 24 hours ---------------------------------------------------------
+
+function hourScore(h) { return h.starts + h.reads + (h.sent + h.sentHome) / 102400; }
+
+async function viewBackground(box) {
+  const d = await call("windows.day");
+  const busy = d.activities.filter(a => a.starts + a.sent + a.sentHome + a.reads > 0);
+  const idle = d.activities.filter(a => !busy.includes(a));
+  if (!busy.length) box.append(el("p", { class: "muted", text: t("win.empty") }));
+  const top = Math.max(1, ...busy.flatMap(a => a.hours.map(hourScore)));
+  box.append(el("ul", { class: "startup win" }, busy.sort((a, b) => b.hours.reduce((s, h) => s + hourScore(h), 0) - a.hours.reduce((s, h) => s + hourScore(h), 0))
+    .map(a => el("li", { class: "start-item win-item", onclick: () => openActivity(a) },
+      el("div", { class: "start-main" },
+        el("div", null, el("strong", { text: t("win.k." + a.id) }), a.signals ? el("span", { class: "pill new", text: t("win.signals", { n: a.signals }) }) : null),
+        el("div", { class: "muted small", text: t("win.d." + a.id) }),
+        strip(a, top),
+        el("div", { class: "small", text: activityLine(a) }))))));
+  if (idle.length) box.append(el("p", { class: "muted small", text: t("win.idle", { list: idle.map(a => t("win.k." + a.id)).join(", ") }) }));
+}
+
+/** 24 small bars, one per hour; the taller, the busier. */
+function strip(a, top) {
+  const bars = a.hours.map(h => {
+    const v = hourScore(h);
+    const bar = el("span", { class: "bar" + (v ? "" : " none"), title: h.hour.slice(11, 16) + " · " + hourLine(h) });
+    bar.style.height = v ? Math.max(12, Math.round(100 * Math.sqrt(v / top))) + "%" : "";
+    return bar;
+  });
+  const labels = a.hours.map((h, i) => el("span", { text: i % 6 === 0 ? h.hour.slice(11, 13) : "" }));
+  return el("div", { class: "strip-box" }, el("div", { class: "strip" }, bars), el("div", { class: "strip-hours" }, labels));
+}
+
+function hourLine(h) {
+  const parts = [];
+  if (h.starts) parts.push(t("win.starts", { n: h.starts }));
+  if (h.sent) parts.push(t("win.sent", { b: kb(h.sent) }));
+  if (h.sentHome) parts.push(t("win.home", { b: kb(h.sentHome) }));
+  if (h.reads) parts.push(t("win.reads", { n: h.reads }));
+  return parts.join(" · ") || t("win.quiet");
+}
+
+function activityLine(a) {
+  const line = hourLine(a);
+  return a.to.length ? line + " · " + t("win.to", { list: a.to.slice(0, 3).map(x => x.where).join(", ") }) : line;
+}
+
+function openActivity(a) {
+  const active = a.hours.filter(h => hourScore(h) > 0);
+  const facts = { activity: t("win.k." + a.id), meaning: t("win.d." + a.id), last24h: hourLine(a), programs: a.programs,
+    sentTo: a.to.map(x => x.where + " " + kb(x.bytes)), activeHours: active.map(h => h.hour.slice(11, 16) + " " + hourLine(h)), signalsFromTheseProgramsToday: a.signals };
+  const actions = el("div", { class: "row wrap" }, btn("ai", "sparkle", t("startup.ask"), () => openAdvisor({ startup: facts }, t("win.k." + a.id))));
+  if (a.signals && a.programs.length) actions.append(btn("", "search", t("win.findSignals"), () => { closeDrawer(); startSearch(a.programs[0]); }));
+  openDrawer(el("div", { class: "detail" },
+    el("div", { class: "tag gray" }, icon("status"), t("win.tag")),
+    el("h2", { text: t("win.k." + a.id) }),
+    el("p", { text: t("win.d." + a.id) }),
+    el("p", { class: "muted", text: t("win.why." + a.id) }),
+    el("dl", { class: "facts" },
+      el("dt", { text: t("win.total") }), el("dd", { text: hourLine(a) }),
+      a.programs.length ? [el("dt", { text: t("win.programs") }), el("dd", { class: "mono", text: a.programs.join(", ") })] : null,
+      a.to.length ? [el("dt", { text: t("win.where") }), el("dd", null, el("ul", { class: "plain" }, a.to.map(x => el("li", { text: x.where + " · " + kb(x.bytes) }))))] : null),
+    active.length ? el("details", null, el("summary", { text: t("win.byHour", { n: active.length }) }),
+      el("ul", { class: "plain" }, active.map(h => el("li", { text: h.hour.slice(11, 16) + " · " + hourLine(h) })))) : null,
+    actions,
+    el("p", { class: "muted small", text: t("win.note") })));
+}
 
 function levelDot(level) { return el("span", { class: "dot " + ["ok", "yellow", "red"][level || 0] }); }
 
@@ -1089,6 +1157,9 @@ const Check = {
     await this.go("startup item", () => document.querySelector("#view .start-item")?.click());
     closeDrawer();
     await this.go("startup settings", () => show("startup", { tab: "settings" }));
+    await this.go("startup background", () => show("startup", { tab: "background" }));
+    await this.go("background item", () => document.querySelector("#view .win-item")?.click());
+    closeDrawer();
     for (const q of ["python", "github.com", ".env", "няма-такова"]) await this.go("search " + q, () => show("search", { q }));
     for (const tab of ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
   },
@@ -1187,6 +1258,28 @@ const Demo = {
         ] };
       },
       "startup.seen": () => true,
+      "windows.day": () => {
+        const hours = pattern => Array.from({ length: 24 }, (_, i) => {
+          const d = new Date(this.now - (23 - i) * 3600000);
+          const v = pattern(i);
+          return { hour: d.toISOString().slice(0, 13) + ":00", starts: v[0] || 0, sent: v[1] || 0, sentHome: v[2] || 0, reads: v[3] || 0 };
+        });
+        const act = (id, pattern, extra) => {
+          const h = hours(pattern);
+          return Object.assign({ id, hours: h, starts: h.reduce((s, x) => s + x.starts, 0), sent: h.reduce((s, x) => s + x.sent, 0),
+            sentHome: h.reduce((s, x) => s + x.sentHome, 0), reads: h.reduce((s, x) => s + x.reads, 0), to: [], programs: [], signals: 0 }, extra);
+        };
+        return { from: this.ago(1440), activities: [
+          act("update", i => i === 3 || i === 4 ? [6, 180000000] : i === 15 ? [2, 900000] : [], { to: [{ where: "windowsupdate.com", bytes: 176000000 }, { where: "delivery.mp.microsoft.com", bytes: 4900000 }],
+            programs: ["MoUsoCoreWorker.exe", "TiWorker.exe", "svchost.exe"] }),
+          act("defender", i => i % 4 === 0 ? [1, 300000, 0, 40] : [], { to: [{ where: "wdcp.microsoft.com", bytes: 2400000 }], programs: ["MsMpEng.exe", "MpCmdRun.exe"] }),
+          act("search", i => i > 18 ? [3, 0, 0, 120] : [], { programs: ["SearchProtocolHost.exe", "SearchIndexer.exe"] }),
+          act("delivery", i => i === 3 || i === 4 ? [0, 0, 24000000] : [], { programs: ["svchost.exe"], signals: 1 }),
+          act("telemetry", i => i % 6 === 2 ? [1, 120000] : [], { to: [{ where: "events.data.microsoft.com", bytes: 480000 }], programs: ["CompatTelRunner.exe", "svchost.exe"] }),
+          act("microsoft", i => i > 8 ? [0, 60000, 0, i === 20 ? 74 : 0] : [], { to: [{ where: "microsoft.com", bytes: 600000 }, { where: "office.com", bytes: 120000 }], programs: ["msedge.exe", "OneDrive.exe"], signals: 1 }),
+          act("maintenance", () => []), act("store", () => []),
+        ] };
+      },
       rules: () => [
         { kind: "leak", group: "files", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
         { kind: "ai-script", group: "commands", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },
