@@ -291,9 +291,9 @@ internal sealed class MainForm : Form
 
     private async Task Poll()
     {
-        if (HandOverToNewWindow())
-            return;
         var status = await core.Call("status", null);
+        if (HandOverToNewWindow(status["data"]?["version"]?.GetValue<string>()))
+            return;
         if (status["ok"]?.GetValue<bool>() != true)
         {
             SetTray("off", T("Messiah: пазачът не отговаря", "Messiah: the guard does not answer"));
@@ -340,8 +340,11 @@ internal sealed class MainForm : Form
     /// <summary>
     /// After an update the guard has put a newer Messiah.exe in place of this one (the running file was only
     /// renamed). Start the new window and leave; it waits until this one is gone.
+    /// The file's own version cannot tell: Windows answers with the version of the file this window was loaded
+    /// from, because it still goes by that name. So: the file has changed since this window started, and the
+    /// guard (updated together with it) is newer than this window.
     /// </summary>
-    private bool HandOverToNewWindow()
+    private bool HandOverToNewWindow(string? guardVersion)
     {
         try
         {
@@ -349,15 +352,12 @@ internal sealed class MainForm : Form
             if (exe == null || !File.Exists(exe))
                 return false;
             var stamp = File.GetLastWriteTimeUtc(exe);
+            if (ownFileStamp == default)
+                ownFileStamp = stamp; // the file this window started from
             if (stamp == ownFileStamp)
                 return false;
-            // The update may still be copying the file: then it cannot be read, or reads as no version. The stamp is
-            // remembered only once the file has been read, so the next look tries again.
             var mine = typeof(MainForm).Assembly.GetName().Version;
-            if (!Version.TryParse(System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion, out var onDisk))
-                return false;
-            ownFileStamp = stamp;
-            if (mine == null || onDisk <= mine)
+            if (mine == null || !Version.TryParse(guardVersion, out var guard) || guard <= new Version(mine.Major, mine.Minor, Math.Max(0, mine.Build)))
                 return false;
             var start = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
             if (!Visible)
@@ -370,8 +370,7 @@ internal sealed class MainForm : Form
             }
             catch
             {
-                ownFileStamp = default; // still being written: try again at the next look
-                return false;
+                return false; // still being written: try again at the next look
             }
             exiting = true;
             tray.Visible = false;
