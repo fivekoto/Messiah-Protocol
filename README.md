@@ -34,13 +34,13 @@ It is **not an antivirus**. It does not hunt viruses by signature and never prom
 
 ## 🔎 What it catches
 
-| | |
-|---|---|
-| 📤 **Data theft** · a "helper" that reads your documents or secrets, then sends them out | 🤖 **AI agents and scripts** · Python, PowerShell or JavaScript run by agents, models or installers that nobody looked at |
-| 🚀 **New ways to start** · Run entries, scheduled tasks, services, drivers, Winlogon, IFEO | 🕵️ **Eavesdropping** · a new proxy, DNS server, hosts entry, root certificate or a fake Wi-Fi network |
-| 🌐 **Known-bad addresses** · connections to networks on public block lists | 📄 **Poisoned agent files** · `CLAUDE.md`, `AGENTS.md`, MCP lists that download and run code or hide text |
-| 📡 **Scans from the internet** · someone asking a server on your PC for `.env`, keys and passwords | 🧬 **Known-bad programs** · by fingerprint, with your own free key for a file-checking service |
-| 🧩 **Browser extensions** · a new extension added to a browser | 📶 **New devices** · something new on your home network, with its name when it gives one |
+<table>
+  <tr><td width="50%">📤 <b>Data theft</b> · a "helper" that reads your documents or secrets, then sends them out</td><td width="50%">🤖 <b>AI agents and scripts</b> · Python, PowerShell or JavaScript run by agents, models or installers that nobody looked at</td></tr>
+  <tr><td width="50%">🚀 <b>New ways to start</b> · Run entries, scheduled tasks, services, drivers, Winlogon, IFEO</td><td width="50%">🕵️ <b>Eavesdropping</b> · a new proxy, DNS server, hosts entry, root certificate or a fake Wi-Fi network</td></tr>
+  <tr><td width="50%">🌐 <b>Known-bad addresses</b> · connections to networks on public block lists</td><td width="50%">📄 <b>Poisoned agent files</b> · <code>CLAUDE.md</code>, <code>AGENTS.md</code>, MCP lists that download and run code or hide text</td></tr>
+  <tr><td width="50%">📡 <b>Scans from the internet</b> · someone asking a server on your PC for <code>.env</code>, keys and passwords</td><td width="50%">🧬 <b>Known-bad programs</b> · by fingerprint, with your own free key for a file-checking service</td></tr>
+  <tr><td width="50%">🧩 <b>Browser extensions</b> · a new extension added to a browser</td><td width="50%">📶 <b>New devices</b> · something new on your home network, with its name when it gives one</td></tr>
+</table>
 
 Every rule can be turned off. For the first days Messiah only **learns what is normal** on your computer and writes new
 things down quietly; after that it raises only what is different.
