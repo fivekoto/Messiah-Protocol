@@ -49,6 +49,11 @@ The **Windows** page shows:
 
 - Messiah does not read the content of your traffic and sends nothing about you anywhere on its own.
 - Once a day it asks GitHub whether there is a new release (see [Updates](#updates)). This can be turned off.
+- Twice a day it downloads public lists of known-bad network addresses from their publishers, to compare with the
+  addresses programs connect to. Nothing is sent; the comparison happens on this computer. This is the rule
+  "bad-address" and can be turned off.
+- Only if you add your own key for an online file-reputation service: the SHA-256 hash of an unsigned program (never
+  the file) is looked up there.
 - The optional **advisor** explains a signal with an AI model of your choice: a local model on this computer or
   network, or Claude (Anthropic). With Claude, the facts are shown to you first, your user and computer names are
   removed, and nothing is sent until you press **Send**. Keys are stored encrypted for your Windows user (DPAPI).
@@ -69,8 +74,9 @@ that every file matches (and the guard checks it all again), then puts the guard
 `C:\Program Files\Messiah`, registers the service "Messiah", starts the window at sign-in and adds Messiah to
 Installed apps. Running a newer installer over an installed Messiah updates it; data and settings stay.
 
-The installer is not signed with a code-signing certificate, so Windows SmartScreen may say "Windows protected your
-PC": choose **More info → Run anyway**. To check an installer without installing:
+Releases are built by GitHub from this repository's source and code-signed through SignPath (see
+[Code signing policy](#code-signing-policy)); until the first signed release, Windows SmartScreen may say "Windows
+protected your PC": choose **More info → Run anyway**. To check an installer without installing:
 
 ```powershell
 & "C:\Program Files\Messiah\Core\Messiah.Core.exe" check-setup .\Messiah-Setup-<version>.exe
@@ -135,10 +141,30 @@ dotnet run --project tools\Release -- keygen E:\messiah-release.key      # once:
 powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\messiah-release.key
 ```
 
-`Release.ps1` sets the version, builds, signs and verifies the release in `dist\<version>`, then commits the version,
-tags it, pushes and creates the GitHub release (with `gh`). The notes are `dist
-otes-<version>.md` if it exists,
-otherwise the commit titles since the last release. `-NoPublish` stops after the check.
+`Release.ps1` sets the version, commits and tags it and pushes. GitHub then builds the release from that tag
+([`.github/workflows/release.yml`](.github/workflows/release.yml)), has SignPath sign `Messiah.exe` and
+`Messiah.Core.exe`, and puts the zip and `manifest.json` in a draft release. `Release.ps1` downloads them, checks every
+file against the manifest and signs `manifest.json` with the release key on the maintainer's computer; only
+`manifest.sig` goes to GitHub. GitHub checks it, builds the installer, has SignPath sign it and publishes the
+release. The notes are `dist\notes-<version>.md` if it exists, otherwise the commit titles since the last release.
+`-Local` builds, signs and checks everything on this computer and publishes nothing.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- The signed programs (`Messiah.exe`, `Messiah.Core.exe`, `Messiah-Setup-<version>.exe`) are built by GitHub Actions
+  from this repository's source, by the workflow in `.github/workflows/release.yml`. Nothing built elsewhere is signed.
+- Committers and reviewers: [fivekoto](https://github.com/fivekoto). Changes from anyone else come as pull requests
+  and are reviewed before they are merged.
+- Approvers: [fivekoto](https://github.com/fivekoto). Every signing request is approved by hand.
+- Privacy: this program will not transfer any information to other networked systems unless specifically requested
+  by the user or the person installing or operating it. What it contacts on its own, and how to turn each off, is
+  listed under [Privacy](#privacy).
+
+Besides the code signature, every release's `manifest.json` is signed with Messiah's own release key, and Messiah
+installs and updates only what that signature covers (see [Updates](#updates)).
 
 ## License
 

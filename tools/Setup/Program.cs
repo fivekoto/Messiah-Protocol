@@ -25,27 +25,14 @@ internal static class Program
 /// <summary>The signed release at the end of this file.</summary>
 internal sealed record Package(string Version, string Zip, long ZipAt, long ZipLength, byte[] Manifest, byte[] Sig, string CoreSha256, int Files)
 {
-    private const string Magic = "MSETUP01";
-    private const int FooterSize = 8 + 3 * 8;
     private const string CoreInZip = "Core/Messiah.Core.exe";
 
     /// <summary>Reads and checks the package: the signature, the manifest, the zip's hash. Throws at the first doubt.</summary>
     public static Package Open(string self)
     {
         using var f = File.OpenRead(self);
-        if (f.Length < FooterSize)
+        if (Messiah.Core.SetupFooter.Find(f) is not var (zipAt, zipLen, manLen, sigLen))
             throw new InvalidDataException(Ui.T("Инсталаторът е повреден: няма пакет.", "The installer is damaged: no package inside."));
-        f.Seek(-FooterSize, SeekOrigin.End);
-        var footer = new byte[FooterSize];
-        f.ReadExactly(footer);
-        if (Encoding.ASCII.GetString(footer, 0, 8) != Magic)
-            throw new InvalidDataException(Ui.T("Инсталаторът е повреден: няма пакет.", "The installer is damaged: no package inside."));
-        var zipLen = BitConverter.ToInt64(footer, 8);
-        var manLen = BitConverter.ToInt64(footer, 16);
-        var sigLen = BitConverter.ToInt64(footer, 24);
-        var zipAt = f.Length - FooterSize - sigLen - manLen - zipLen;
-        if (zipLen <= 0 || manLen is <= 0 or > 1 << 20 || sigLen is <= 0 or > 4096 || zipAt <= 0)
-            throw new InvalidDataException(Ui.T("Инсталаторът е повреден.", "The installer is damaged."));
         f.Seek(zipAt + zipLen, SeekOrigin.Begin);
         var manifest = new byte[manLen];
         f.ReadExactly(manifest);

@@ -17,8 +17,6 @@ namespace Messiah.Core;
 internal static class Setup
 {
     public const string ServiceName = "Messiah";
-    private const string Magic = "MSETUP01";
-    private const int FooterSize = 8 + 3 * 8;
     private const string RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Messiah";
     private static readonly string InstallDir = Updater.InstallDir;
@@ -39,18 +37,7 @@ internal static class Setup
         try
         {
             using var f = File.OpenRead(file);
-            if (f.Length < FooterSize)
-                return null;
-            f.Seek(-FooterSize, SeekOrigin.End);
-            var footer = new byte[FooterSize];
-            f.ReadExactly(footer);
-            if (Encoding.ASCII.GetString(footer, 0, 8) != Magic)
-                return null;
-            var zip = BitConverter.ToInt64(footer, 8);
-            var man = BitConverter.ToInt64(footer, 16);
-            var sig = BitConverter.ToInt64(footer, 24);
-            var zipAt = f.Length - FooterSize - sig - man - zip;
-            if (zip <= 0 || man is <= 0 or > 1 << 20 || sig is <= 0 or > 4096 || zipAt <= 0)
+            if (SetupFooter.Find(f) is not var (zipAt, zip, man, sig))
                 return null;
             f.Seek(zipAt + zip, SeekOrigin.Begin);
             var manifest = new byte[man];
@@ -84,10 +71,7 @@ internal static class Setup
                 z.CopyTo(o);
             o.Write(manifest);
             o.Write(sig);
-            o.Write(Encoding.ASCII.GetBytes(Magic));
-            o.Write(BitConverter.GetBytes(new FileInfo(zip).Length));
-            o.Write(BitConverter.GetBytes((long)manifest.Length));
-            o.Write(BitConverter.GetBytes((long)sig.Length));
+            o.Write(SetupFooter.Make(new FileInfo(zip).Length, manifest.Length, sig.Length));
         }
         Console.WriteLine($"{output} ({new FileInfo(output).Length / 1048576} MB), Messiah {m.Version}.");
         return 0;

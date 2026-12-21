@@ -1,0 +1,222 @@
+# Builds a Messiah release from the tagged source, on GitHub's own Windows machines, so that SignPath can sign it
+# (Messiah's code signing policy: see README). Release.ps1 starts it by pushing the tag v<version>.
+#
+#   build:     builds and checks everything, has SignPath sign Messiah.exe and Messiah.Core.exe, packs the zip and
+#              manifest.json and puts them in a draft release.
+#   installer: waits for manifest.sig, which the maintainer makes with the release key on their own computer (the key
+#              never comes here), checks it, builds Messiah-Setup-<version>.exe, has SignPath sign it, and publishes.
+#
+# Without the SignPath settings (repository variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG,
+# SIGNPATH_SIGNING_POLICY_SLUG and the secret SIGNPATH_API_TOKEN) the programs are published unsigned, as before.
+# Started by hand with a version, the result stays a draft: a test.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version for a test build (stays a draft)'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      signed: ${{ steps.version.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '${{ inputs.version }}' }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Not a version: $v" }
+          foreach ($p in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\Setup.csproj') {
+            $t = Get-Content $p -Raw
+            if ($env:GITHUB_REF_TYPE -eq 'tag' -and $t -notmatch "<Version>$([regex]::Escape($v))</Version>") { throw "$p does not say <Version>$v</Version>." }
+            [IO.File]::WriteAllText((Resolve-Path $p), ($t -replace '<Version>[^<]*</Version>', "<Version>$v</Version>"))
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "signed=$(if ('${{ vars.SIGNPATH_ORGANIZATION_ID }}') { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        shell: pwsh
+        run: ./Build.ps1
+
+      - name: Check every page of the window against the built guard
+        shell: pwsh
+        run: |
+          & core\publish\Messiah.Core.exe ui-check app\publish\ui
+          if ($LASTEXITCODE -ne 0) { throw 'The window check failed.' }
+
+      - name: Gather the programs to sign
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory unsigned\Core | Out-Null
+          Copy-Item app\publish\Messiah.exe unsigned\
+          Copy-Item core\publish\Messiah.Core.exe unsigned\Core\
+
+      - name: Upload the programs to sign
+        id: upload-programs
+        if: steps.version.outputs.signed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs-unsigned
+          path: unsigned/
+
+      - name: Sign the programs (SignPath)
+        if: steps.version.outputs.signed == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          artifact-configuration-slug: 'programs'
+          github-artifact-id: '${{ steps.upload-programs.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: 'signed'
+
+      - name: Put the signed programs in place
+        if: steps.version.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          foreach ($f in 'Messiah.exe', 'Core\Messiah.Core.exe') {
+            $s = Get-AuthenticodeSignature "signed\$f"
+            if ($s.Status -ne 'Valid') { throw "signed\$f is not validly signed: $($s.Status)" }
+          }
+          Copy-Item signed\Messiah.exe app\publish\Messiah.exe -Force
+          Copy-Item signed\Core\Messiah.Core.exe core\publish\Messiah.Core.exe -Force
+
+      - name: Pack the zip and manifest.json
+        shell: pwsh
+        run: |
+          dotnet run --project tools\Release -c Release -- package ${{ steps.version.outputs.version }} out
+          if ($LASTEXITCODE -ne 0) { throw 'Packing failed.' }
+          Copy-Item tools\Setup\publish\Messiah-Setup.exe out\installer-program.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: out/
+
+      - name: Draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          $existing = gh release view "v$v" --json isDraft 2>$null | ConvertFrom-Json
+          if ($existing -and -not $existing.isDraft) { throw "v$v is already published." }
+          if ($existing) { gh release delete "v$v" --yes }
+          gh release create "v$v" "out\Messiah-$v.zip" out\manifest.json --draft --target $env:GITHUB_SHA --title "Messiah $v" --notes "Built by GitHub from $env:GITHUB_SHA. Waiting for manifest.sig."
+          if ($LASTEXITCODE -ne 0) { throw 'The draft release was not created.' }
+
+  installer:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      V: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: out
+
+      - name: Wait for manifest.sig (made with the release key on the maintainer's computer)
+        shell: pwsh
+        run: |
+          $until = (Get-Date).AddMinutes(180)
+          while ((Get-Date) -lt $until) {
+            gh release download "v$env:V" --repo $env:GITHUB_REPOSITORY --pattern manifest.sig --dir out --clobber 2>$null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path out\manifest.sig)) { Write-Host 'manifest.sig is there.'; exit 0 }
+            Start-Sleep -Seconds 30
+          }
+          throw 'No manifest.sig within three hours.'
+
+      - name: Check the signature and every file
+        shell: pwsh
+        run: |
+          Expand-Archive "out\Messiah-$env:V.zip" guard
+          & guard\Core\Messiah.Core.exe verify out
+          if ($LASTEXITCODE -ne 0) { throw 'manifest.sig does not verify. Nothing is published.' }
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & guard\Core\Messiah.Core.exe make-setup out out\installer-program.exe
+          if ($LASTEXITCODE -ne 0) { throw 'The installer was not made.' }
+          New-Item -ItemType Directory installer | Out-Null
+          Move-Item "out\Messiah-Setup-$env:V.exe" installer\Messiah-Setup.exe
+          & guard\Core\Messiah.Core.exe check-setup installer\Messiah-Setup.exe
+          if ($LASTEXITCODE -ne 0) { throw 'The installer does not verify.' }
+
+      - name: Upload the installer to sign
+        id: upload-installer
+        if: needs.build.outputs.signed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-unsigned
+          path: installer/
+
+      - name: Sign the installer (SignPath)
+        if: needs.build.outputs.signed == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}'
+          artifact-configuration-slug: 'installer'
+          github-artifact-id: '${{ steps.upload-installer.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: 'signed'
+
+      - name: Check the signed installer
+        if: needs.build.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature signed\Messiah-Setup.exe
+          if ($s.Status -ne 'Valid') { throw "The installer is not validly signed: $($s.Status)" }
+          & guard\Core\Messiah.Core.exe check-setup signed\Messiah-Setup.exe
+          if ($LASTEXITCODE -ne 0) { throw 'The signed installer does not verify.' }
+          Copy-Item signed\Messiah-Setup.exe installer\Messiah-Setup.exe -Force
+
+      - name: Add the installer and publish
+        shell: pwsh
+        run: |
+          Copy-Item installer\Messiah-Setup.exe "installer\Messiah-Setup-$env:V.exe"
+          gh release upload "v$env:V" "installer\Messiah-Setup-$env:V.exe" --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'The installer was not uploaded.' }
+          if ($env:GITHUB_REF_TYPE -ne 'tag') {
+            Write-Host 'A test build: the release stays a draft.'
+            exit 0
+          }
+          gh release edit "v$env:V" --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'The release was not published.' }

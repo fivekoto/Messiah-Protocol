@@ -1,82 +1,107 @@
-﻿# Makes a signed release and publishes it. Run it from the Messiah folder with the release key at hand:
+﻿# Makes a release. Run it from the Messiah folder with the release key at hand:
 #   powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\messiah-release.key
-# It sets the version in both projects, builds, packs, signs and checks the signature, then commits the
-# version, tags it, pushes and creates the GitHub release with the three files (needs gh, signed in).
+#
+# GitHub builds the release from the tagged source (.github\workflows\release.yml), so SignPath can sign the programs.
+# The release key never leaves this computer: GitHub only gets manifest.sig. In order:
+#   1. sets the version in the projects, commits it, tags v<version> and pushes: GitHub starts building;
+#   2. waits for the draft release (SignPath asks you to approve signing the programs);
+#   3. downloads the zip and manifest.json, checks that every file matches and signs manifest.json here;
+#   4. uploads manifest.sig and the notes; GitHub checks it, builds the installer (SignPath asks again) and publishes;
+#   5. keeps the installer only on the newest release and only the last 5 releases (tags stay).
 # The notes come from dist\notes-<version>.md, or from the commit titles since the last release.
-# Before signing, every page of the window is opened against the built guard (Messiah.Core.exe ui-check):
-# an error stops the release.
-# -NoPublish stops after the check, for a release made by hand.
+# -Local builds, signs and checks everything on this computer and publishes nothing (unsigned programs), for a test.
 param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
   [Parameter(Mandatory)][string]$Key,
-  [switch]$NoPublish
+  [switch]$Local
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+$projects = 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\Setup.csproj'
 
 if (-not (Test-Path $Key)) { throw "The key file $Key is not there." }
 if ((Get-Content core\UpdateKey.cs -Raw) -match 'Public = ""') { throw 'core\UpdateKey.cs has no key. Make one first: dotnet run --project tools\Release -- keygen <key file>' }
 if (git status --porcelain) { throw 'There are uncommitted changes. Commit them first: a release is built from committed code.' }
 if (git tag --list "v$Version") { throw "v$Version is already released." }
-if (-not $NoPublish -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh (GitHub CLI) is needed to publish. Or run with -NoPublish.' }
+if (-not $Local -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh (GitHub CLI) is needed. Or run with -Local for a test.' }
 
-foreach ($project in 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\Setup.csproj') {
+foreach ($project in $projects) {
   $text = Get-Content $project -Raw
-  $text = $text -replace '<Version>[^<]*</Version>', "<Version>$Version</Version>"
-  [IO.File]::WriteAllText((Resolve-Path $project), $text)
-}
-& (Join-Path $PSScriptRoot 'Build.ps1')
-# Before the key is asked for: the built guard answers every page of the built window, in a hidden browser.
-$ui = if (Test-Path app\publish\ui\index.html) { 'app\publish\ui' } else { 'app\ui' }
-& core\publish\Messiah.Core.exe ui-check $ui
-if ($LASTEXITCODE -ne 0) {
-  git checkout -- core\Messiah.Core.csproj app\Messiah.App.csproj tools\Setup\Setup.csproj
-  throw 'The window check failed (see above). Nothing was signed or published.'
+  [IO.File]::WriteAllText((Resolve-Path $project), ($text -replace '<Version>[^<]*</Version>', "<Version>$Version</Version>"))
 }
 $out = Join-Path $PSScriptRoot "dist\$Version"
-dotnet run --project tools\Release -c Release -- pack $Key $Version $out
-if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }
-& core\publish\Messiah.Core.exe verify $out
-if ($LASTEXITCODE -ne 0) { throw 'The release does not verify.' }
-# The installer: the guard with the signed release at its end. It checks itself the way it will check before installing.
-dotnet publish tools\Setup -c Release --nologo -v q
-if ($LASTEXITCODE -ne 0) { throw 'The installer did not build.' }
-& core\publish\Messiah.Core.exe make-setup $out tools\Setup\publish\Messiah-Setup.exe
-if ($LASTEXITCODE -ne 0) { throw 'The installer was not made.' }
-$setup = "$out\Messiah-Setup-$Version.exe"
-& core\publish\Messiah.Core.exe check-setup $setup
-if ($LASTEXITCODE -ne 0) { throw 'The installer does not verify.' }
 
-Write-Host ''
-Write-Host "Signed and checked: $out" -ForegroundColor Green
-if ($NoPublish) {
-  Write-Host 'Next, by hand:'
-  Write-Host "  git commit -am `"Version $Version`"; git tag v$Version; git push origin main v$Version"
-  Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" `"$setup`" --title `"Messiah $Version`" --notes-file <notes.md>"
+if ($Local) {
+  try {
+    & (Join-Path $PSScriptRoot 'Build.ps1')
+    & core\publish\Messiah.Core.exe ui-check app\publish\ui
+    if ($LASTEXITCODE -ne 0) { throw 'The window check failed (see above).' }
+    dotnet run --project tools\Release -c Release -- pack $Key $Version $out
+    if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }
+    & core\publish\Messiah.Core.exe verify $out
+    if ($LASTEXITCODE -ne 0) { throw 'The release does not verify.' }
+    & core\publish\Messiah.Core.exe make-setup $out tools\Setup\publish\Messiah-Setup.exe
+    if ($LASTEXITCODE -ne 0) { throw 'The installer was not made.' }
+    & core\publish\Messiah.Core.exe check-setup "$out\Messiah-Setup-$Version.exe"
+    if ($LASTEXITCODE -ne 0) { throw 'The installer does not verify.' }
+    Write-Host "Built, signed and checked here (programs not code-signed): $out" -ForegroundColor Green
+  }
+  finally { git checkout -- $projects }
   return
 }
 
+$repo = gh repo view --json nameWithOwner -q .nameWithOwner
 $notes = Join-Path $PSScriptRoot "dist\notes-$Version.md"
 if (-not (Test-Path $notes)) {
   $previous = try { git describe --tags --abbrev=0 2>$null } catch { $null }
   $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
   $titles = git log $range --no-merges --format='- %s' | Where-Object { $_ -notmatch '^- Version \d' }
+  New-Item -ItemType Directory -Force (Split-Path $notes) | Out-Null
   [IO.File]::WriteAllLines($notes, [string[]](@($titles) + '' + 'Every file is listed with its SHA-256 in `manifest.json`, signed in `manifest.sig`.'))
 }
+
+# 1. The version, as GitHub will build it.
 git commit -qam "Version $Version"
 if ($LASTEXITCODE -ne 0) { throw 'Could not commit the version.' }
 git tag "v$Version"
 git push -q origin main "v$Version"
-if ($LASTEXITCODE -ne 0) { throw 'Could not push. The version is committed and tagged here: push it, then create the release by hand.' }
-$repo = gh repo view --json nameWithOwner -q .nameWithOwner
-gh release create "v$Version" "$out\Messiah-$Version.zip" "$out\manifest.json" "$out\manifest.sig" $setup --repo $repo --title "Messiah $Version" --notes-file $notes
-if ($LASTEXITCODE -ne 0) { throw 'The release was not created. The tag is pushed: create it by hand with gh release create.' }
+if ($LASTEXITCODE -ne 0) { throw "Could not push. The version is committed and tagged here: push it (git push origin main v$Version)." }
+Write-Host "Pushed v$Version. GitHub is building it: https://github.com/$repo/actions" -ForegroundColor Green
 
-# Only the newest release carries the installer (Messiah-Setup-<version>.exe, on https://github.com/<repo>/releases/latest),
+# 2. The draft release with the zip and manifest.json.
+Write-Host 'Waiting for the build (10-20 minutes). If SignPath asks, approve signing Messiah.exe and Messiah.Core.exe.'
+$ErrorActionPreference = 'Continue'
+$deadline = (Get-Date).AddHours(3)
+do {
+  Start-Sleep -Seconds 30
+  $assets = (gh release view "v$Version" --repo $repo --json assets 2>$null | ConvertFrom-Json).assets.name
+  $state = gh run list --repo $repo --workflow release.yml --branch "v$Version" --json conclusion -q '.[0].conclusion' 2>$null
+  if ($state -in 'failure', 'cancelled') { throw "The build on GitHub failed: https://github.com/$repo/actions" }
+} until ((@($assets) -contains 'manifest.json') -or (Get-Date) -gt $deadline)
+$ErrorActionPreference = 'Stop'
+if (@($assets) -notcontains 'manifest.json') { throw 'No draft release after three hours.' }
+
+# 3. What GitHub built, checked file by file, and signed here.
+Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
+gh release download "v$Version" --repo $repo --pattern manifest.json --pattern "Messiah-$Version.zip" --dir $out
+if ($LASTEXITCODE -ne 0) { throw 'Could not download the draft release.' }
+dotnet run --project tools\Release -c Release -- sign $Key $out $Version
+if ($LASTEXITCODE -ne 0) { throw 'Not signed (see above). Nothing is published; the draft release stays on GitHub.' }
+
+# 4. GitHub takes it from here.
+gh release edit "v$Version" --repo $repo --notes-file $notes | Out-Null
+gh release upload "v$Version" "$out\manifest.sig" --repo $repo --clobber
+if ($LASTEXITCODE -ne 0) { throw 'manifest.sig was not uploaded.' }
+Write-Host 'manifest.sig is on GitHub. Waiting for the installer; if SignPath asks, approve signing Messiah-Setup.exe.'
+$run = gh run list --repo $repo --workflow release.yml --branch "v$Version" --json databaseId -q '.[0].databaseId'
+gh run watch $run --repo $repo --exit-status --interval 30 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "The release did not finish on GitHub: https://github.com/$repo/actions/runs/$run" }
+
+# 5. Only the newest release carries the installer (Messiah-Setup-<version>.exe, on https://github.com/<repo>/releases/latest),
 # and only the last 5 releases are kept: the updater needs only the newest; the others are for going back. Tags stay.
 # gh writes to the error stream when something is not there; that must not stop the script after the release is out.
 $ErrorActionPreference = 'Continue'
-$tags = @((gh release list --repo $repo --limit 200 --json tagName,createdAt | ConvertFrom-Json) | Sort-Object createdAt -Descending | ForEach-Object tagName)
+$tags = @((gh release list --repo $repo --limit 200 --exclude-drafts --json tagName,createdAt | ConvertFrom-Json) | Sort-Object createdAt -Descending | ForEach-Object tagName)
 foreach ($tag in $tags | Where-Object { $_ -ne "v$Version" }) {
   $assets = (gh release view $tag --repo $repo --json assets | ConvertFrom-Json).assets.name
   foreach ($asset in @($assets) | Where-Object { $_ -like 'Messiah-Setup*.exe' }) {

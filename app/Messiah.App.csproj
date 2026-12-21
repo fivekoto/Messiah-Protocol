@@ -9,6 +9,8 @@
     <ApplicationIcon>..\assets\messiah.ico</ApplicationIcon>
     <AssemblyName>Messiah</AssemblyName>
     <RootNamespace>Messiah.App</RootNamespace>
+    <Product>Messiah</Product>
+    <Company>Messiah Protocol</Company>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>2.0.9</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

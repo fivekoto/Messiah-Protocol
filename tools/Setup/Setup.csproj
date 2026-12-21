@@ -22,6 +22,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\core\UpdateKey.cs" Link="UpdateKey.cs" />
+    <Compile Include="..\..\core\SetupFooter.cs" Link="SetupFooter.cs" />
   </ItemGroup>
   <!-- It runs once: a compressed single file is the smaller download. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
