@@ -308,6 +308,8 @@ pre.story { white-space: pre-wrap; word-break: break-all; background: var(--soft
 .device + .device { border-top: 1px solid var(--line); }
 .device.router strong { color: var(--accent); }
 .device.away { opacity: .6; }
+.device .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.device .who strong, .device .who span { overflow-wrap: anywhere; }
 
 /* --- Settings ------------------------------------------------------------------------------------- */
 

@@ -44,6 +44,9 @@ internal sealed class MainForm : Form
         Size = new Size(1200, 800);
         MinimumSize = new Size(880, 600);
         StartPosition = FormStartPosition.CenterScreen;
+        // Its normal size stays 1200x800 for when it is restored; it opens at full size.
+        if (!startHidden)
+            WindowState = FormWindowState.Maximized;
         LoadSettings();
         Icon = MakeIcon("ok");
 
@@ -116,9 +119,10 @@ internal sealed class MainForm : Form
 
     private async void ShowWindow()
     {
+        // Opened from the icon (or at the first start): full size. Already open: brought to the front as it is.
+        if (!Visible || WindowState == FormWindowState.Minimized)
+            WindowState = FormWindowState.Maximized;
         Show();
-        if (WindowState == FormWindowState.Minimized)
-            WindowState = FormWindowState.Normal;
         Activate();
         await OpenScreens();
     }

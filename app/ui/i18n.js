@@ -245,6 +245,9 @@ window.DICT = {
     "devices.random": "сменящ се адрес",
     "devices.empty": "Още няма видени устройства.",
     "devices.unknown": "Непознат производител",
+    "devices.nameFrom.mdns": "Името, което устройството съобщава за себе си (mDNS). Всяко устройство може да си даде всякакво име.",
+    "devices.nameFrom.netbios": "Името на компютъра, което устройството съобщава (NetBIOS). Всяко устройство може да си даде всякакво име.",
+    "devices.nameFrom.dns": "Името, което рутерът знае за този адрес (DNS).",
 
     "settings.rules": "Правила",
     "settings.guards": "Защитени папки",
@@ -603,6 +606,9 @@ window.DICT = {
     "devices.random": "changing address",
     "devices.empty": "No devices seen yet.",
     "devices.unknown": "Unknown maker",
+    "devices.nameFrom.mdns": "The name the device gives itself (mDNS). Any device can call itself anything.",
+    "devices.nameFrom.netbios": "The computer name the device gives (NetBIOS). Any device can call itself anything.",
+    "devices.nameFrom.dns": "The name the router knows for this address (DNS).",
 
     "settings.rules": "Rules",
     "settings.guards": "Guarded folders",

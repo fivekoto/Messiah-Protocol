@@ -44,6 +44,7 @@ internal sealed class CoreService : BackgroundService
             new RootCertWatcher(bus), new ExtensionWatcher(bus),
         };
         updater = new Updater(bus, store, () => config);
+        DeviceNames.Load(store);
         FileCheck.Start(bus);
         api = new Api(this, store, bus, etw, watchers, updater);
     }

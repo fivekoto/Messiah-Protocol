@@ -51,6 +51,8 @@ internal static class Program
 
         if (args.Length == 1 && args[0] == "camera-db")
             return CameraDb();
+        if (args.Length == 1 && args[0] == "device-names")
+            return DeviceNames.List();
         if (args.Length == 2 && args[0] == "agent-files")
             return AgentFiles.Scan(args[1]);
         if (args.Length == 2 && args[0] == "verify")

@@ -127,13 +127,7 @@ internal sealed class LanWatcher : Watcher
             return;
         var net = key[..key.LastIndexOf('|')];
         var mac = key[(key.LastIndexOf('|') + 1)..];
-        string name;
-        try
-        {
-            var lookup = Dns.GetHostEntryAsync(value);
-            name = lookup.Wait(TimeSpan.FromSeconds(2)) ? lookup.Result.HostName : "";
-        }
-        catch { name = ""; }
+        var name = DeviceNames.Now(mac, value) ?? "";
         var random = (Convert.ToByte(mac[..2], 16) & 2) != 0;
         Bus.Raise(new Signal
         {

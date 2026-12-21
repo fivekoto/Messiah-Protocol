@@ -264,16 +264,20 @@ internal sealed class Api
         var since = store.SeenWith("lan|").ToDictionary(r => ((string)r["key"]!)[4..], r => (string?)r["since"]);
         var nets = now.Keys.Select(k => k[..k.LastIndexOf('|')]).Concat(routers.Keys.Where(k => k.StartsWith("router|")).Select(k => k.Split('|')[1])).Distinct().ToList();
         var list = new List<object>();
+        // Names of the devices here now: what is remembered at once, the rest is asked in the background.
+        var looking = DeviceNames.Refresh(now.Where(kv => nets.Contains(kv.Key[..kv.Key.LastIndexOf('|')]))
+            .Select(kv => (kv.Key[(kv.Key.LastIndexOf('|') + 1)..], kv.Value)));
         foreach (var key in since.Keys.Concat(now.Keys).Distinct())
         {
             var net = key[..key.LastIndexOf('|')];
             if (!nets.Contains(net))
                 continue; // only the networks you are on now
             var mac = key[(key.LastIndexOf('|') + 1)..];
+            var (name, how) = DeviceNames.Get(mac);
             list.Add(new
             {
                 Net = net, Mac = mac, Ip = now.GetValueOrDefault(key), Online = now.ContainsKey(key),
-                Maker = Oui.Maker(mac), Since = since.GetValueOrDefault(key),
+                Maker = Oui.Maker(mac), Name = name, NameFrom = how, Since = since.GetValueOrDefault(key),
                 Normal = store.IsNormal("lan-device|" + key),
             });
         }
@@ -282,7 +286,7 @@ internal sealed class Api
             var p = kv.Key.Split('|');
             return new { Net = p[1], Ip = p[2], Mac = kv.Value, Maker = Oui.Maker(kv.Value) };
         });
-        return new { Networks = nets, Routers = gateways, Devices = list };
+        return new { Networks = nets, Routers = gateways, Devices = list, Looking = looking };
     }
 
     private static long Long(JsonObject a, string name, long fallback = 0) =>

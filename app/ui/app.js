@@ -618,9 +618,12 @@ function renderAdvice(text) {
 
 // --- Devices -------------------------------------------------------------------------------------------------
 
-async function viewDevices(box) {
+async function viewDevices(box, opts) {
   box.append(el("p", { class: "help", text: t("devices.help") }));
   const d = await call("devices");
+  // Names are asked in the background: look again once, a few seconds later, while this screen is open.
+  if (d.looking && !opts.again)
+    setTimeout(() => { if (current === "devices" && box.isConnected) show("devices", { again: true }); }, 5000);
   for (const net of d.networks) {
     box.append(el("h2", { text: net }));
     const routers = d.routers.filter(r => r.net === net);
@@ -629,7 +632,9 @@ async function viewDevices(box) {
       el("strong", { text: t("devices.router") }), el("span", { text: r.ip }), el("span", { class: "muted mono", text: r.mac }), el("span", { class: "muted", text: r.maker || "" })));
     for (const x of devices)
       items.push(el("li", { class: "device" + (x.online ? "" : " away") },
-        el("strong", { text: x.maker || t("devices.unknown") }),
+        el("div", { class: "who" },
+          el("strong", { text: x.name || x.maker || t("devices.unknown"), title: x.name ? t("devices.nameFrom." + x.nameFrom) : "" }),
+          x.name ? el("span", { class: "muted", text: x.maker || t("devices.unknown") }) : null),
         el("span", { text: x.ip || "" }),
         el("span", { class: "muted mono", text: x.mac }),
         el("span", { class: "muted", text: (x.online ? t("devices.online") : t("devices.offline")) + (x.since ? " · " + t("devices.since", { d: day(x.since) }) : "") })));
@@ -1235,7 +1240,7 @@ const Demo = {
           { where: "140.82.121.6:443", name: "api.github.com", bytes: 6000 }, { where: "104.18.28.234:443", name: "grok.com", bytes: 4000 }, { where: "104.18.29.234:443", name: "grok.com", bytes: 3000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
         secretList: ["<Документи>\\Проекти\\.env (файл с ключове (.env))"], changedFolders: "", deletedFolders: "", children: [{ pid: 9150, name: "git.exe" }] }),
       devices: () => ({ networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "TP-LINK TECHNOLOGIES" }],
-        devices: [{ net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-02", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", since: this.ago(2000) },
+        devices: [{ net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-02", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", name: "Living-room-TV", nameFrom: "mdns", since: this.ago(2000) },
                   { net: "Wi-Fi „Вкъщи“", mac: "02-00-5E-10-00-03", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", since: this.ago(30) },
                   { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, maker: null, since: this.ago(5000) }] }),
       startup: () => {
