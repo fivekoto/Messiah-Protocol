@@ -1,4 +1,4 @@
-# Makes a signed release and publishes it. Run it from the Messiah folder with the release key at hand:
+﻿# Makes a signed release and publishes it. Run it from the Messiah folder with the release key at hand:
 #   powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\messiah-release.key
 # It sets the version in both projects, builds, packs, signs and checks the signature, then commits the
 # version, tags it, pushes and creates the GitHub release with the three files (needs gh, signed in).
@@ -38,13 +38,18 @@ dotnet run --project tools\Release -c Release -- pack $Key $Version $out
 if ($LASTEXITCODE -ne 0) { throw 'Signing failed.' }
 & core\publish\Messiah.Core.exe verify $out
 if ($LASTEXITCODE -ne 0) { throw 'The release does not verify.' }
+# The installer: the guard with the signed release at its end. It checks itself the way it will check before installing.
+& core\publish\Messiah.Core.exe make-setup $out
+if ($LASTEXITCODE -ne 0) { throw 'The installer was not made.' }
+& "$out\Messiah-Setup.exe" --check
+if ($LASTEXITCODE -ne 0) { throw 'The installer does not verify.' }
 
 Write-Host ''
 Write-Host "Signed and checked: $out" -ForegroundColor Green
 if ($NoPublish) {
   Write-Host 'Next, by hand:'
   Write-Host "  git commit -am `"Version $Version`"; git tag v$Version; git push origin main v$Version"
-  Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" --title `"Messiah $Version`" --notes-file <notes.md>"
+  Write-Host "  gh release create v$Version `"$out\Messiah-$Version.zip`" `"$out\manifest.json`" `"$out\manifest.sig`" `"$out\Messiah-Setup.exe`" --title `"Messiah $Version`" --notes-file <notes.md>"
   return
 }
 
@@ -61,7 +66,18 @@ git tag "v$Version"
 git push -q origin main "v$Version"
 if ($LASTEXITCODE -ne 0) { throw 'Could not push. The version is committed and tagged here: push it, then create the release by hand.' }
 $repo = gh repo view --json nameWithOwner -q .nameWithOwner
-gh release create "v$Version" "$out\Messiah-$Version.zip" "$out\manifest.json" "$out\manifest.sig" --repo $repo --title "Messiah $Version" --notes-file $notes
+gh release create "v$Version" "$out\Messiah-$Version.zip" "$out\manifest.json" "$out\manifest.sig" "$out\Messiah-Setup.exe" --repo $repo --title "Messiah $Version" --notes-file $notes
 if ($LASTEXITCODE -ne 0) { throw 'The release was not created. The tag is pushed: create it by hand with gh release create.' }
+
+# Only the newest release carries the installer (https://github.com/<repo>/releases/latest/download/Messiah-Setup.exe),
+# and only the last 5 releases are kept: the updater needs only the newest; the others are for going back. Tags stay.
+$tags = @(gh release list --repo $repo --limit 200 --json tagName,createdAt -q 'sort_by(.createdAt) | reverse | .[].tagName')
+foreach ($tag in $tags | Where-Object { $_ -ne "v$Version" }) {
+  gh release delete-asset $tag Messiah-Setup.exe --repo $repo --yes 2>$null | Out-Null
+}
+foreach ($tag in $tags | Select-Object -Skip 5) {
+  gh release delete $tag --repo $repo --yes
+  if ($LASTEXITCODE -eq 0) { Write-Host "Removed the old release $tag (its tag stays)." }
+}
 Write-Host ''
 Write-Host "Released: https://github.com/$repo/releases/tag/v$Version" -ForegroundColor Green

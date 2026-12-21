@@ -309,7 +309,7 @@ internal sealed class Updater
     /// Unpacks a release into an empty folder: the zip must match the signed manifest, hold only the files it
     /// lists, and every file must match its hash. Throws at the first difference.
     /// </summary>
-    private static void Unpack(UpdateManifest m, string zip, string into)
+    internal static void Unpack(UpdateManifest m, string zip, string into)
     {
         if (!Sha256(zip).Equals(m.ZipSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Сваленият файл не съвпада с подписаното издание. Нищо не е инсталирано.");
@@ -485,7 +485,7 @@ internal sealed class Updater
     }
 
     /// <summary>Copies a whole install layout. Files in use are renamed out of the way first (*.old-...).</summary>
-    private static void Copy(string from, string to, Action<string> log)
+    internal static void Copy(string from, string to, Action<string> log)
     {
         var stamp = DateTime.Now.Ticks;
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))

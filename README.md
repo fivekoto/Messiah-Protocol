@@ -61,21 +61,33 @@ The **Windows** page shows:
 - [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) to build
 - Microsoft Edge WebView2 Runtime (already part of Windows 11)
 
-## Build and install
+## Install
+
+Download **[Messiah-Setup.exe](https://github.com/fivekoto/Messiah-Protocol/releases/latest/download/Messiah-Setup.exe)**
+(always the newest release) and run it. It asks for administrator rights, checks that the package inside is signed
+with Messiah's release key and that every file matches, then puts the guard and the window in
+`C:\Program Files\Messiah`, registers the service "Messiah", starts the window at sign-in and adds Messiah to
+Installed apps. Running a newer installer over an installed Messiah updates it; data and settings stay.
+
+The installer is not signed with a code-signing certificate, so Windows SmartScreen may say "Windows protected your
+PC": choose **More info → Run anyway**. To check the installer without installing:
+
+```powershell
+.\Messiah-Setup.exe --check
+```
+
+To remove Messiah, use **Installed apps** (or `"C:\Program Files\Messiah\Core\Messiah.Core.exe" uninstall`). It
+asks whether to delete Messiah's data in `C:\ProgramData\Messiah`; by default the data stays. Programs whose internet
+Messiah cut get it back; entries turned off with "Do not start it" stay off (Windows' Task Manager turns them on).
+
+## Build from source
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File Build.ps1
 powershell -ExecutionPolicy Bypass -File core\Install-Service.ps1
 ```
 
-The installer asks for administrator rights. It puts the guard and the window in `C:\Program Files\Messiah`,
-registers the service "Messiah" and starts the window at sign-in. Run it again to update.
-
-To remove (your data stays in `C:\ProgramData\Messiah`):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File core\Install-Service.ps1 -Remove
-```
+`Install-Service.ps1` installs what `Build.ps1` built (run it again to update; `-Remove` removes it, data stays).
 
 The window is in Bulgarian and English.
 
@@ -104,7 +116,8 @@ To check the agent files of a repository you just cloned, before an agent reads 
 & "C:\Program Files\Messiah\Core\Messiah.Core.exe" agent-files <folder>
 ```
 
-Releases are for updating an installed Messiah. For now the first install is from source, as above.
+Each release holds the zip, `manifest.json`, `manifest.sig` and, on the newest one, `Messiah-Setup.exe`. The last
+five releases are kept.
 
 ## Tests
 

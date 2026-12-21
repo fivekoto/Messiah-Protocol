@@ -69,6 +69,7 @@ internal sealed class CoreService : BackgroundService
                  (bus.Learning ? $" · учи кое е нормално ({config.LearningDays} дни от инсталирането)" : ""));
         CheckLastStop();
         CheckRulesOff();
+        Setup.RegisterIfInstalled();
         store.SetState("cleanStop", "0");
         guard.PlantBait();
 
