@@ -13,53 +13,72 @@ internal static class NoStart
 {
     private const string Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
 
-    private sealed record Undo(string Kind, string Where, string Name, string? Before);
+    internal sealed record Undo(string Kind, string Where, string Name, string? Before);
 
     public static object Do(long signalId, Store store, SignalBus bus)
     {
         var s = store.SignalById(signalId) ?? throw new InvalidOperationException("Няма такъв сигнал.");
-        if (s["kind"] as string != "autorun" || s["key"] is not string key)
+        if (s["kind"] as string != "autorun" || s["key"] is not string key || !key.StartsWith("autorun|"))
             throw new InvalidOperationException("Това не е запис за старт с Windows.");
-        var parts = key.Split('|');
-        // autorun|run|<hive>\<path>|<value name>|<command>, autorun|startup|<file>|…, autorun|task|<file>|…, autorun|service|<name>|…
-        var kind = parts.Length > 2 ? parts[1] : "";
-        Undo undo;
-        string label;
-        switch (kind)
-        {
-            case "run" when parts.Length > 3 && parts[2].EndsWith(@"\Run", StringComparison.OrdinalIgnoreCase) && !parts[2].Contains(@"\Policies\", StringComparison.OrdinalIgnoreCase):
-            {
-                var hive = parts[2][..parts[2].IndexOf('\\')];
-                undo = new Undo("approved", hive + "|Run", parts[3], null);
-                label = $"старт на „{parts[3]}“";
-                break;
-            }
-            case "startup" when parts.Length > 2:
-            {
-                var file = parts[2];
-                var person = People.Profiles.FirstOrDefault(p => file.StartsWith(p.Home + "\\", StringComparison.OrdinalIgnoreCase));
-                undo = new Undo("approved", (person?.Sid ?? "HKLM") + "|StartupFolder", Path.GetFileName(file), null);
-                label = $"старт на „{Path.GetFileName(file)}“ от папката Startup";
-                break;
-            }
-            case "task" when parts.Length > 2:
-                undo = new Undo("task", "", "\\" + parts[2], null);
-                label = $"планирана задача „{parts[2]}“";
-                break;
-            case "service" when parts.Length > 2:
-                undo = new Undo("service", "", parts[2], null);
-                label = $"услуга „{parts[2]}“";
-                break;
-            default:
-                throw new InvalidOperationException("Този запис не може да се изключи, без да се изтрие. Премахни го ръчно, ако не ти трябва.");
-        }
-        if (store.Measures(true).Any(m => (string?)m["kind"] == "nostart" && (string?)m["detail"] == label))
+        return DoEntry(key["autorun|".Length..], store, bus);
+    }
+
+    /// <summary>
+    /// The same from the Windows page: an entry as the page names it (run|&lt;hive&gt;\&lt;path&gt;|&lt;name&gt;,
+    /// startup|&lt;file&gt;, task|&lt;name&gt;, service|&lt;name&gt;; anything after is ignored).
+    /// </summary>
+    public static object DoEntry(string entry, Store store, SignalBus bus)
+    {
+        var plan = Plan(entry) ?? throw new InvalidOperationException("Този запис не може да се изключи, без да се изтрие. Премахни го ръчно, ако не ти трябва.");
+        if (MeasureFor(store, plan.Label) != null)
             throw new InvalidOperationException("Вече е изключен.");
-        undo = Apply(undo, on: false);
-        var id = store.AddMeasure("nostart", JsonSerializer.Serialize(undo), label);
-        bus.Info($"Изключен {label} (мярка #{id}).");
+        var undo = Apply(plan.Undo, on: false);
+        var id = store.AddMeasure("nostart", JsonSerializer.Serialize(undo), plan.Label);
+        bus.Info($"Изключен {plan.Label} (мярка #{id}).");
         return id;
     }
+
+    /// <summary>The measure that keeps this label off, if there is one: what "turn it back on" undoes.</summary>
+    public static long? MeasureFor(Store store, string label) =>
+        store.Measures(true).Where(m => (string?)m["kind"] == "nostart" && (string?)m["detail"] == label).Select(m => (long?)m["id"]).FirstOrDefault();
+
+    /// <summary>What turning this entry off would do, and its name for the measures list; null if it cannot be turned off.</summary>
+    public static (Undo Undo, string Label)? Plan(string entry)
+    {
+        var parts = entry.Split('|');
+        var kind = parts[0];
+        if (parts.Length < 2 || parts[1].Length == 0)
+            return null;
+        switch (kind)
+        {
+            case "run" when parts.Length > 2 && parts[1].EndsWith(@"\Run", StringComparison.OrdinalIgnoreCase) && !parts[1].Contains(@"\Policies\",StringComparison.OrdinalIgnoreCase):
+                if (IsOwn(parts[2]))
+                    return null;
+                return (new Undo("approved", parts[1][..parts[1].IndexOf('\\')] + "|Run", parts[2], null), $"старт на „{parts[2]}“");
+            case "startup":
+            {
+                var file = parts[1];
+                if (IsOwn(Path.GetFileNameWithoutExtension(file)))
+                    return null;
+                var person = People.Profiles.FirstOrDefault(p => file.StartsWith(p.Home + "\\", StringComparison.OrdinalIgnoreCase));
+                return (new Undo("approved", (person?.Sid ?? "HKLM") + "|StartupFolder", Path.GetFileName(file), null),
+                        $"старт на „{Path.GetFileName(file)}“ от папката Startup");
+            }
+            case "task":
+                // Windows' own tasks stay as they are: turning them off breaks updates and maintenance.
+                if (parts[1].StartsWith(@"Microsoft\Windows\", StringComparison.OrdinalIgnoreCase) || IsOwn(parts[1]))
+                    return null;
+                return (new Undo("task", "", "\\" + parts[1], null), $"планирана задача „{parts[1]}“");
+            case "service":
+                if (IsOwn(parts[1]))
+                    return null;
+                return (new Undo("service", "", parts[1], null), $"услуга „{parts[1]}“");
+            default:
+                return null;
+        }
+    }
+
+    private static bool IsOwn(string name) => name.Contains("Messiah", StringComparison.OrdinalIgnoreCase);
 
     public static void Revert(string target)
     {

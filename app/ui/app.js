@@ -797,6 +797,14 @@ function openStartItem(i, d) {
   if (i.signal) actions.append(btn("", "bell", t("startup.toSignal"), () => openSignal(i.signal)));
   const checked = el("div");
   if (i.file && i.file.includes("\\") && !i.missing && status && status.fileCheck) actions.append(checkFileButton(i.file, checked));
+  const again = async () => { const fresh = await call("startup"); const now = fresh.items.find(x => x.key === i.key); show("startup", { tab: "start" }); if (now) openStartItem(now, fresh); };
+  if (i.canOff) actions.append(btn("danger", "power", t("act.noStart"), async () => {
+    if (!await ask(t("confirm.startOff", { name: i.name }) + (i.group === "service" ? " " + t("confirm.startOffService") : ""), t("act.noStart"))) return;
+    try { await call("startup.off", { key: i.key }); toast(t("done.noStart")); await again(); } catch (e) { fail(e); }
+  }));
+  if (i.measure) actions.append(btn("", "history", t("act.startOn"), async () => {
+    try { await call("unblock", { id: i.measure }); toast(t("done.startOn")); await again(); } catch (e) { fail(e); }
+  }));
   openDrawer(el("div", { class: "detail" },
     el("div", { class: "tag " + ["gray", "yellow", "red"][i.level || 0] }, icon("power"), i.where),
     el("h2", { text: i.name }),
@@ -810,7 +818,7 @@ function openStartItem(i, d) {
       el("dt", { text: t("startup.seenSince") }), el("dd", { text: sinceText(i, d) }),
       i.changed && i.changed !== i.since ? [el("dt", { text: t("startup.changed") }), el("dd", { text: when(i.changed) })] : null),
     actions, checked,
-    el("p", { class: "muted small", text: t("startup.readOnly") })));
+    el("p", { class: "muted small", text: i.measure ? t("startup.offByMessiah") : i.canOff ? t("startup.canOff") : i.windows ? t("startup.windowsOwn") : !i.on ? t("startup.offElsewhere") : t("startup.cannotOff") })));
 }
 
 function openSetting(x) {
@@ -827,7 +835,7 @@ function openSetting(x) {
       el("dt", { text: t("startup.value") }), el("dd", { class: "mono", text: x.value }),
       el("dt", { text: t("startup.seenSince") }), el("dd", { text: sinceText(x) })),
     actions,
-    el("p", { class: "muted small", text: t("startup.readOnly") })));
+    el("p", { class: "muted small", text: t("startup.settingReadOnly") })));
 }
 
 // --- Settings -------------------------------------------------------------------------------------------------
@@ -1156,6 +1164,8 @@ const Check = {
     await this.go("startup", () => show("startup"));
     await this.go("startup item", () => document.querySelector("#view .start-item")?.click());
     closeDrawer();
+    await this.go("startup off item", () => { const off = [...document.querySelectorAll("#view .start-item.off")][0]; off && off.click(); });
+    closeDrawer();
     await this.go("startup settings", () => show("startup", { tab: "settings" }));
     await this.go("startup background", () => show("startup", { tab: "background" }));
     await this.go("background item", () => document.querySelector("#view .win-item")?.click());
@@ -1230,7 +1240,8 @@ const Demo = {
                   { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, maker: null, since: this.ago(5000) }] }),
       startup: () => {
         const it = (group, name, where, command, file, signer, extra) => Object.assign({ group, name, where, command, file, signer, windows: false, on: true, missing: false,
-          since: null, changed: null, signal: 0, new: false, level: 0, flags: [] }, extra);
+          since: null, changed: null, signal: 0, new: false, level: 0, flags: [], key: group + "|" + name, measure: null }, extra, {
+          canOff: !(extra && extra.windows) && !(extra && extra.on === false) && group !== "deep" });
         return { installed: this.ago(9000), viewed: this.ago(3000), items: [
           it("login", "Updater", "При влизане · Ivan", "\"C:\\Users\\Ivan\\AppData\\Roaming\\svc\\upd.exe\" /silent", "C:\\Users\\Ivan\\AppData\\Roaming\\svc\\upd.exe", null,
             { since: this.ago(40), changed: this.ago(40), signal: 11, new: true, level: 2, flags: [{ level: 2, text: "Тръгва от папка, в която всяка програма може да пише, и няма подпис." }] }),
@@ -1238,7 +1249,7 @@ const Demo = {
             "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "Microsoft Corporation"),
           it("login", "Discord", "При влизане · Ivan", "\"C:\\Users\\Ivan\\AppData\\Local\\Discord\\Update.exe\" --processStart Discord.exe", "C:\\Users\\Ivan\\AppData\\Local\\Discord\\Update.exe", "Discord Inc.",
             { flags: [{ level: 0, text: "Тръгва от папка на потребителя (така се инсталират някои програми)." }] }),
-          it("login", "Steam", "При влизане · Ivan", "\"C:\\Program Files (x86)\\Steam\\steam.exe\" -silent", "C:\\Program Files (x86)\\Steam\\steam.exe", "Valve Corp.", { on: false }),
+          it("login", "Steam", "При влизане · Ivan", "\"C:\\Program Files (x86)\\Steam\\steam.exe\" -silent", "C:\\Program Files (x86)\\Steam\\steam.exe", "Valve Corp.", { on: false, measure: 5 }),
           it("login", "SecurityHealth", "При влизане · компютъра", "%windir%\\system32\\SecurityHealthSystray.exe", "C:\\Windows\\system32\\SecurityHealthSystray.exe", null, { windows: true }),
           it("task", "BackupHelper", "Планирана задача", "powershell.exe -w hidden -enc SQBFAFgA…", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", null,
             { since: this.ago(4000), level: 2, signal: 9, flags: [{ level: 2, text: "Пуска скрита (кодирана) команда: IEX (New-Object Net.WebClient).DownloadString(…)" }] }),
@@ -1258,6 +1269,7 @@ const Demo = {
         ] };
       },
       "startup.seen": () => true,
+      "startup.off": () => 6,
       "windows.day": () => {
         const hours = pattern => Array.from({ length: 24 }, (_, i) => {
           const d = new Date(this.now - (23 - i) * 3600000);

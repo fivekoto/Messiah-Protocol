@@ -6,7 +6,7 @@ namespace Messiah.Core;
 /// <summary>
 /// Everything that starts with Windows, and the settings a quiet takeover changes (hosts, proxy, DNS, trusted
 /// roots, browser extensions, Defender exclusions), for reading in the window. Gathered only when it is asked
-/// for: nothing here runs in the background. It only reads; turning things off stays with the signals.
+/// for: nothing here runs in the background. Turning an entry off (and back on) goes through NoStart, as a measure.
 /// </summary>
 internal static class Startup
 {
@@ -43,6 +43,7 @@ internal static class Startup
         var history = store.KeyHistory("autorun|");
         var installed = store.GetState("installedAt");
         var viewed = store.GetState("startupViewedAt");
+        var measures = store.Measures(true).Where(m => (string?)m["kind"] == "nostart").ToDictionary(m => (string)m["detail"]!, m => (long)m["id"]!);
         return new
         {
             Installed = installed,
@@ -52,6 +53,7 @@ internal static class Startup
                 var h = history.Where(r => ((string)r["key"]!).StartsWith("autorun|" + i.Key + "|", StringComparison.OrdinalIgnoreCase)).ToList();
                 var first = h.Select(r => (string)r["first"]!).DefaultIfEmpty().Min();
                 var last = h.Select(r => (string)r["last"]!).DefaultIfEmpty().Max();
+                var plan = i.Windows ? null : NoStart.Plan(i.Key);
                 return new
                 {
                     i.Group, i.Where, i.Name, Command = People.Short(i.Command), File = i.File, i.Signer, i.Windows, i.On, i.Missing,
@@ -60,6 +62,10 @@ internal static class Startup
                     New = last != null && (viewed == null || string.CompareOrdinal(last, viewed) > 0),
                     Level = i.Flags.Count == 0 ? 0 : i.Flags.Max(f => f.Level),
                     Flags = i.Flags.Select(f => new { f.Level, f.Text }),
+                    i.Key,
+                    // Can be turned off from the page; Measure: Messiah turned it off and can turn it back on.
+                    CanOff = plan != null && i.On,
+                    Measure = plan is { } pl && measures.TryGetValue(pl.Label, out var mid) ? mid : (long?)null,
                 };
             }).OrderBy(i => i.Windows).ThenByDescending(i => i.Level).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList(),
             Settings = Settings(store, watchers, viewed),

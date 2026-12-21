@@ -22,7 +22,9 @@ programs *do*, which catches the things an antivirus usually lets through becaus
 The **Windows** page shows, for reading only:
 - **Starts with Windows:** sign-in entries, scheduled tasks, services and drivers, Winlogon and IFEO, with who signed
   each one, since when Messiah has seen it, what is new since you last looked, and a mark with one line on why when
-  something looks wrong (`Messiah.Core.exe startup` prints the same);
+  something looks wrong (`Messiah.Core.exe startup` prints the same). An entry that is not Windows' or Messiah's own
+  can be turned off ("Do not start it") the way Windows' own start-up list does it: nothing is deleted, and
+  "Start it again" (or Settings → Measures) brings it back;
 - **In the background:** what Windows did on its own over the last 24 hours, hour by hour (updates, Defender,
   indexing, sharing updates on the network, reports to Microsoft, maintenance, Store, Microsoft programs with no
   window), with how much was sent and where. Counted from events the guard already sees, kept for two days;

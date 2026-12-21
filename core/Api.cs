@@ -70,6 +70,7 @@ internal sealed class Api
             ["devices"] = _ => Devices(),
             ["startup"] = _ => Startup.List(store, watchers),
             ["startup.seen"] = _ => Startup.Seen(store),
+            ["startup.off"] = a => NoStart.DoEntry(Str(a, "key"), store, bus),
             ["windows.day"] = _ => etw.Activity.Day(store),
             ["rules"] = _ => Catalog.All.Select(r => new { r.Kind, r.Group, r.Name, r.Meaning, r.CanTurnOff, On = !core.Config.IsOff(r.Kind) }),
             ["setRule"] = SetRule,
