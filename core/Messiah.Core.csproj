@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Messiah.Core</AssemblyName>
     <RootNamespace>Messiah.Core</RootNamespace>
-    <Version>2.0.5</Version>
+    <Version>2.0.6</Version>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
