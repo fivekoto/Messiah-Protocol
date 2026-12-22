@@ -58,7 +58,7 @@ things down quietly; after that it raises only what is different.
   </tr>
 </table>
 
-<sub>Shown in Bulgarian with demo data; English is one click away in Settings → Language.</sub>
+<sub>Shown with demo data. The window speaks English and Bulgarian (Settings → Language).</sub>
 
 ## ⚙️ How it works
 

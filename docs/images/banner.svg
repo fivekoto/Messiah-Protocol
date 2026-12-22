@@ -72,8 +72,8 @@
     <rect x="20" y="164" width="64" height="30" rx="8" fill="#e5675a"/>
     <text x="52" y="184" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff">Stop</text>
     <rect x="94" y="164" width="132" height="30" rx="8" fill="none" stroke="#56615b"/>
-    <text x="160" y="184" text-anchor="middle" font-size="13.5" font-weight="600" fill="#d5ddd9">Cut its internet</text>
+    <text x="160" y="184" text-anchor="middle" font-size="13.5" font-weight="600" fill="#d5ddd9">Block its internet</text>
     <rect x="236" y="164" width="116" height="30" rx="8" fill="none" stroke="#56615b"/>
-    <text x="294" y="184" text-anchor="middle" font-size="13.5" font-weight="600" fill="#d5ddd9">It's normal</text>
+    <text x="294" y="184" text-anchor="middle" font-size="13.5" font-weight="600" fill="#d5ddd9">This is normal</text>
   </g>
 </svg>
