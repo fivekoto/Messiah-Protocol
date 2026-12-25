@@ -822,8 +822,7 @@ internal sealed class EtwMonitor : IDisposable
 
         var sentAfter = at.SentAfter;
         var dest = at.SentAfterTo.OrderByDescending(kv => kv.Value).Take(3)
-            .Select(kv => $"{Names.Label(kv.Key)}, {Rules.Kb(kv.Value)}").ToList();
-        var read = fresh.OrderBy(kv => kv.Value == null).Select(kv => kv.Key).ToList();
+            .Select(kv => $"{Names.Label(kv.Key)} – {Rules.Kb(kv.Value)}").ToList();
         if (severity == Severity.Red)
         {
             at.LeakRaised = Severity.Red;
@@ -838,19 +837,15 @@ internal sealed class EtwMonitor : IDisposable
                     a.LeakRaised = Severity.Yellow;
                 else if (a == at)
                     a.LeakRaised = Severity.Yellow;
-        var shown = string.Join(", ", read.Take(3).Select(People.Short)) + (read.Count > 3 ? T($" и още {read.Count - 3}") : "");
         var browser = Rules.Browsers.Contains(at.Name);
         bus.Raise(new Signal
         {
             Kind = "leak", Severity = severity, Learnable = false,
             Title = (severity == Severity.Red ? T($"{at.Name} изнася данни") : T($"{at.Name} изпрати данни след четене на твой файл")) +
                     (away ? T(", докато те нямаше") : ""),
-            What = T($"{at.Chain()} прочете {files} лични файла/тайни ({shown})") +
-                   (secrets.Count > 0 ? T($", включително {string.Join(", ", secrets)},") : "") +
-                   T($" след това изпрати {Rules.Kb(sentAfter)} към {string.Join(", ", dest)}.") +
-                   (at.Ai != null ? T($" Пуснат е от ИИ инструмента {at.Ai.Name}.") : ""),
+            What = LeakText.What(at.Name, at.Chain(), LeakText.Measure(fresh), sentAfter, dest, at.Ai?.Name),
             Why = browser
-                ? T("Браузърът е качил данни след четене на твои файлове. Може да си го направил ти (прикачен файл, облак).")
+                ? T("Браузърите редовно пращат малко данни и сами. Но може и да е качен твой файл: от теб (прикачен файл, облак) или от нещо друго.")
                 : at.Ai != null
                     ? T("ИИ инструментите пращат към своята услуга всичко, което прочетат. Провери дали ти си му дал този файл.")
                     : T("Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън."),

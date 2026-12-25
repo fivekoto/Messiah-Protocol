@@ -293,6 +293,23 @@ try
     }
     Check("Windows' own Userinit is not a change to report", AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,") && !AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,C:\x.exe") && AutorunWatcher.IsDefault("Shell", "explorer.exe") && !AutorunWatcher.IsDefault("Shell", @"C:\x\explorer.exe"));
 
+    // --- The words of a leak ---
+    {
+        LeakText.Item F(string name, long? size, string? secret = null) => new(@"D:\t\" + name, secret, size);
+        string Say(long sent, params LeakText.Item[] files) =>
+            Lang.Pick(LeakText.What("a.exe", "b.exe → a.exe", files, sent, new[] { "203.0.113.5:443 – 1 KB" }, null), "en");
+        const long sent = 129 * 1024;
+        var video = F("v.mp4", 159L << 20);
+        Check("a big video does not fit", !LeakText.Fits(video, sent) && Say(sent, video).Contains("too little to hold any"));
+        Check("a text can be packed first, a video cannot", LeakText.Fits(F("a.txt", 2 << 20), sent) && !LeakText.Fits(F("a.mp4", 2 << 20), sent));
+        Check("an unknown size is never called safe", LeakText.Fits(F("a.mp4", null), sent) && Say(sent, F("a.mp4", null)).Contains("unknown size"));
+        var mixed = Say(sent, video, F("small.pdf", 20_000));
+        Check("the files that fit come first", mixed.Contains("1 of the files may have been sent whole") && mixed.IndexOf("small.pdf") < mixed.IndexOf("v.mp4"));
+        var many = Say(sent, Enumerable.Range(0, 9).Select(i => F(i + ".pdf", 1000)).Append(F("k.env", 10, "KEYS")).ToArray());
+        Check("a secret is named and listed first", many.Contains("among them: KEYS") && many.IndexOf("k.env") < many.IndexOf("0.pdf") && many.Contains("and 5 more"));
+        Check("the program that started it is told", many.Contains("Started by: b.exe → a.exe"));
+    }
+
     // --- DNS ---
     {
         string Dns(params string[] a) => DnsWatcher.Servers(a.Select(System.Net.IPAddress.Parse));

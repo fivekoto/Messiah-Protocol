@@ -451,14 +451,32 @@ If you do not need access to this program from outside, stop it or remove the po
 {0} sent data after reading a file of yours
 , докато те нямаше
 while you were away
-{0} прочете {1} лични файла/тайни ({2})
-{0} read {1} personal files/secrets ({2})
-, включително {0},
-, including {0},
- след това изпрати {0} към {1}.
- and then sent {0} to {1}.
-Браузърът е качил данни след четене на твои файлове. Може да си го направил ти (прикачен файл, облак).
-The browser uploaded data after reading your files. You may have done it yourself (an attachment, cloud storage).
+{0} отвори {1} твои файла и след това изпрати {2} в интернет.
+{0} opened {1} of your files and then sent {2} to the internet.
+{0} отвори твой файл и след това изпрати {1} в интернет.
+{0} opened a file of yours and then sent {1} to the internet.
+\n\nВнимание, сред тях има: 
+\n\nCareful, among them: 
+Изпратеното до този момент ({0}) е твърде малко, за да побере цял някой от файловете. Може да е пратена част от файл.
+What was sent up to this moment ({0}) is too little to hold any of the files whole. A part of a file may have been sent.
+По размер всеки от тези файлове може да е изпратен цял.
+By size, any of these files may have been sent whole.
+По размер {0} от файловете може да са изпратени цели. Останалите {1} са твърде големи, за да са пратени цели до този момент.
+By size, {0} of the files may have been sent whole. The other {1} are too big to have been sent whole up to this moment.
+\n\nФайлове (първо тези, които се побират):
+\n\nFiles (the ones that fit first):
+\n\nФайлове:
+\n\nFiles:
+неизвестен размер
+unknown size
+\n• и още {0}
+\n• and {0} more
+\n\nИзпратено най-много към:
+\n\nSent mostly to:
+\n\nКой го е пуснал: 
+\n\nStarted by: 
+Браузърите редовно пращат малко данни и сами. Но може и да е качен твой файл: от теб (прикачен файл, облак) или от нещо друго.
+Browsers regularly send a little data on their own. But a file of yours may also have been uploaded: by you (an attachment, cloud storage) or by something else.
 ИИ инструментите пращат към своята услуга всичко, което прочетат. Провери дали ти си му дал този файл.
 AI tools send everything they read to their service. Check whether you gave it this file.
 Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.

@@ -1200,7 +1200,7 @@ const Demo = {
   signals() {
     return this._s || (this._s = [
       { id: 12, ts: this.ago(3), kind: "leak", severity: 2, learned: 0, acked: 0, pid: 9120, process: "python.exe", image: "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
-        title: "python.exe изнася данни", what: "Cursor → python.exe прочете 42 лични файла/тайни (<Документи>\\Проекти\\.env, <Документи>\\договор.pdf и още 40), включително файл с ключове (.env), и изпрати 2.4 MB към 185.199.110.4:443. Пуснат е от ИИ инструмента Cursor.exe.",
+        title: "python.exe изнася данни", what: "python.exe отвори 42 твои файла и след това изпрати 2.4 MB в интернет. Пуснат е от ИИ инструмента Cursor.exe.\n\nВнимание, сред тях има: файл с ключове (.env).\n\nПо размер всеки от тези файлове може да е изпратен цял.\n\nФайлове:\n• <Документи>\\Проекти\\.env – 1 KB\n• <Документи>\\договор.pdf – 310 KB\n• и още 40\n\nИзпратено най-много към:\n• 185.199.110.4:443 – 2.4 MB\n\nКой го е пуснал: Cursor.exe → python.exe",
         why: "Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.", todo: "Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.",
         facts: JSON.stringify({ "процес": "python.exe (9120)", "път": "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe", "команда": "python helper.py --sync", "пуснат от": "explorer.exe → Cursor.exe", "ИИ инструмент": "Cursor.exe" }), key: "leak|…|Red" },
       { id: 11, ts: this.ago(40), kind: "autorun", severity: 1, learned: 0, acked: 0, pid: 0, process: "", image: "",
