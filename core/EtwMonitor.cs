@@ -692,6 +692,8 @@ internal sealed class EtwMonitor : IDisposable
                 a.SentAfter += size;
                 if (a.SentAfterTo.Count < 200 || a.SentAfterTo.ContainsKey(where))
                     a.SentAfterTo[where] = a.SentAfterTo.GetValueOrDefault(where) + size;
+                if (a.SentAfterBy.Count < 200 || a.SentAfterBy.ContainsKey(p.Name))
+                    a.SentAfterBy[p.Name] = a.SentAfterBy.GetValueOrDefault(p.Name) + size;
             }
             CheckLeak(p);
         }
@@ -805,7 +807,9 @@ internal sealed class EtwMonitor : IDisposable
             return;
 
         var tree = at.Tree().ToList();
-        var fresh = tree.SelectMany(t => t.Fresh).GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        var opened = tree.SelectMany(t => t.Fresh).ToList();
+        var fresh = opened.GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => KeyValuePair.Create(g.Key, g.First().Value.Secret)).ToList();
         var secrets = fresh.Where(kv => kv.Value != null).Select(kv => kv.Value!).Distinct().ToList();
         // The same file read by several processes of a program is one file.
         var files = Math.Max(1, fresh.Count);
@@ -823,6 +827,7 @@ internal sealed class EtwMonitor : IDisposable
         var sentAfter = at.SentAfter;
         var dest = at.SentAfterTo.OrderByDescending(kv => kv.Value).Take(3)
             .Select(kv => $"{Names.Label(kv.Key)} – {Rules.Kb(kv.Value)}").ToList();
+        var who = LeakText.Who(opened.Select(kv => (kv.Key, kv.Value.By)), at.SentAfterBy);
         if (severity == Severity.Red)
         {
             at.LeakRaised = Severity.Red;
@@ -843,7 +848,7 @@ internal sealed class EtwMonitor : IDisposable
             Kind = "leak", Severity = severity, Learnable = false,
             Title = (severity == Severity.Red ? T($"{at.Name} изнася данни") : T($"{at.Name} изпрати данни след четене на твой файл")) +
                     (away ? T(", докато те нямаше") : ""),
-            What = LeakText.What(at.Name, at.Chain(), LeakText.Measure(fresh), sentAfter, dest, at.Ai?.Name),
+            What = LeakText.What(at.Name, at.Chain(), LeakText.Measure(fresh), sentAfter, dest, who, at.Ai?.Name),
             Why = browser
                 ? T("Браузърите редовно пращат малко данни и сами. Но може и да е качен твой файл: от теб (прикачен файл, облак) или от нещо друго.")
                 : at.Ai != null

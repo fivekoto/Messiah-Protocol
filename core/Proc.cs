@@ -38,8 +38,10 @@ internal sealed class Proc
     public int TreeRead;
     public long SentAfter;
     public readonly Dictionary<string, long> SentAfterTo = new();
-    /// <summary>The files of the open incident this process read itself (or a child that is forgotten): path → secret, or null.</summary>
-    public readonly Dictionary<string, string?> Fresh = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Who sent it: program name → bytes. The one a signal names is often only the one that started them.</summary>
+    public readonly Dictionary<string, long> SentAfterBy = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The files of the open incident this process read itself (or a child that is forgotten).</summary>
+    public readonly Dictionary<string, Opened> Fresh = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The strongest leak signal raised, and when (yellow can still grow into red).</summary>
     public Severity? LeakRaised;
@@ -123,15 +125,30 @@ internal sealed class Proc
             if (!parent.Children.Remove(p))
                 return;
             if (!parent.IsRoot)
-                foreach (var (path, secret) in p.Fresh)
-                    parent.Remember(path, secret);
+                foreach (var (path, opened) in p.Fresh)
+                    parent.Remember(path, opened);
         }
     }
 
-    public void Remember(string path, string? secret)
+    /// <summary>What kind of secret a file is (null for a personal file) and the program that opened it.</summary>
+    internal readonly record struct Opened(string? Secret, string By);
+
+    public void Remember(string path, string? secret) => Remember(path, new Opened(secret, Name));
+
+    private void Remember(string path, Opened opened)
     {
-        if (Fresh.Count < 5000 || secret != null)
-            Fresh[path] = secret;
+        if (Fresh.Count < 5000 || opened.Secret != null)
+            Fresh[path] = opened;
+    }
+
+    private static void Subtract(Dictionary<string, long> from, Dictionary<string, long> told)
+    {
+        foreach (var (key, bytes) in told)
+            if (from.TryGetValue(key, out var had))
+                if (had > bytes)
+                    from[key] = had - bytes;
+                else
+                    from.Remove(key);
     }
 
     /// <summary>What a red signal has told is done: only new reads count from here on.</summary>
@@ -142,14 +159,20 @@ internal sealed class Proc
         {
             a.TreeRead = Math.Max(0, a.TreeRead - read);
             a.SentAfter = a.TreeRead == 0 ? 0 : Math.Max(0, a.SentAfter - sent);
+            Subtract(a.SentAfterTo, SentAfterTo);
+            Subtract(a.SentAfterBy, SentAfterBy);
             if (a.TreeRead == 0)
+            {
                 a.SentAfterTo.Clear();
+                a.SentAfterBy.Clear();
+            }
         }
         foreach (var t in Tree())
         {
             t.TreeRead = 0;
             t.SentAfter = 0;
             t.SentAfterTo.Clear();
+            t.SentAfterBy.Clear();
             t.Fresh.Clear();
         }
     }

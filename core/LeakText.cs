@@ -11,6 +11,9 @@ internal static class LeakText
     /// <summary>Size is null when it is not known (deleted, not allowed, on another computer).</summary>
     internal sealed record Item(string Path, string? Secret, long? Size);
 
+    /// <summary>What one program did: how many of the files it opened and how much it sent itself.</summary>
+    internal sealed record Part(string Name, int Opened, long Sent);
+
     private const int Shown = 5;
     private const int Measured = 500; // looking at sizes must stay quick: it happens while events wait
 
@@ -23,6 +26,16 @@ internal static class LeakText
 
     public static List<Item> Measure(IEnumerable<KeyValuePair<string, string?>> files) =>
         files.OrderBy(f => f.Value == null).Select((f, i) => new Item(f.Key, f.Value, i < Measured ? SizeOf(f.Key) : null)).ToList();
+
+    /// <summary>First the ones that opened files, then the ones that sent the most.</summary>
+    public static List<Part> Who(IEnumerable<(string Path, string By)> opened, IReadOnlyDictionary<string, long> sent)
+    {
+        var files = opened.GroupBy(o => o.By, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(o => o.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count(), StringComparer.OrdinalIgnoreCase);
+        return files.Keys.Union(sent.Keys, StringComparer.OrdinalIgnoreCase)
+            .Select(n => new Part(n, files.GetValueOrDefault(n), sent.GetValueOrDefault(n)))
+            .OrderBy(w => w.Opened == 0).ThenByDescending(w => w.Sent).ToList();
+    }
 
     private static long? SizeOf(string path)
     {
@@ -40,14 +53,32 @@ internal static class LeakText
     public static bool Fits(Item file, long sent) =>
         file.Size is not { } size || size <= (Packed.Contains(Path.GetExtension(file.Path)) ? sent : sent * 20);
 
-    public static string What(string name, string chain, IReadOnlyList<Item> files, long sent, IReadOnlyList<string> to, string? ai)
+    public static string What(string name, string chain, IReadOnlyList<Item> files, long sent, IReadOnlyList<string> to,
+        IReadOnlyList<Part> who, string? ai)
     {
         var kb = Rules.Kb(sent);
-        var text = new StringBuilder(files.Count > 1
+        // The program named is the one that started it all; the ones it started may have done the work.
+        var others = who.Any(w => !w.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var text = new StringBuilder(others
+            ? files.Count > 1
+                ? T($"{name} и програмите, пуснати от него, отвориха {files.Count} твои файла и след това изпратиха {kb} в интернет.")
+                : T($"{name} и програмите, пуснати от него, отвориха твой файл и след това изпратиха {kb} в интернет.")
+            : files.Count > 1
             ? T($"{name} отвори {files.Count} твои файла и след това изпрати {kb} в интернет.")
             : T($"{name} отвори твой файл и след това изпрати {kb} в интернет."));
         if (ai != null)
             text.Append(T($" Пуснат е от ИИ инструмента {ai}."));
+        if (others)
+        {
+            text.Append(T("\n\nКой какво направи:"));
+            foreach (var w in who.Take(Shown))
+                text.Append("\n• ").Append(w.Name).Append(" – ").Append(
+                    w.Opened == 0 ? T($"изпрати {Rules.Kb(w.Sent)}, не е отварял от тези файлове")
+                    : w.Sent == 0 ? T($"отвори файлове: {w.Opened}, не е изпратил нищо след това")
+                    : T($"отвори файлове: {w.Opened}, изпрати {Rules.Kb(w.Sent)}"));
+            if (who.Count > Shown)
+                text.Append(T($"\n• и още {who.Count - Shown}"));
+        }
         var secrets = files.Where(f => f.Secret != null).Select(f => f.Secret!).Distinct().ToList();
         if (secrets.Count > 0)
             text.Append(T("\n\nВнимание, сред тях има: ")).Append(string.Join(", ", secrets)).Append('.');

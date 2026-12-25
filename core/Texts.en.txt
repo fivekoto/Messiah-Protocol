@@ -455,6 +455,18 @@ while you were away
 {0} opened {1} of your files and then sent {2} to the internet.
 {0} отвори твой файл и след това изпрати {1} в интернет.
 {0} opened a file of yours and then sent {1} to the internet.
+{0} и програмите, пуснати от него, отвориха {1} твои файла и след това изпратиха {2} в интернет.
+{0} and the programs it started opened {1} of your files and then sent {2} to the internet.
+{0} и програмите, пуснати от него, отвориха твой файл и след това изпратиха {1} в интернет.
+{0} and the programs it started opened a file of yours and then sent {1} to the internet.
+\n\nКой какво направи:
+\n\nWho did what:
+изпрати {0}, не е отварял от тези файлове
+sent {0}, opened none of these files
+отвори файлове: {0}, не е изпратил нищо след това
+files opened: {0}, sent nothing afterwards
+отвори файлове: {0}, изпрати {1}
+files opened: {0}, sent {1}
 \n\nВнимание, сред тях има: 
 \n\nCareful, among them: 
 Изпратеното до този момент ({0}) е твърде малко, за да побере цял някой от файловете. Може да е пратена част от файл.

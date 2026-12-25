@@ -28,6 +28,8 @@ void Check(string what, bool ok)
     output.WriteLine($"{(ok ? "ok  " : "FAIL")}  {what}");
 }
 
+Dictionary<string, object?>? last = null; // the newest signal counted by the test that runs now
+
 void With(Action<EtwMonitor, Func<string, Severity, int>> test)
 {
     var store = new Store(Path.Combine(temp, Guid.NewGuid().ToString("N") + ".db"));
@@ -35,7 +37,12 @@ void With(Action<EtwMonitor, Func<string, Severity, int>> test)
     // Every signal counts here: the pause between equal ones is not what is being checked.
     var bus = new SignalBus(store, () => config);
     using (var etw = new EtwMonitor(bus, store, new Guard(() => config), () => config))
-        test(etw, (kind, sev) => store.Signals(0, 0, 500, 0, true).Count(s => (string)s["kind"]! == kind && (long)s["severity"]! == (long)sev));
+        test(etw, (kind, sev) =>
+        {
+            var found = store.Signals(0, 0, 500, 0, true).Where(s => (string)s["kind"]! == kind && (long)s["severity"]! == (long)sev).ToList();
+            last = found.MaxBy(s => (long)s["id"]!);
+            return found.Count;
+        });
     store.Dispose();
 }
 
@@ -120,6 +127,10 @@ try
         var sender = Start(e, top, @"C:\Apps\sender.exe");
         e.OnSend(sender, Out2, 443, 200_000);
         Check("one child reads and is long gone, another sends: red", count("leak", Severity.Red) == 1);
+        var told = Lang.Pick((string)last!["what"]!, "en");
+        Check("the signal says which child did what", told.Contains("• reader.exe – files opened: 1, sent nothing afterwards") &&
+            told.Contains("• sender.exe – sent 195 KB, opened none of these files"));
+        Check("what was told is taken off the parent too", e.Find(top)!.SentAfterBy.Count == 0 && e.Find(top)!.SentAfterTo.Count == 0);
         var second = Start(e, top, @"C:\Apps\second.exe");
         e.Read(second, @"C:\work\.env");
         e.OnSend(second, Out2, 443, 200_000);
@@ -297,7 +308,7 @@ try
     {
         LeakText.Item F(string name, long? size, string? secret = null) => new(@"D:\t\" + name, secret, size);
         string Say(long sent, params LeakText.Item[] files) =>
-            Lang.Pick(LeakText.What("a.exe", "b.exe → a.exe", files, sent, new[] { "203.0.113.5:443 – 1 KB" }, null), "en");
+            Lang.Pick(LeakText.What("a.exe", "b.exe → a.exe", files, sent, new[] { "203.0.113.5:443 – 1 KB" }, Array.Empty<LeakText.Part>(), null), "en");
         const long sent = 129 * 1024;
         var video = F("v.mp4", 159L << 20);
         Check("a big video does not fit", !LeakText.Fits(video, sent) && Say(sent, video).Contains("too little to hold any"));
@@ -307,6 +318,11 @@ try
         Check("the files that fit come first", mixed.Contains("1 of the files may have been sent whole") && mixed.IndexOf("small.pdf") < mixed.IndexOf("v.mp4"));
         var many = Say(sent, Enumerable.Range(0, 9).Select(i => F(i + ".pdf", 1000)).Append(F("k.env", 10, "KEYS")).ToArray());
         Check("a secret is named and listed first", many.Contains("among them: KEYS") && many.IndexOf("k.env") < many.IndexOf("0.pdf") && many.Contains("and 5 more"));
+        var who = LeakText.Who(new[] { (@"D:\t\k.env", "reader.exe"), (@"D:\t\K.env", "reader.exe") }, new Dictionary<string, long> { ["sender.exe"] = 90 * 1024, ["reader.exe"] = 29 * 1024 });
+        var team = Lang.Pick(LeakText.What("sh.exe", "sh.exe", new[] { F("k.env", 10, "KEYS") }, sent, new[] { "x" }, who, null), "en");
+        Check("who opened and who sent is told", team.Contains("sh.exe and the programs it started") &&
+            team.Contains("• reader.exe – files opened: 1, sent 29 KB\n• sender.exe – sent 90 KB, opened none"));
+        Check("a program that did it all alone gets no list", !many.Contains("Who did what"));
         Check("the program that started it is told", many.Contains("Started by: b.exe → a.exe"));
     }
 
