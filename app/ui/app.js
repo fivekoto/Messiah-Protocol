@@ -206,10 +206,13 @@ function show(name, opts) {
   current = name;
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === name));
   const box = document.getElementById("view");
-  box.replaceChildren();
+  // Every opening gets a place of its own. Pressed twice quickly, or on the way to another page, the older one
+  // is still waiting for the guard: it then draws in a place that is no longer on the screen.
+  const page = el("div");
+  box.replaceChildren(page);
   box.className = "v-" + name;
   box.scrollTop = 0;
-  return views[name](box, opts || {}).catch(fail);
+  return views[name](page, opts || {}).catch(fail);
 }
 
 async function refresh(fromGuard) {
@@ -239,6 +242,7 @@ async function loadStatus() {
 
 async function viewStatus(box) {
   await loadStatus();
+  if (!box.isConnected) return; // something else was opened meanwhile
   const s = status;
   if (!s) {
     box.append(el("div", { class: "hero off" }, el("h1", { text: t("offline.title") }), el("p", { text: t("offline.text") })));
@@ -1410,6 +1414,14 @@ const Check = {
     await this.go("startup background", () => show("startup", { tab: "background" }));
     await this.go("background item", () => document.querySelector("#view .win-item")?.click());
     closeDrawer();
+    // Pressed twice quickly, a page is there once; pressed on the way to another, it does not come along.
+    const pages = document.getElementById("view").children;
+    for (const name of ["status", "signals", "programs", "traffic", "devices", "startup", "settings"]) {
+      await this.go(name + " twice", () => Promise.all([show(name), show(name)]));
+      need("shown twice", pages.length === 1 && pages[0].childElementCount > 0 && document.querySelectorAll(".live-stage").length === (name === "status" ? 1 : 0));
+    }
+    await this.go("status, then signals", () => Promise.all([show("status"), show("signals")]));
+    need("the start page came along", pages.length === 1 && !document.querySelector(".live-stage"));
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
     for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
   },
