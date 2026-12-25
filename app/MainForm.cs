@@ -23,7 +23,7 @@ internal sealed class MainForm : Form
     private readonly NotifyIcon tray = new();
     private readonly System.Windows.Forms.Timer poll = new() { Interval = 3000 };
     private readonly System.Windows.Forms.Timer idleTimer = new() { Interval = 30000 };
-    private readonly string settingsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Messiah", "window.json");
+    private readonly string settingsFile = Speech.SettingsFile;
     private JsonObject settings = new();
     private long lastSeenId = -1;
     private long balloonSignal;
@@ -99,8 +99,7 @@ internal sealed class MainForm : Form
         base.SetVisibleCore(value);
     }
 
-    private string Lang => settings["lang"]?.GetValue<string>() ?? "bg";
-    private string T(string bg, string en) => Lang == "en" ? en : bg;
+    private static string T(string bg, string en) => Speech.Language == "en" ? en : bg;
 
     private void BuildTrayMenu()
     {
@@ -240,7 +239,7 @@ internal sealed class MainForm : Form
             case "ai.prepare":
                 return await Ai.Prepare(args);
             case "ai.ask":
-                return await Ai.Ask(args["id"]?.GetValue<string>() ?? "", args["question"]?.GetValue<string>(), Lang);
+                return await Ai.Ask(args["id"]?.GetValue<string>() ?? "", args["question"]?.GetValue<string>(), Speech.Language);
             case "ai.copy":
                 Clipboard.SetText(args["text"]?.GetValue<string>() ?? "");
                 return true;
@@ -254,13 +253,16 @@ internal sealed class MainForm : Form
         switch (op)
         {
             case "app.settings":
-                return settings.DeepClone();
+                var shown = settings.DeepClone();
+                shown["lang"] = Speech.Language;
+                return shown;
             case "app.takeOpen":
                 var open = openWhenReady;
                 openWhenReady = 0;
                 return open == -1 ? "update" : open;
             case "app.setLang":
-                settings["lang"] = args["lang"]?.GetValue<string>() == "en" ? "en" : "bg";
+                Speech.Language = args["lang"]?.GetValue<string>() ?? "bg";
+                settings["lang"] = Speech.Language;
                 SaveSettings();
                 BuildTrayMenu();
                 return true;

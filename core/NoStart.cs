@@ -17,9 +17,9 @@ internal static class NoStart
 
     public static object Do(long signalId, Store store, SignalBus bus)
     {
-        var s = store.SignalById(signalId) ?? throw new InvalidOperationException("Няма такъв сигнал.");
+        var s = store.SignalById(signalId) ?? throw new InvalidOperationException(T("Няма такъв сигнал."));
         if (s["kind"] as string != "autorun" || s["key"] is not string key || !key.StartsWith("autorun|"))
-            throw new InvalidOperationException("Това не е запис за старт с Windows.");
+            throw new InvalidOperationException(T("Това не е запис за старт с Windows."));
         return DoEntry(key["autorun|".Length..], store, bus);
     }
 
@@ -29,12 +29,12 @@ internal static class NoStart
     /// </summary>
     public static object DoEntry(string entry, Store store, SignalBus bus)
     {
-        var plan = Plan(entry) ?? throw new InvalidOperationException("Този запис не може да се изключи, без да се изтрие. Премахни го ръчно, ако не ти трябва.");
+        var plan = Plan(entry) ?? throw new InvalidOperationException(T("Този запис не може да се изключи, без да се изтрие. Премахни го ръчно, ако не ти трябва."));
         if (MeasureFor(store, plan.Label) != null)
-            throw new InvalidOperationException("Вече е изключен.");
+            throw new InvalidOperationException(T("Вече е изключен."));
         var undo = Apply(plan.Undo, on: false);
         var id = store.AddMeasure("nostart", JsonSerializer.Serialize(undo), plan.Label);
-        bus.Info($"Изключен {plan.Label} (мярка #{id}).");
+        bus.Info(T($"Изключен {plan.Label} (мярка #{id})."));
         return id;
     }
 
@@ -54,7 +54,7 @@ internal static class NoStart
             case "run" when parts.Length > 2 && parts[1].EndsWith(@"\Run", StringComparison.OrdinalIgnoreCase) && !parts[1].Contains(@"\Policies\",StringComparison.OrdinalIgnoreCase):
                 if (IsOwn(parts[2]))
                     return null;
-                return (new Undo("approved", parts[1][..parts[1].IndexOf('\\')] + "|Run", parts[2], null), $"старт на „{parts[2]}“");
+                return (new Undo("approved", parts[1][..parts[1].IndexOf('\\')] + "|Run", parts[2], null), T($"старт на „{parts[2]}“"));
             case "startup":
             {
                 var file = parts[1];
@@ -62,17 +62,17 @@ internal static class NoStart
                     return null;
                 var person = People.Profiles.FirstOrDefault(p => file.StartsWith(p.Home + "\\", StringComparison.OrdinalIgnoreCase));
                 return (new Undo("approved", (person?.Sid ?? "HKLM") + "|StartupFolder", Path.GetFileName(file), null),
-                        $"старт на „{Path.GetFileName(file)}“ от папката Startup");
+                        T($"старт на „{Path.GetFileName(file)}“ от папката Startup"));
             }
             case "task":
                 // Windows' own tasks stay as they are: turning them off breaks updates and maintenance.
                 if (parts[1].StartsWith(@"Microsoft\Windows\", StringComparison.OrdinalIgnoreCase) || IsOwn(parts[1]))
                     return null;
-                return (new Undo("task", "", "\\" + parts[1], null), $"планирана задача „{parts[1]}“");
+                return (new Undo("task", "", "\\" + parts[1], null), T($"планирана задача „{parts[1]}“"));
             case "service":
                 if (IsOwn(parts[1]))
                     return null;
-                return (new Undo("service", "", parts[1], null), $"услуга „{parts[1]}“");
+                return (new Undo("service", "", parts[1], null), T($"услуга „{parts[1]}“"));
             default:
                 return null;
         }
@@ -82,7 +82,7 @@ internal static class NoStart
 
     public static void Revert(string target)
     {
-        var undo = JsonSerializer.Deserialize<Undo>(target) ?? throw new InvalidOperationException("Мярката не може да се прочете.");
+        var undo = JsonSerializer.Deserialize<Undo>(target) ?? throw new InvalidOperationException(T("Мярката не може да се прочете."));
         Apply(undo, on: true);
     }
 
@@ -96,7 +96,7 @@ internal static class NoStart
                 var (hive, list) = (u.Where[..u.Where.IndexOf('|')], u.Where[(u.Where.IndexOf('|') + 1)..]);
                 using var root = hive == "HKLM" ? RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64) : Registry.Users.OpenSubKey(hive, writable: true);
                 if (root == null)
-                    throw new InvalidOperationException("Профилът на този човек не е зареден (не е влязъл в Windows).");
+                    throw new InvalidOperationException(T("Профилът на този човек не е зареден (не е влязъл в Windows)."));
                 // A 64-bit and a 32-bit list exist for the machine; the entry may be in either, so both are marked.
                 var lists = hive == "HKLM" && list == "Run" ? new[] { "Run", "Run32" } : new[] { list };
                 string? before = null;
@@ -125,7 +125,7 @@ internal static class NoStart
             case "service":
             {
                 using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + u.Name, writable: true)
-                                ?? throw new InvalidOperationException("Услугата я няма.");
+                                ?? throw new InvalidOperationException(T("Услугата я няма."));
                 if (on)
                 {
                     key.SetValue("Start", int.Parse(u.Before ?? "3"), RegistryValueKind.DWord);
@@ -133,13 +133,13 @@ internal static class NoStart
                 }
                 var image = key.GetValue("ImagePath") as string ?? "";
                 if (Rules.IsWindows(ExeOf(image)) || u.Name.Equals("Messiah", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Това е услуга на Windows или на Messiah и не се изключва оттук.");
+                    throw new InvalidOperationException(T("Това е услуга на Windows или на Messiah и не се изключва оттук."));
                 var before = key.GetValue("Start") is int st ? st : 3;
                 key.SetValue("Start", 4, RegistryValueKind.DWord);
                 return u with { Before = before.ToString() };
             }
             default:
-                throw new InvalidOperationException("Непозната мярка.");
+                throw new InvalidOperationException(T("Непозната мярка."));
         }
     }
 
@@ -168,6 +168,6 @@ internal static class NoStart
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit(15000);
         if (p.ExitCode != 0)
-            throw new InvalidOperationException("Windows отказа: " + err.Trim());
+            throw new InvalidOperationException(T("Windows отказа: ") + err.Trim());
     }
 }

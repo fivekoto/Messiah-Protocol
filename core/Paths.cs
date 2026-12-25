@@ -42,7 +42,7 @@ internal static class Paths
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("Правата на папката не се зададоха: " + ex.Message);
+            Console.Error.WriteLine(T("Правата на папката не се зададоха: ") + ex.Message);
         }
     }
 
@@ -169,10 +169,10 @@ internal static class People
     {
         foreach (var (root, label) in PersonalRoots)
             if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                return "<" + label + ">\\" + path[root.Length..];
+                return "<" + T(label) + ">\\" + path[root.Length..];
         foreach (var p in Profiles)
             if (path.StartsWith(p.Home + "\\", StringComparison.OrdinalIgnoreCase))
-                return "<профил>" + path[p.Home.Length..];
+                return T("<профил>") + path[p.Home.Length..];
         return path;
     }
 }

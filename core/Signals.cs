@@ -19,7 +19,8 @@ internal sealed class Signal
     public required string Todo { get; init; }
 
     /// <summary>Identifies "the same thing" for dedupe and for "this is normal". Built from stable parts (program path, folder), not pids.</summary>
-    public required string Key { get; init; }
+    public required string Key { get => key; init => key = Pick(value, "bg"); } // the same key whatever the language
+    private readonly string key = "";
 
     /// <summary>Yellow "new thing" signals that the learning period may absorb. Red is never learned.</summary>
     public bool Learnable { get; init; }
@@ -31,9 +32,9 @@ internal sealed class Signal
 
     public static string SeverityName(Severity s) => s switch
     {
-        Severity.Red => "ЧЕРВЕНО",
-        Severity.Yellow => "ЖЪЛТО",
-        _ => "СИВО",
+        Severity.Red => T("ЧЕРВЕНО"),
+        Severity.Yellow => T("ЖЪЛТО"),
+        _ => T("СИВО"),
     };
 }
 
@@ -103,15 +104,16 @@ internal sealed class SignalBus
             Severity.Yellow => ConsoleColor.Yellow,
             _ => ConsoleColor.Gray,
         };
-        var tag = learned ? "НАУЧЕНО" : Signal.SeverityName(s.Severity);
+        var tag = learned ? T("НАУЧЕНО") : Signal.SeverityName(s.Severity);
         Write(color, $"{s.Time:HH:mm:ss} #{id} [{tag}] {s.Title}\n" +
-                     $"         Какво се случи:    {s.What}\n" +
-                     $"         Защо е важно:      {s.Why}\n" +
-                     $"         Какво да направиш: {s.Todo}");
+                     T($"         Какво се случи:    {s.What}\n") +
+                     T($"         Защо е важно:      {s.Why}\n") +
+                     T($"         Какво да направиш: {s.Todo}"));
     }
 
     private void Write(ConsoleColor color, string text)
     {
+        text = Pick(text, Lang.Default);
         lock (gate)
         {
             try { log?.WriteLine(text); } catch { }

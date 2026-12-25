@@ -46,7 +46,7 @@ internal abstract class Watcher
         catch (Exception ex)
         {
             if (ex.Message != lastError)
-                Bus.Info($"{Name} не може да бъде прочетен: {ex.Message}");
+                Bus.Info(T($"{Name} не може да бъде прочетен: {ex.Message}"));
             lastError = ex.Message;
             return;
         }
@@ -225,10 +225,10 @@ internal sealed class AutorunWatcher : Watcher
         if (kind == "service-start")
         {
             if (value == "4")
-                Bus.Raise(Make(Severity.Red, false, $"Защитна услуга е изключена: {name}",
-                    $"Услугата {name} е настроена да не тръгва (беше {before}).",
-                    "Тази услуга е част от защитата на Windows. Изключването ѝ е типично за зловредни програми.",
-                    "Ако не си го направил ти, пусни я отново от Услуги и провери компютъра.", key + "|" + value));
+                Bus.Raise(Make(Severity.Red, false, T($"Защитна услуга е изключена: {name}"),
+                    T($"Услугата {name} е настроена да не тръгва (беше {before})."),
+                    T("Тази услуга е част от защитата на Windows. Изключването ѝ е типично за зловредни програми."),
+                    T("Ако не си го направил ти, пусни я отново от Услуги и провери компютъра."), key + "|" + value));
             return;
         }
 
@@ -237,15 +237,15 @@ internal sealed class AutorunWatcher : Watcher
         {
             case "task":
                 command = TaskCommand(Path.Combine(Environment.SystemDirectory, "Tasks", name));
-                where = "планирана задача " + name;
+                where = T("планирана задача ") + name;
                 break;
             case "startup":
                 command = name;
-                where = "папката Startup";
+                where = T("папката Startup");
                 break;
             case "service":
                 command = ServiceImage(name) ?? value;
-                where = "услуга " + name;
+                where = T("услуга ") + name;
                 break;
             case "winlogon":
                 command = value;
@@ -253,11 +253,11 @@ internal sealed class AutorunWatcher : Watcher
                 break;
             case "ifeo":
                 command = value;
-                where = $"подмяна на {name} (Image File Execution Options)";
+                where = T($"подмяна на {name} (Image File Execution Options)");
                 break;
             default:
                 command = value;
-                where = "регистъра (" + name[..name.LastIndexOf('|')].Replace("|", "") + ")";
+                where = T("регистъра (") + name[..name.LastIndexOf('|')].Replace("|", "") + ")";
                 break;
         }
         if (kind == "task" && command.Length == 0)
@@ -269,16 +269,16 @@ internal sealed class AutorunWatcher : Watcher
                     Rules.Interpreters.Any(i => expanded.Contains(i, StringComparison.OrdinalIgnoreCase));
         var label = kind switch
         {
-            "service" => isNew ? "Нова услуга" : "Променена услуга",
-            "task" => isNew ? "Нова планирана задача" : "Променена планирана задача",
-            _ => isNew ? "Нов запис за старт с Windows" : "Променен запис за старт с Windows",
+            "service" => isNew ? T("Нова услуга") : T("Променена услуга"),
+            "task" => isNew ? T("Нова планирана задача") : T("Променена планирана задача"),
+            _ => isNew ? T("Нов запис за старт с Windows") : T("Променен запис за старт с Windows"),
         };
         Bus.Raise(Make(risky ? Severity.Red : Severity.Yellow, learnable: !risky,
-            label + (risky ? " от рискова папка" : ""),
-            $"В {where}: {Rules.Cut(People.Short(command), 260)}",
-            "Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните.",
-            risky ? "Ако не си инсталирал нещо току-що, премахни записа и провери програмата."
-                  : "Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е.",
+            label + (risky ? T(" от рискова папка") : ""),
+            T($"В {where}: {Rules.Cut(People.Short(command), 260)}"),
+            T("Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните."),
+            risky ? T("Ако не си инсталирал нещо току-що, премахни записа и провери програмата.")
+                  : T("Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е."),
             $"{kind}|{name}|{value}"));
     }
 
@@ -350,10 +350,10 @@ internal sealed class DefenderWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "defender", Severity = Severity.Red,
-            Title = "Ново изключение в Windows Defender",
-            What = $"Defender вече не проверява: {parts[1]} {People.Short(parts[2])}.",
-            Why = "Зловредните програми си добавят изключение, за да не бъдат хванати.",
-            Todo = "Ако не си го добавил ти, махни го от Защита на Windows → Изключения.",
+            Title = T("Ново изключение в Windows Defender"),
+            What = T($"Defender вече не проверява: {parts[1]} {People.Short(parts[2])}."),
+            Why = T("Зловредните програми си добавят изключение, за да не бъдат хванати."),
+            Todo = T("Ако не си го добавил ти, махни го от Защита на Windows → Изключения."),
             Key = "defender|" + key,
         });
     }
@@ -366,10 +366,10 @@ internal sealed class DefenderWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "defender", Severity = Severity.Red,
-            Title = $"Windows Defender: {what} е изключен{(what.StartsWith("защитата") ? "а" : "")}",
-            What = $"В Defender {what} вече не работи.",
-            Why = "Без нея компютърът е без антивирусна защита.",
-            Todo = "Включи я отново от Защита на Windows. Ако се изключва сама, провери компютъра.",
+            Title = T($"Windows Defender: {what} е изключен{(what.StartsWith("защитата") ? "а" : "")}"),
+            What = T($"В Defender {what} вече не работи."),
+            Why = T("Без нея компютърът е без антивирусна защита."),
+            Todo = T("Включи я отново от Защита на Windows. Ако се изключва сама, провери компютъра."),
             Key = "defender|" + key + "|" + after,
         });
     }
@@ -421,11 +421,11 @@ internal sealed class FirewallWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "firewall", Severity = Severity.Yellow, Learnable = true,
-            Title = "Ново разрешение за входящи връзки",
-            What = $"Защитната стена вече пуска връзки отвън към {(app.Length > 0 ? People.Short(ExpandFor(app)) : "всяка програма")}" +
-                   (port.Length > 0 ? $" на порт {port}" : "") + (name.Length > 0 ? $" (правило „{name}“)." : "."),
-            Why = "Всяко такова правило е врата към компютъра. Зловредните програми си отварят такива врати.",
-            Todo = "Ако току-що си инсталирал тази програма (игра, споделяне на файлове), това е нормално. Ако не — изтрий правилото.",
+            Title = T("Ново разрешение за входящи връзки"),
+            What = T($"Защитната стена вече пуска връзки отвън към {(app.Length > 0 ? People.Short(ExpandFor(app)) : T("всяка програма"))}") +
+                   (port.Length > 0 ? T($" на порт {port}") : "") + (name.Length > 0 ? T($" (правило „{name}“).") : "."),
+            Why = T("Всяко такова правило е врата към компютъра. Зловредните програми си отварят такива врати."),
+            Todo = T("Ако току-що си инсталирал тази програма (игра, споделяне на файлове), това е нормално. Ако не — изтрий правилото."),
             Key = "firewall|" + Path.GetFileName(app).ToLowerInvariant() + "|" + port,
         });
     }
@@ -436,10 +436,10 @@ internal sealed class FirewallWatcher : Watcher
             Bus.Raise(new Signal
             {
                 Kind = "firewall", Severity = Severity.Red,
-                Title = "Защитната стена е изключена",
-                What = $"Защитната стена на Windows за {key[8..]} е изключена.",
-                Why = "Без нея всяка програма може да приема връзки отвън.",
-                Todo = "Включи я отново от Защита на Windows → Защитна стена.",
+                Title = T("Защитната стена е изключена"),
+                What = T($"Защитната стена на Windows за {key[8..]} е изключена."),
+                Why = T("Без нея всяка програма може да приема връзки отвън."),
+                Todo = T("Включи я отново от Защита на Windows → Защитна стена."),
                 Key = "firewall|" + key + "|off",
             });
         else if (key.StartsWith("rule|"))
@@ -480,10 +480,10 @@ internal sealed class ProxyWatcher : Watcher
             Bus.Raise(new Signal
             {
                 Kind = "proxy", Severity = Severity.Red,
-                Title = "Сменен е проксито на системата (WinHTTP)",
-                What = "Настройката, през която минават услугите на Windows към интернет, е сменена.",
-                Why = "През прокси някой може да вижда и променя трафика на компютъра.",
-                Todo = "Ако не си го направил ти (или фирмата ти), провери с „netsh winhttp show proxy“ и го върни.",
+                Title = T("Сменен е проксито на системата (WinHTTP)"),
+                What = T("Настройката, през която минават услугите на Windows към интернет, е сменена."),
+                Why = T("През прокси някой може да вижда и променя трафика на компютъра."),
+                Todo = T("Ако не си го направил ти (или фирмата ти), провери с „netsh winhttp show proxy“ и го върни."),
                 Key = "proxy|winhttp|" + after,
             });
             return;
@@ -496,10 +496,10 @@ internal sealed class ProxyWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "proxy", Severity = Severity.Red,
-            Title = "Включено е прокси",
-            What = server.Length > 0 ? $"Трафикът от браузъра минава през {server}." : $"Браузърът взима настройки за прокси от {pac}.",
-            Why = "През прокси някой може да вижда и променя какво отваряш, включително пароли на сайтове без защита.",
-            Todo = "Ако не си го включил ти, изключи го от Настройки → Мрежа и интернет → Прокси.",
+            Title = T("Включено е прокси"),
+            What = server.Length > 0 ? T($"Трафикът от браузъра минава през {server}.") : T($"Браузърът взима настройки за прокси от {pac}."),
+            Why = T("През прокси някой може да вижда и променя какво отваряш, включително пароли на сайтове без защита."),
+            Todo = T("Ако не си го включил ти, изключи го от Настройки → Мрежа и интернет → Прокси."),
             Key = "proxy|" + after,
         });
     }
@@ -543,12 +543,12 @@ internal sealed class DnsWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "dns", Severity = strange.Count > 0 ? Severity.Red : Severity.Yellow, Learnable = strange.Count == 0,
-            Title = strange.Count > 0 ? "DNS сочи към непознат сървър" : "Сменен DNS",
-            What = $"Мрежата „{key}“ ползва DNS {after}" + (before.Length > 0 ? $" (беше {before})." : "."),
-            Why = "DNS превежда имената на сайтовете в адреси. Подменен DNS може да те прати на фалшив сайт.",
+            Title = strange.Count > 0 ? T("DNS сочи към непознат сървър") : T("Сменен DNS"),
+            What = T($"Мрежата „{key}“ ползва DNS {after}") + (before.Length > 0 ? T($" (беше {before}).") : "."),
+            Why = T("DNS превежда имената на сайтовете в адреси. Подменен DNS може да те прати на фалшив сайт."),
             Todo = strange.Count > 0
-                ? "Ако не си го задал ти, върни автоматичния DNS от настройките на мрежата и провери рутера."
-                : "Нормално е при смяна на Wi-Fi мрежа. Ако не си сменял мрежа, провери рутера.",
+                ? T("Ако не си го задал ти, върни автоматичния DNS от настройките на мрежата и провери рутера.")
+                : T("Нормално е при смяна на Wi-Fi мрежа. Ако не си сменял мрежа, провери рутера."),
             Key = "dns|" + after,
         });
     }
@@ -580,10 +580,10 @@ internal sealed class HostsWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "hosts", Severity = Severity.Red,
-            Title = "Нов ред във файла hosts",
-            What = parts.Length > 1 ? $"{string.Join(", ", parts.Skip(1))} вече води към {parts[0]}." : key,
-            Why = "Файлът hosts решава накъде водят имената на сайтовете, преди всичко останало. Така се подменят банки и пощи.",
-            Todo = "Ако не си го добавил ти, изтрий реда от C:\\Windows\\System32\\drivers\\etc\\hosts.",
+            Title = T("Нов ред във файла hosts"),
+            What = parts.Length > 1 ? T($"{string.Join(", ", parts.Skip(1))} вече води към {parts[0]}.") : key,
+            Why = T("Файлът hosts решава накъде водят имената на сайтовете, преди всичко останало. Така се подменят банки и пощи."),
+            Todo = T("Ако не си го добавил ти, изтрий реда от C:\\Windows\\System32\\drivers\\etc\\hosts."),
             Key = "hosts|" + key,
         });
     }
@@ -618,10 +618,10 @@ internal sealed class ListenWatcher : Watcher
         Bus.Raise(new Signal
         {
             Kind = "listen", Severity = Severity.Yellow, Learnable = true,
-            Title = $"{Path.GetFileName(value)} чака връзки от мрежата",
-            What = $"{People.Short(value)} отвори вход {(port == "динамичен" ? "на случаен порт" : "на порт " + port)} за други компютри.",
-            Why = "Програма, която слуша отвън, може да бъде управлявана от друг компютър.",
-            Todo = "Нормално е за игри, споделяне и програми за отдалечена работа, които познаваш. Ако не я познаваш, спри я.",
+            Title = T($"{Path.GetFileName(value)} чака връзки от мрежата"),
+            What = T($"{People.Short(value)} отвори вход {(port == "динамичен" ? T("на случаен порт") : T("на порт ") + port)} за други компютри."),
+            Why = T("Програма, която слуша отвън, може да бъде управлявана от друг компютър."),
+            Todo = T("Нормално е за игри, споделяне и програми за отдалечена работа, които познаваш. Ако не я познаваш, спри я."),
             Key = "listen|" + key,
             Process = Path.GetFileName(value), Image = value,
         });
@@ -756,10 +756,10 @@ internal sealed class CameraWatcher : Watcher
         {
             // Not learned silently: being filmed or recorded is worth knowing the first time, even while learning.
             Kind = "camera", Severity = Severity.Yellow, Learnable = false,
-            Title = $"{AppName(app)} използва {label}",
-            What = $"{People.Short(app)} включи {label}.",
-            Why = "Програма с достъп до камерата или микрофона може да те записва.",
-            Todo = "Нормално е по време на разговор. Ако не говориш с никого, спри програмата.",
+            Title = T($"{AppName(app)} използва {label}"),
+            What = T($"{People.Short(app)} включи {label}."),
+            Why = T("Програма с достъп до камерата или микрофона може да те записва."),
+            Todo = T("Нормално е по време на разговор. Ако не говориш с никого, спри програмата."),
             Key = "camera|" + key,
         });
     }

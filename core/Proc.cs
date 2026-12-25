@@ -188,7 +188,7 @@ internal sealed class Proc
         ["процес"] = $"{Name} ({Pid})",
         ["път"] = Image,
         ["команда"] = Rules.Cut(CommandLine, 400),
-        ["пуснат от"] = Parent?.Chain() ?? "(непознат)",
+        ["пуснат от"] = Parent?.Chain() ?? T("(непознат)"),
         ["ИИ инструмент"] = Ai?.Name ?? "",
     };
 
@@ -196,23 +196,23 @@ internal sealed class Proc
     {
         var tree = Tree().ToList();
         var sb = new StringBuilder();
-        sb.AppendLine($"── История: {Name} ({Pid}) {why} ──");
-        sb.AppendLine($"   Пуснат от: {Parent?.Chain() ?? "(непознат)"}");
-        if (Ai != null && Ai != this) sb.AppendLine($"   ИИ:        пуснат (пряко или не) от {Ai.Name}");
-        if (CommandLine.Length > 0) sb.AppendLine($"   Команда:   {Rules.Cut(CommandLine, 300)}");
-        sb.AppendLine($"   Живя:      {((End ?? DateTime.Now) - Start).TotalSeconds:0.0} s");
-        if (tree.Count > 1) sb.AppendLine($"   Пусна:     {string.Join(", ", tree.Skip(1).Select(t => t.Name).Distinct())}");
-        Summ(sb, "Лични файлове", tree.SelectMany(t => t.Personal));
-        Summ(sb, "Тайни", tree.SelectMany(t => t.Secrets.Keys));
-        Summ(sb, "Промени", tree.SelectMany(t => t.Changed));
-        Summ(sb, "Изтри", tree.SelectMany(t => t.Deleted));
+        sb.AppendLine(T($"── История: {Name} ({Pid}) {why} ──"));
+        sb.AppendLine(T($"   Пуснат от: {Parent?.Chain() ?? T("(непознат)")}"));
+        if (Ai != null && Ai != this) sb.AppendLine(T($"   ИИ:        пуснат (пряко или не) от {Ai.Name}"));
+        if (CommandLine.Length > 0) sb.AppendLine(T($"   Команда:   {Rules.Cut(CommandLine, 300)}"));
+        sb.AppendLine(T($"   Живя:      {((End ?? DateTime.Now) - Start).TotalSeconds:0.0} s"));
+        if (tree.Count > 1) sb.AppendLine(T($"   Пусна:     {string.Join(", ", tree.Skip(1).Select(t => t.Name).Distinct())}"));
+        Summ(sb, T("Лични файлове"), tree.SelectMany(t => t.Personal));
+        Summ(sb, T("Тайни"), tree.SelectMany(t => t.Secrets.Keys));
+        Summ(sb, T("Промени"), tree.SelectMany(t => t.Changed));
+        Summ(sb, T("Изтри"), tree.SelectMany(t => t.Deleted));
         var sent = tree.SelectMany(t => t.SentTo).GroupBy(kv => kv.Key)
             .Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value))).OrderByDescending(x => x.Bytes).ToList();
         if (sent.Count > 0)
-            sb.AppendLine($"   Изпрати:   {Rules.Kb(sent.Sum(x => x.Bytes))} към {string.Join("; ", sent.Take(4).Select(x => $"{Names.Label(x.Where)}, {Rules.Kb(x.Bytes)}"))}");
+            sb.AppendLine(T($"   Изпрати:   {Rules.Kb(sent.Sum(x => x.Bytes))} към {string.Join("; ", sent.Take(4).Select(x => $"{Names.Label(x.Where)}, {Rules.Kb(x.Bytes)}"))}"));
         var served = tree.Sum(t => t.Served);
         if (served > 0)
-            sb.AppendLine($"   Отговори:  {Rules.Kb(served)} на връзки отвън от {tree.SelectMany(t => t.InboundFrom.Keys).Distinct().Count()} адреса");
+            sb.AppendLine(T($"   Отговори:  {Rules.Kb(served)} на връзки отвън от {tree.SelectMany(t => t.InboundFrom.Keys).Distinct().Count()} адреса"));
         return sb.ToString().TrimEnd();
     }
 
@@ -224,6 +224,6 @@ internal sealed class Proc
     {
         var list = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (list.Count > 0)
-            sb.AppendLine($"   {label + ":",-14} {list.Count} · {Folders(list)}");
+            sb.AppendLine(T($"   {label + ":",-14} {list.Count} · {Folders(list)}"));
     }
 }

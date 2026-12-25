@@ -45,7 +45,7 @@ internal static class FileCheck
             return;
         }
         if (key.Length is < 32 or > 128 || !key.All(char.IsAsciiLetterOrDigit))
-            throw new ArgumentException("Това не прилича на ключ.");
+            throw new ArgumentException(T("Това не прилича на ключ."));
         File.WriteAllBytes(KeyFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), Entropy, DataProtectionScope.CurrentUser));
     }
 
@@ -72,9 +72,9 @@ internal static class FileCheck
     public static Dictionary<string, object?> Now(string path)
     {
         if (!HasKey)
-            throw new InvalidOperationException("Няма ключ: добави го в Настройки → Проверка на файлове.");
+            throw new InvalidOperationException(T("Няма ключ: добави го в Настройки → Проверка на файлове."));
         if (!File.Exists(path))
-            throw new FileNotFoundException("Файлът го няма: " + path);
+            throw new FileNotFoundException(T("Файлът го няма: ") + path);
         return Describe(Look(path, fresh: true), path);
     }
 
@@ -88,7 +88,7 @@ internal static class FileCheck
                 if (r != null && (int)(long)r["bad"]! > 0)
                     Raise(path, p, r);
             }
-            catch (Exception ex) { bus?.Info($"Проверка по отпечатък на {Path.GetFileName(path)}: {ex.Message}"); }
+            catch (Exception ex) { bus?.Info(T($"Проверка по отпечатък на {Path.GetFileName(path)}: {ex.Message}")); }
         }
     }
 
@@ -111,9 +111,9 @@ internal static class FileCheck
         if (res.StatusCode == HttpStatusCode.NotFound)
             store.SetFileCheck(sha, known: false, 0, 0, 0, null);
         else if (res.StatusCode == HttpStatusCode.Unauthorized)
-            throw new InvalidOperationException("Ключът не е приет. Провери го в Настройки → Проверка на файлове.");
+            throw new InvalidOperationException(T("Ключът не е приет. Провери го в Настройки → Проверка на файлове."));
         else if ((int)res.StatusCode == 429)
-            throw new InvalidOperationException("Лимитът на ключа за днес е изчерпан.");
+            throw new InvalidOperationException(T("Лимитът на ключа за днес е изчерпан."));
         else
         {
             res.EnsureSuccessStatusCode();
@@ -138,7 +138,7 @@ internal static class FileCheck
                 todayCount = 0;
             }
             if (todayCount >= 400)
-                throw new InvalidOperationException("За днес проверките свършиха (400). Утре пак.");
+                throw new InvalidOperationException(T("За днес проверките свършиха (400). Утре пак."));
             while (Recent.Count >= 4)
             {
                 var wait = Recent.Peek().AddMinutes(1) - DateTime.Now;
@@ -162,11 +162,11 @@ internal static class FileCheck
         var odd = (int)(long)r["odd"]!;
         var engines = (int)(long)r["engines"]!;
         d["text"] = (long)r["known"]! == 0
-            ? "Този файл не е виждан досега. Това не значи, че е опасен: нови и собствени програми често са непознати."
+            ? T("Този файл не е виждан досега. Това не значи, че е опасен: нови и собствени програми често са непознати.")
             : bad > 0
-                ? $"{bad} от {engines} проверки го смятат за вреден{(r["name"] is string n ? $" ({n})" : "")}."
-                : odd > 0 ? $"Нито една проверка не го смята за вреден, {odd} го смятат за подозрителен."
-                : $"Нито една от {engines} проверки не го смята за вреден.";
+                ? T($"{bad} от {engines} проверки го смятат за вреден{(r["name"] is string n ? $" ({n})" : "")}.")
+                : odd > 0 ? T($"Нито една проверка не го смята за вреден, {odd} го смятат за подозрителен.")
+                : T($"Нито една от {engines} проверки не го смята за вреден.");
         return d;
     }
 
@@ -177,14 +177,14 @@ internal static class FileCheck
         bus!.Raise(new Signal
         {
             Kind = "known-bad-file", Severity = bad >= 3 ? Severity.Red : Severity.Yellow,
-            Title = bad >= 3 ? $"{name} е позната вредна програма" : $"{name} е посочена като вредна от няколко проверки",
-            What = $"{People.Short(path)}: {Describe(r, path)["text"]} Проверката е по отпечатъка на файла; самият файл не е изпращан никъде.",
+            Title = bad >= 3 ? T($"{name} е позната вредна програма") : T($"{name} е посочена като вредна от няколко проверки"),
+            What = T($"{People.Short(path)}: {Describe(r, path)["text"]} Проверката е по отпечатъка на файла; самият файл не е изпращан никъде."),
             Why = bad >= 3
-                ? "Много антивирусни програми по света вече са видели този файл и го смятат за вреден."
-                : "Една-две проверки понякога грешат с непознати програми, но е добре да знаеш.",
+                ? T("Много антивирусни програми по света вече са видели този файл и го смятат за вреден.")
+                : T("Една-две проверки понякога грешат с непознати програми, но е добре да знаеш."),
             Todo = bad >= 3
-                ? "Спри програмата, блокирай интернета ѝ и я изтрий. Смени паролите, ако е работила дълго."
-                : "Ако не знаеш откъде е, не я пускай. Ако я познаваш, натисни „Това е нормално“.",
+                ? T("Спри програмата, блокирай интернета ѝ и я изтрий. Смени паролите, ако е работила дълго.")
+                : T("Ако не знаеш откъде е, не я пускай. Ако я познаваш, натисни „Това е нормално“."),
             Key = $"known-bad-file|{path.ToLowerInvariant()}|{r["sha"]}",
             Pid = p?.Pid ?? 0, Process = name, Image = path, Facts = p?.Facts(),
         });

@@ -76,7 +76,7 @@ internal sealed class Config
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("config.json не се прочете, ползвам настройките по подразбиране: " + ex.Message);
+            Console.Error.WriteLine(T("config.json не се прочете, ползвам настройките по подразбиране: ") + ex.Message);
             return new Config();
         }
         var fresh = new Config();

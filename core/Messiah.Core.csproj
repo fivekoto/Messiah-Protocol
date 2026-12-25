@@ -28,6 +28,9 @@
 
   <ItemGroup>
     <Compile Remove="tests\**" />
+    <EmbeddedResource Include="Texts.en.txt" LogicalName="Texts.en.txt" WithCulture="false" />
+    <Using Include="Messiah.Lang" Static="true" />
+    <Using Include="Messiah" />
     <InternalsVisibleTo Include="Messiah.Tests" />
   </ItemGroup>
 

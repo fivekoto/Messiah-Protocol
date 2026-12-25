@@ -2,6 +2,7 @@
 // Made-up processes, files and connections go through the real code, on a throw-away folder. Nothing on this
 // computer is watched, stopped or changed, and nothing goes to the network.
 using System.Text;
+using Messiah;
 using Messiah.Core;
 
 Console.OutputEncoding = Encoding.UTF8;
@@ -158,6 +159,10 @@ try
     Check("a path taken from the command line is not trusted", !guard.Allowed(new Proc { Image = windows + @"\explorer.exe", ImageGuessed = true }));
     var own = new Guard(() => new Config { GuardAllow = { "mytool.exe" } });
     Check("a name you added yourself still works", own.Allowed(new Proc { Image = @"D:\tools\mytool.exe" }));
+
+    // --- The two languages ---
+    static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
+    Texts.Run(Check, Here());
 
     // --- Hidden PowerShell commands ---
     var hidden = Convert.ToBase64String(Encoding.Unicode.GetBytes("Write-Output 'hello from a hidden command'"));

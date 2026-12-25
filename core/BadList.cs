@@ -14,10 +14,10 @@ internal static class BadList
     /// <summary>What each list holds, as the signal says it. The address is where the list is downloaded from.</summary>
     private static readonly (string File, string Url, string What)[] Sources =
     {
-        ("drop4.txt", "https://www.spamhaus.org/drop/drop_v4.json", "мрежи, които се държат от престъпни групи"),
-        ("drop6.txt", "https://www.spamhaus.org/drop/drop_v6.json", "мрежи, които се държат от престъпни групи"),
-        ("compromised.txt", "https://rules.emergingthreats.net/blockrules/compromised-ips.txt", "заразени или пробити компютри"),
-        ("c2.txt", "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt", "сървъри, които управляват вредни програми"),
+        ("drop4.txt", "https://www.spamhaus.org/drop/drop_v4.json", T("мрежи, които се държат от престъпни групи")),
+        ("drop6.txt", "https://www.spamhaus.org/drop/drop_v6.json", T("мрежи, които се държат от престъпни групи")),
+        ("compromised.txt", "https://rules.emergingthreats.net/blockrules/compromised-ips.txt", T("заразени или пробити компютри")),
+        ("c2.txt", "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt", T("сървъри, които управляват вредни програми")),
     };
 
     private static readonly TimeSpan Every = TimeSpan.FromHours(12);
@@ -166,9 +166,9 @@ internal static class BadList
             addresses = addresses[2..];
         }
         Load();
-        Console.WriteLine($"Списък: {Count} записа в {Folder}");
+        Console.WriteLine(T($"Списък: {Count} записа в {Folder}"));
         foreach (var a in addresses)
-            Console.WriteLine($"  {a}: {Match(a) ?? "не е в списъка"}");
+            Console.WriteLine($"  {a}: {Match(a) ?? T("не е в списъка")}");
         return 0;
     }
 }

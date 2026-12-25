@@ -116,12 +116,12 @@ internal static class Startup
                 var item = new Item
                 {
                     Group = "login", Name = name, Command = command, File = NoStart.ExeOf(command),
-                    Where = (once ? "Веднъж при влизане" : policy ? "При влизане (чрез правила)" : "При влизане") + $" · {who}",
+                    Where = (once ? T("Веднъж при влизане") : policy ? T("При влизане (чрез правила)") : T("При влизане")) + " · " + T(who),
                     Key = $"run|{hive}\\{path}|{name}",
                     On = once || policy || !IsOff(approvedRoot, root.View == RegistryView.Registry32 && hive == "HKLM" ? "Run32" : "Run", name),
                 };
                 if (policy)
-                    item.Flags.Add((1, "Записан е в правилата на Windows. Обикновените програми не пишат там."));
+                    item.Flags.Add((1, T("Записан е в правилата на Windows. Обикновените програми не пишат там.")));
                 items.Add(item);
             }
         }
@@ -142,14 +142,14 @@ internal static class Startup
                 var target = lnk ? ShortcutTarget(file) : null;
                 var item = new Item
                 {
-                    Group = "login", Name = Path.GetFileName(file), Where = $"Папка Startup · {who}",
+                    Group = "login", Name = Path.GetFileName(file), Where = T($"Папка Startup · {who}"),
                     Command = lnk ? (target is { } t ? (t.Path + " " + t.Args).Trim() : file) : file,
                     File = lnk ? target?.Path ?? "" : file,
                     Key = "startup|" + file,
                     On = !IsOff(approvedRoot, "StartupFolder", Path.GetFileName(file)),
                 };
                 if (!lnk)
-                    item.Flags.Add((2, "Не е пряк път, а самият файл стои в папката Startup. Обикновено там има само преки пътища."));
+                    item.Flags.Add((2, T("Не е пряк път, а самият файл стои в папката Startup. Обикновено там има само преки пътища.")));
                 items.Add(item);
             }
         }
@@ -181,7 +181,7 @@ internal static class Startup
                 var exe = NoStart.ExeOf(command.Split("; ")[0]);
                 items.Add(new Item
                 {
-                    Group = "task", Name = name, Where = "Планирана задача", Command = command, File = exe,
+                    Group = "task", Name = name, Where = T("Планирана задача"), Command = command, File = exe,
                     Key = "task|" + name, On = TaskEnabled(file),
                     Windows = name.StartsWith(@"Microsoft\Windows\", StringComparison.OrdinalIgnoreCase) && Rules.IsWindows(Full(exe)),
                 });
@@ -220,7 +220,7 @@ internal static class Startup
             items.Add(new Item
             {
                 Group = "service", Name = s.GetValue("DisplayName") is string dn && !dn.StartsWith('@') ? $"{dn} ({name})" : name,
-                Where = driver ? "Драйвер" : "Услуга", Command = image, File = exe,
+                Where = driver ? T("Драйвер") : T("Услуга"), Command = image, File = exe,
                 Key = "service|" + name, On = start != 4, Windows = windows,
             });
         }
@@ -241,12 +241,12 @@ internal static class Startup
                 {
                     var item = new Item
                     {
-                        Group = "deep", Name = name, Where = "Winlogon (влизане в Windows)", Command = v,
+                        Group = "deep", Name = name, Where = T("Winlogon (влизане в Windows)"), Command = v,
                         File = Full(NoStart.ExeOf(v.Split(',')[0])), Key = "winlogon|" + name,
                         Windows = v.Trim().Equals(normal, StringComparison.OrdinalIgnoreCase),
                     };
                     if (!item.Windows)
-                        item.Flags.Add((2, $"Не е обичайната стойност ({normal}). Програма тук тръгва с всяко влизане в Windows."));
+                        item.Flags.Add((2, T($"Не е обичайната стойност ({normal}). Програма тук тръгва с всяко влизане в Windows.")));
                     items.Add(item);
                 }
         using var ifeo = AutorunWatcher.TryOpen(hklm, @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options");
@@ -257,10 +257,10 @@ internal static class Startup
                 continue;
             var item = new Item
             {
-                Group = "deep", Name = exe, Where = "Подмяна на програма (IFEO)", Command = dbg,
+                Group = "deep", Name = exe, Where = T("Подмяна на програма (IFEO)"), Command = dbg,
                 File = Full(NoStart.ExeOf(dbg)), Key = "ifeo|" + exe,
             };
-            item.Flags.Add((2, $"Когато нещо пусне {exe}, вместо него тръгва тази команда."));
+            item.Flags.Add((2, T($"Когато нещо пусне {exe}, вместо него тръгва тази команда.")));
             items.Add(item);
         }
     }
@@ -274,7 +274,7 @@ internal static class Startup
         if (file != null && !file.Exists)
         {
             i.Missing = true;
-            i.Flags.Add((1, "Файлът, който трябва да тръгне, го няма. Остатък от махната програма или нещо изтрито."));
+            i.Flags.Add((1, T("Файлът, който трябва да тръгне, го няма. Остатък от махната програма или нещо изтрито.")));
         }
         var command = Environment.ExpandEnvironmentVariables(i.Command);
         var name = Path.GetFileName(i.File);
@@ -298,20 +298,20 @@ internal static class Startup
 
         var lower = i.File.ToLowerInvariant();
         if (lower.Contains(@"\temp\") || lower.Contains(@"\downloads\") || lower.Contains(@"\users\public\"))
-            i.Flags.Add((2, "Тръгва от временна или обща папка. Там не се инсталират програми."));
+            i.Flags.Add((2, T("Тръгва от временна или обща папка. Там не се инсталират програми.")));
         else if (Rules.IsUserWritable(i.File))
             i.Flags.Add(i.Signer == null
-                ? (2, "Тръгва от папка, в която всяка програма може да пише, и няма подпис.")
-                : (0, "Тръгва от папка на потребителя (така се инсталират някои програми)."));
+                ? (2, T("Тръгва от папка, в която всяка програма може да пише, и няма подпис."))
+                : (0, T("Тръгва от папка на потребителя (така се инсталират някои програми).")));
         if (Rules.HiddenCommand(command) is { } hidden)
-            i.Flags.Add((2, "Пуска скрита (кодирана) команда: " + Rules.Cut(hidden, 160)));
+            i.Flags.Add((2, T("Пуска скрита (кодирана) команда: ") + Rules.Cut(hidden, 160)));
         else if (Rules.DangerousCommand(command) is { } danger)
             i.Flags.Add(((int)danger.Sev, danger.Text));
         else if (Rules.Interpreters.Contains(Path.GetFileName(i.File)))
-            i.Flags.Add((1, $"Пуска скрипт през {Path.GetFileName(i.File)}, а не обикновена програма."));
+            i.Flags.Add((1, T($"Пуска скрипт през {Path.GetFileName(i.File)}, а не обикновена програма.")));
         if (file is { Exists: true } && i.Signer == null && !Rules.Interpreters.Contains(file.Name) &&
             file.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) && !Rules.IsUserWritable(i.File))
-            i.Flags.Add((1, "Програмата няма подпис: не се знае кой я е направил."));
+            i.Flags.Add((1, T("Програмата няма подпис: не се знае кой я е направил.")));
         i.Flags.RemoveAll(f => f.Level == 0 && i.Flags.Any(g => g.Level > 0));
     }
 
@@ -431,7 +431,7 @@ internal static class Startup
             var parts = line.Split(' ');
             var local = parts[0] is "127.0.0.1" or "0.0.0.0" or "::1";
             Add("hosts", string.Join(", ", parts.Skip(1)), parts[0], "hosts|" + line,
-                local ? 0 : 2, local ? null : "Води име на сайт към друг адрес. Така се подменят сайтове.");
+                local ? 0 : 2, local ? null : T("Води име на сайт към друг адрес. Така се подменят сайтове."));
         }
         foreach (var (key, value) in Look("proxy"))
         {
@@ -439,21 +439,21 @@ internal static class Startup
             {
                 // 0x0D-byte value with no server is "direct"; anything longer names a proxy.
                 if (value.Length > 40)
-                    Add("proxy", "Прокси на системата (WinHTTP)", "зададено", null, 1, "Услугите на Windows минават през прокси.");
+                    Add("proxy", T("Прокси на системата (WinHTTP)"), T("зададено"), null, 1, T("Услугите на Windows минават през прокси."));
                 continue;
             }
             var p = value.Split('|');
             if (p[0].Length > 0)
-                Add("proxy", "Прокси на браузъра", p[0], null, 2, "Трафикът от браузъра минава през този сървър.");
+                Add("proxy", T("Прокси на браузъра"), p[0], null, 2, T("Трафикът от браузъра минава през този сървър."));
             if (p.Length > 1 && p[1].Length > 0)
-                Add("proxy", "Настройки за прокси от адрес", p[1], null, 2, "Браузърът взима настройки за прокси от този адрес.");
+                Add("proxy", T("Настройки за прокси от адрес"), p[1], null, 2, T("Браузърът взима настройки за прокси от този адрес."));
         }
         foreach (var (nic, servers) in Look("dns"))
             Add("dns", nic, servers, "dns|" + servers, 0, null);
         foreach (var (key, name) in Look("root-cert"))
         {
             var whose = key[..key.IndexOf('|')];
-            Add("root-cert", name, whose == "компютъра" ? "на компютъра" : "на " + whose, "root-cert|" + key.ToLowerInvariant(), 0, null);
+            Add("root-cert", name, whose == "компютъра" ? T("на компютъра") : T($"на {whose}"), "root-cert|" + key.ToLowerInvariant(), 0, null);
         }
         foreach (var (key, name) in Look("extensions"))
         {
@@ -465,7 +465,7 @@ internal static class Startup
             if (!key.StartsWith("exclusion|"))
                 continue;
             var p = key.Split('|', 3);
-            Add("defender", People.Short(p[2]), p[1], "defender|" + key, 1, "Defender не проверява това.");
+            Add("defender", People.Short(p[2]), p[1], "defender|" + key, 1, T("Defender не проверява това."));
         }
         return list;
     }

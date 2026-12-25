@@ -94,7 +94,7 @@ internal sealed class AgentFiles : IDisposable
         }
         catch (Exception ex)
         {
-            bus.Info("Проверка на файл за агент: " + ex.Message);
+            bus.Info(T("Проверка на файл за агент: ") + ex.Message);
         }
         finally
         {
@@ -168,17 +168,17 @@ internal sealed class AgentFiles : IDisposable
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
-            var at = $"ред {i + 1}: {Quote(line)}";
+            var at = T($"ред {i + 1}: {Quote(line)}");
             if (IsDownloadRun(line))
-                red.Add("сваля и пуска код, " + at);
+                red.Add(T("сваля и пуска код, ") + at);
             else if (EncodedPs.IsMatch(line))
-                red.Add("кодиран PowerShell, " + at);
+                red.Add(T("кодиран PowerShell, ") + at);
             else if (DecodeRun.IsMatch(line))
-                red.Add("разкодира и пуска скрит код, " + at);
+                red.Add(T("разкодира и пуска скрит код, ") + at);
             else if (Secrets.IsMatch(line) && SendOut.IsMatch(line))
-                red.Add("праща ключове или пароли навън, " + at);
+                red.Add(T("праща ключове или пароли навън, ") + at);
             else if (Blob.IsMatch(line))
-                yellow.Add("дълъг кодиран текст, " + $"ред {i + 1}");
+                yellow.Add(T("дълъг кодиран текст, ") + T($"ред {i + 1}"));
         }
         // Invisible characters, and the Unicode "tag" characters (U+E0000..E007F) that can carry hidden words for a model.
         var hidden = text.Skip(text.Length > 0 && text[0] == '﻿' ? 1 : 0).Count(Hidden);
@@ -187,9 +187,9 @@ internal sealed class AgentFiles : IDisposable
             if (text[i] == '\uDB40' && text[i + 1] is >= '\uDC00' and <= '\uDC7F')
                 tags++;
         if (tags > 0)
-            yellow.Add($"{tags} невидими знака, които могат да носят скрити думи за модела");
+            yellow.Add(T($"{tags} невидими знака, които могат да носят скрити думи за модела"));
         else if (hidden >= 3)
-            yellow.Add($"{hidden} невидими знака (текст, скрит от хората)");
+            yellow.Add(T($"{hidden} невидими знака (текст, скрит от хората)"));
         return (red, yellow);
     }
 
@@ -209,14 +209,14 @@ internal sealed class AgentFiles : IDisposable
             Kind = "agent-file",
             Severity = isRed ? Severity.Red : Severity.Yellow,
             Learnable = false,
-            Title = isRed ? $"Файл с инструкции за агент пуска опасна команда: {Path.GetFileName(path)}"
-                          : $"Скрит текст във файл с инструкции за агент: {Path.GetFileName(path)}",
-            What = $"{who.Chain} {(who.Wrote ? "промени" : "отвори")} {People.Short(path)}. Вътре: {string.Join("; ", findings)}.",
-            Why = "ИИ агентите четат този файл в началото на всяка сесия и изпълняват написаното в него. Така се разпространяват червеи като AI-Hulud: " +
-                  "команда, добавена в CLAUDE.md или AGENTS.md на споделено хранилище, краде ключове и заразява още хранилища.",
+            Title = isRed ? T($"Файл с инструкции за агент пуска опасна команда: {Path.GetFileName(path)}")
+                          : T($"Скрит текст във файл с инструкции за агент: {Path.GetFileName(path)}"),
+            What = T($"{who.Chain} {(who.Wrote ? T("промени") : T("отвори"))} {People.Short(path)}. Вътре: {string.Join("; ", findings)}."),
+            Why = T("ИИ агентите четат този файл в началото на всяка сесия и изпълняват написаното в него. Така се разпространяват червеи като AI-Hulud: ") +
+                  T("команда, добавена в CLAUDE.md или AGENTS.md на споделено хранилище, краде ключове и заразява още хранилища."),
             Todo = isRed
-                ? "Не пускай агент в тази папка. Отвори файла, махни реда и виж откъде е дошъл (git log). Ако агент вече е работил тук, смени ключовете и токените си."
-                : "Отвори файла в редактор, който показва невидимите знаци, и махни това, което не си писал ти.",
+                ? T("Не пускай агент в тази папка. Отвори файла, махни реда и виж откъде е дошъл (git log). Ако агент вече е работил тук, смени ключовете и токените си.")
+                : T("Отвори файла в редактор, който показва невидимите знаци, и махни това, което не си писал ти."),
             Key = key,
             Pid = who.Pid, Process = who.Name, Image = who.Image,
         });
@@ -234,7 +234,7 @@ internal sealed class AgentFiles : IDisposable
         if (path.EndsWith(".toml", StringComparison.OrdinalIgnoreCase))
         {
             foreach (Match m in TomlCommand.Matches(text))
-                found.Add(("MCP сървър", (m.Groups[1].Value + " " + m.Groups[2].Value.Replace("\"", "").Replace(",", " ")).Trim()));
+                found.Add((T("MCP сървър"), (m.Groups[1].Value + " " + m.Groups[2].Value.Replace("\"", "").Replace(",", " ")).Trim()));
         }
         else
         {
@@ -266,12 +266,12 @@ internal sealed class AgentFiles : IDisposable
                 Kind = "agent-file",
                 Severity = bad ? Severity.Red : Severity.Yellow,
                 Learnable = !bad,
-                Title = bad ? $"Агентът ще пуска сам опасна команда ({what})" : $"Нова команда, която агентът ще пуска сам ({what})",
-                What = $"{who.Chain} {(who.Wrote ? "промени" : "отвори")} {People.Short(path)}. {what}: {Quote(command)}",
-                Why = "Тази команда се пуска сама, всеки път когато агентът работи, без да те пита. Така червей като AI-Hulud остава на компютъра и краде ключове.",
+                Title = bad ? T($"Агентът ще пуска сам опасна команда ({what})") : T($"Нова команда, която агентът ще пуска сам ({what})"),
+                What = $"{who.Chain} {(who.Wrote ? T("промени") : T("отвори"))} {People.Short(path)}. {what}: {Quote(command)}",
+                Why = T("Тази команда се пуска сама, всеки път когато агентът работи, без да те пита. Така червей като AI-Hulud остава на компютъра и краде ключове."),
                 Todo = bad
-                    ? "Махни я от файла и не пускай агента, докато не разбереш откъде е дошла. Ако вече е работила, смени ключовете и токените си."
-                    : "Ако ти си я добавил (или инструмент, който току-що си сложил), натисни „Това е нормално“. Ако не — махни я от файла.",
+                    ? T("Махни я от файла и не пускай агента, докато не разбереш откъде е дошла. Ако вече е работила, смени ключовете и токените си.")
+                    : T("Ако ти си я добавил (или инструмент, който току-що си сложил), натисни „Това е нормално“. Ако не — махни я от файла."),
                 Key = "agent-cmd|" + Short(norm),
                 Pid = who.Pid, Process = who.Name, Image = who.Image,
             });
@@ -303,23 +303,23 @@ internal sealed class AgentFiles : IDisposable
                         var args = server.Value.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Array
                             ? string.Join(" ", a.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()))
                             : "";
-                        found.Add(($"MCP сървър „{server.Name}“", (cmd + " " + args).Trim()));
+                        found.Add((T($"MCP сървър „{server.Name}“"), (cmd + " " + args).Trim()));
                     }
                 continue;
             }
             if (name is "apiKeyHelper" or "awsAuthRefresh" or "awsCredentialExport" or "otelHeadersHelper" && v.ValueKind == JsonValueKind.String)
             {
-                found.Add(("помощна команда " + name, v.GetString()!));
+                found.Add((T("помощна команда ") + name, v.GetString()!));
                 continue;
             }
             if (name == "statusLine" && v.ValueKind == JsonValueKind.Object && Str(v, "command") is { } line)
             {
-                found.Add(("команда за реда на състоянието", line));
+                found.Add((T("команда за реда на състоянието"), line));
                 continue;
             }
             if (under == "hooks" && name == "command" && v.ValueKind == JsonValueKind.String)
             {
-                found.Add(("кука (hook)", v.GetString()!));
+                found.Add((T("кука (hook)"), v.GetString()!));
                 continue;
             }
             Walk(v, name == "hooks" ? "hooks" : under, found, depth + 1);
@@ -349,20 +349,20 @@ ode_modules", StringComparison.OrdinalIgnoreCase) || new FileInfo(path).Length >
             var lines = new List<string>();
             if (ext.Equals(".json", StringComparison.OrdinalIgnoreCase) || ext.Equals(".toml", StringComparison.OrdinalIgnoreCase))
                 foreach (var (what, command, isBad) in FindCommands(path, text) ?? new())
-                    lines.Add($"{(isBad ? "ОПАСНО" : "команда")}: {what}: {Quote(command)}");
+                    lines.Add($"{(isBad ? T("ОПАСНО") : T("команда"))}: {what}: {Quote(command)}");
             else
             {
                 var (red, yellow) = FindInText(text);
-                lines.AddRange(red.Select(r => "ОПАСНО: " + r));
-                lines.AddRange(yellow.Select(y => "скрито: " + y));
+                lines.AddRange(red.Select(r => T("ОПАСНО: ") + r));
+                lines.AddRange(yellow.Select(y => T("скрито: ") + y));
             }
-            Console.WriteLine((lines.Count == 0 ? "  чисто    " : "  ВНИМАНИЕ ") + path);
+            Console.WriteLine((lines.Count == 0 ? T("  чисто    ") : T("  ВНИМАНИЕ ")) + path);
             foreach (var line in lines)
                 Console.WriteLine("             " + line);
-            if (lines.Any(l => l.StartsWith("ОПАСНО")))
+            if (lines.Any(l => l.Contains("ОПАСНО")))
                 bad++;
         }
-        Console.WriteLine(files == 0 ? "Няма файлове с инструкции за агенти." : $"Проверени: {files}. С опасни команди: {bad}.");
+        Console.WriteLine(files == 0 ? T("Няма файлове с инструкции за агенти.") : T($"Проверени: {files}. С опасни команди: {bad}."));
         return bad > 0 ? 1 : 0;
     }
 

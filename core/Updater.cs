@@ -102,7 +102,7 @@ internal sealed class Updater
     public bool CheckNow()
     {
         if (UpdateKey.Public.Length == 0)
-            throw new InvalidOperationException("Тази версия няма ключ за проверка на изданията и не се обновява сама.");
+            throw new InvalidOperationException(T("Тази версия няма ключ за проверка на изданията и не се обновява сама."));
         return Begin(Check);
     }
 
@@ -110,7 +110,7 @@ internal sealed class Updater
     {
         lock (gate)
             if (found == null)
-                throw new InvalidOperationException("Няма нова версия за инсталиране.");
+                throw new InvalidOperationException(T("Няма нова версия за инсталиране."));
         return Begin(DownloadAndApply);
     }
 
@@ -130,7 +130,7 @@ internal sealed class Updater
                 {
                     var text = ex switch
                     {
-                        HttpRequestException or TaskCanceledException => "GitHub не отговаря. Опитай по-късно.",
+                        HttpRequestException or TaskCanceledException => T("GitHub не отговаря. Опитай по-късно."),
                         _ => ex.Message,
                     };
                     lock (gate)
@@ -138,7 +138,7 @@ internal sealed class Updater
                         phase = "error";
                         error = text;
                     }
-                    bus.Info("Обновяване: " + text);
+                    bus.Info(T("Обновяване: ") + text);
                 }
             });
             return true;
@@ -180,13 +180,13 @@ internal sealed class Updater
             if (a?["name"]?.GetValue<string>() is { } name && a["browser_download_url"]?.GetValue<string>() is { } url)
                 assets[name] = url;
         if (!assets.TryGetValue("manifest.json", out var manifestUrl) || !assets.TryGetValue("manifest.sig", out var sigUrl))
-            throw new InvalidDataException("Последното издание няма подпис. Нищо не е инсталирано.");
+            throw new InvalidDataException(T("Последното издание няма подпис. Нищо не е инсталирано."));
 
         var manifestBytes = await Get(http, manifestUrl, 1 << 20);
         var sig = Convert.FromBase64String(Encoding.ASCII.GetString(await Get(http, sigUrl, 4096)).Trim());
         var m = Verify(manifestBytes, sig);
         if (!assets.TryGetValue(m.Zip, out var zip))
-            throw new InvalidDataException("В изданието липсва " + m.Zip + ".");
+            throw new InvalidDataException(T("В изданието липсва ") + m.Zip + ".");
         var newer = Version.Parse(m.Version) > Current;
         var link = release["html_url"]?.GetValue<string>();
         lock (gate)
@@ -198,7 +198,7 @@ internal sealed class Updater
             page = link != null && link.StartsWith(RepoPage, StringComparison.Ordinal) ? link : null;
         }
         if (newer)
-            bus.Info($"Има нова версия на Messiah: {m.Version}.");
+            bus.Info(T($"Има нова версия на Messiah: {m.Version}."));
     }
 
     private static async Task<byte[]> Get(HttpClient http, string url, int max)
@@ -212,7 +212,7 @@ internal sealed class Updater
         while ((n = await s.ReadAsync(buf)) > 0)
         {
             if (mem.Length + n > max)
-                throw new InvalidDataException("Файлът на изданието е твърде голям.");
+                throw new InvalidDataException(T("Файлът на изданието е твърде голям."));
             mem.Write(buf, 0, n);
         }
         return mem.ToArray();
@@ -222,18 +222,18 @@ internal sealed class Updater
     public static UpdateManifest Verify(byte[] manifest, byte[] sig)
     {
         if (UpdateKey.Public.Length == 0)
-            throw new InvalidOperationException("Тази версия няма ключ за проверка на изданията.");
+            throw new InvalidOperationException(T("Тази версия няма ключ за проверка на изданията."));
         using var key = ECDsa.Create();
         key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(UpdateKey.Public), out _);
         if (!key.VerifyData(manifest, sig, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
-            throw new InvalidDataException("Подписът на изданието не е верен. Нищо не е инсталирано.");
-        var m = JsonSerializer.Deserialize<UpdateManifest>(manifest, Json) ?? throw new InvalidDataException("Празно издание.");
+            throw new InvalidDataException(T("Подписът на изданието не е верен. Нищо не е инсталирано."));
+        var m = JsonSerializer.Deserialize<UpdateManifest>(manifest, Json) ?? throw new InvalidDataException(T("Празно издание."));
         if (m.Product != "Messiah" || !Version.TryParse(m.Version, out _) || m.Files is not { Count: > 0 } ||
             m.Zip.IndexOfAny(['/', '\\', ':']) >= 0 || m.ZipSize is <= 0 or > MaxZip)
-            throw new InvalidDataException("Изданието не е за Messiah или е повредено.");
+            throw new InvalidDataException(T("Изданието не е за Messiah или е повредено."));
         foreach (var need in new[] { @"Core\Messiah.Core.exe", "Messiah.exe" })
             if (!m.Files.Any(f => f.Path.Equals(need, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("В изданието липсва " + need + ".");
+                throw new InvalidDataException(T("В изданието липсва ") + need + ".");
         foreach (var f in m.Files)
             Norm(f.Path);
         return m;
@@ -244,7 +244,7 @@ internal sealed class Updater
     {
         var p = path.Replace('/', '\\');
         if (p.Length == 0 || Path.IsPathRooted(p) || p.Contains(':') || p.Split('\\').Any(part => part is "" or "." or ".."))
-            throw new InvalidDataException("Неправилно име на файл в изданието: " + path);
+            throw new InvalidDataException(T("Неправилно име на файл в изданието: ") + path);
         return p;
     }
 
@@ -281,7 +281,7 @@ internal sealed class Updater
             {
                 got += n;
                 if (got > m.ZipSize)
-                    throw new InvalidDataException("Сваленият файл е по-голям от подписания. Нищо не е инсталирано.");
+                    throw new InvalidDataException(T("Сваленият файл е по-голям от подписания. Нищо не е инсталирано."));
                 await dst.WriteAsync(buf.AsMemory(0, n));
                 lock (gate)
                     percent = (int)(got * 100 / m.ZipSize);
@@ -295,7 +295,7 @@ internal sealed class Updater
 
         lock (gate)
             phase = "installing";
-        bus.Info($"Обновяване до {m.Version}: подписът и всички файлове са проверени. Messiah спира за малко, за да се подменят.");
+        bus.Info(T($"Обновяване до {m.Version}: подписът и всички файлове са проверени. Messiah спира за малко, за да се подменят."));
         File.Delete(ResultFile);
         Process.Start(new ProcessStartInfo(Path.Combine(Stage, @"Core\Messiah.Core.exe"))
         {
@@ -312,7 +312,7 @@ internal sealed class Updater
     internal static void Unpack(UpdateManifest m, string zip, string into)
     {
         if (!Sha256(zip).Equals(m.ZipSha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Сваленият файл не съвпада с подписаното издание. Нищо не е инсталирано.");
+            throw new InvalidDataException(T("Сваленият файл не съвпада с подписаното издание. Нищо не е инсталирано."));
         into = Path.GetFullPath(into);
         if (Directory.Exists(into))
             Directory.Delete(into, recursive: true);
@@ -326,10 +326,10 @@ internal sealed class Updater
                     continue;
                 var name = Norm(e.FullName);
                 if (!wanted.ContainsKey(name))
-                    throw new InvalidDataException("Неподписан файл в изданието: " + name + ". Нищо не е инсталирано.");
+                    throw new InvalidDataException(T("Неподписан файл в изданието: ") + name + T(". Нищо не е инсталирано."));
                 var target = Path.GetFullPath(Path.Combine(into, name));
                 if (!target.StartsWith(into + "\\", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Неправилно име на файл в изданието: " + name);
+                    throw new InvalidDataException(T("Неправилно име на файл в изданието: ") + name);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 e.ExtractToFile(target);
             }
@@ -338,7 +338,7 @@ internal sealed class Updater
         {
             var p = Path.Combine(into, name);
             if (!File.Exists(p) || !Sha256(p).Equals(f.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Файлът " + name + " не съвпада с подписаното издание. Нищо не е инсталирано.");
+                throw new InvalidDataException(T("Файлът ") + name + T(" не съвпада с подписаното издание. Нищо не е инсталирано."));
         }
     }
 
@@ -351,12 +351,12 @@ internal sealed class Updater
             var m = Verify(File.ReadAllBytes(Path.Combine(folder, "manifest.json")),
                 Convert.FromBase64String(File.ReadAllText(Path.Combine(folder, "manifest.sig")).Trim()));
             Unpack(m, Path.Combine(folder, m.Zip), temp);
-            Console.WriteLine($"Изданието {m.Version} е подписано с ключа на Messiah и всички {m.Files.Count} файла съвпадат.");
+            Console.WriteLine(T($"Изданието {m.Version} е подписано с ключа на Messiah и всички {m.Files.Count} файла съвпадат."));
             return 0;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or FormatException or CryptographicException or JsonException)
         {
-            Console.WriteLine("НЕ Е ВЯРНО: " + ex.Message);
+            Console.WriteLine(T("НЕ Е ВЯРНО: ") + ex.Message);
             return 1;
         }
         finally
@@ -415,35 +415,36 @@ internal sealed class Updater
         var log = Path.Combine(Paths.DataDir, "logs", $"update-{DateTime.Now:yyyyMMdd}.log");
         void Log(string text)
         {
-            try { File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} {text}\r\n"); } catch { }
+            try { File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} {Pick(text, Lang.Default)}\r\n"); } catch { }
         }
         var self = Path.GetFullPath(Environment.ProcessPath ?? "");
         if (!self.StartsWith(Stage + "\\", StringComparison.OrdinalIgnoreCase) || !Paths.IsElevated())
         {
-            Log("--apply работи само от папката за обновяване, като услугата.");
+            Log(T("--apply работи само от папката за обновяване, като услугата."));
             return 2;
         }
-        Log($"Обновяване до {version}");
+        Log(T($"Обновяване до {version}"));
         try
         {
             StopService(Log);
             if (Directory.Exists(Previous))
                 Directory.Delete(Previous, recursive: true);
             Copy(InstallDir, Previous, Log);
-            Log("Старите файлове са запазени.");
+            Log(T("Старите файлове са запазени."));
             Copy(Stage, InstallDir, Log);
-            Log("Новите файлове са на мястото си.");
+            Log(T("Новите файлове са на мястото си."));
             if (StartService(Log))
             {
+                // Plain Bulgarian: after a failed update an older version reads this. Lang.Patterns has its English.
                 File.WriteAllText(ResultFile, $"Messiah е обновен до {version}.");
-                Log("Готово.");
+                Log(T("Готово."));
                 return 0;
             }
-            throw new InvalidOperationException("новата версия не тръгна");
+            throw new InvalidOperationException(T("новата версия не тръгна"));
         }
         catch (Exception ex)
         {
-            Log("Неуспех: " + ex.Message + ". Връщане на старите файлове.");
+            Log(T("Неуспех: ") + ex.Message + T(". Връщане на старите файлове."));
             try
             {
                 StopService(Log);
@@ -453,9 +454,9 @@ internal sealed class Updater
             }
             catch (Exception again)
             {
-                Log("И връщането не успя: " + again.Message);
+                Log(T("И връщането не успя: ") + again.Message);
             }
-            try { File.WriteAllText(ResultFile, $"Обновяването до {version} не успя ({ex.Message}). Старата версия е върната."); } catch { }
+            try { File.WriteAllText(ResultFile, $"Обновяването до {version} не успя ({Pick(ex.Message, "bg")}). Старата версия е върната."); } catch { }
             return 1;
         }
     }
@@ -470,7 +471,7 @@ internal sealed class Updater
                 sc.Stop();
             sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(60));
         }
-        log("Услугата е спряна.");
+        log(T("Услугата е спряна."));
     }
 
     private static bool StartService(Action<string> log)
@@ -480,7 +481,7 @@ internal sealed class Updater
         sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
         Thread.Sleep(5000); // still running a moment later?
         sc.Refresh();
-        log("Услугата: " + sc.Status);
+        log(T("Услугата: ") + sc.Status);
         return sc.Status == ServiceControllerStatus.Running;
     }
 

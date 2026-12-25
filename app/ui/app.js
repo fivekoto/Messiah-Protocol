@@ -3,7 +3,7 @@
 // opened in an ordinary browser it shows made-up sample data, so the screens can be looked at.
 
 const native = window.chrome && window.chrome.webview;
-let lang = "bg";
+let lang = new URLSearchParams(location.search).get("lang") || (/^bg/i.test(navigator.language) ? "bg" : "en"); // the window tells its own below
 let current = "status";
 let status = null;
 const pending = new Map();
@@ -37,7 +37,7 @@ const live = !native && /[?&]live/.test(location.search);
 
 function call(op, args) {
   if (live && !/^(app|ai)\./.test(op))
-    return fetch("/call", { method: "POST", body: JSON.stringify({ op, args: args || {} }) })
+    return fetch("/call", { method: "POST", body: JSON.stringify({ op, args: args || {}, lang }) })
       .then(r => r.json()).then(r => { if (!r.ok) throw new Error(r.error); return r.data; });
   if (!native) return Demo.call(op, args || {});
   return new Promise((resolve, reject) => {
@@ -387,7 +387,7 @@ async function viewSearch(box, opts) {
           el("span", { class: "r-body" },
             el("span", { class: "s-title", text: p.name + " (" + p.pid + ")" + (p.end ? " · " + t("search.ended") : "") }),
             el("span", { class: "muted small", text: [p.why, p.sent ? t("search.sent", { kb: kb(p.sent), n: p.places }) : "", p.personal ? t("search.personal", { n: p.personal }) : "", p.secrets ? t("search.secrets", { n: p.secrets }) : ""].filter(Boolean).join(" · ") })),
-          el("span", { class: "s-proc", text: p.ai ? "ИИ: " + p.ai : "" }),
+          el("span", { class: "s-proc", text: p.ai ? t("programs.ai") + p.ai : "" }),
           el("time", { text: when(p.start) }))))));
   }
   if (r.signals.length) box.append(el("h2", { text: t("search.signals") }), signalList(r.signals, { last: "" }));
@@ -1139,11 +1139,16 @@ const Check = {
   step: "start",
   steps: [],
   errors: [],
+  own: [],
   async go(step, action) {
     this.step = step;
     this.steps.push(step);
     try { await action(); } catch (e) { this.errors.push(step + ": " + (e && e.message || e)); }
     await new Promise(r => setTimeout(r, 400)); // parts that load on their own (the report, the drawer)
+    // In English no Bulgarian word may be left on the page (but for the name of the language itself).
+    // Names that are Bulgarian on this very computer (a service, a folder) are not ours to translate.
+    if (lang === "en") for (const line of document.body.innerText.split("\n"))
+      if (/[\u0400-\u04FF]/.test(line.replace("Български", "")) && !this.own.some(x => line.includes(x) || x.includes(line.trim()))) this.errors.push(step + ": not in English: " + line.slice(0, 160));
     document.querySelectorAll("#view p.bad, #drawer p.bad").forEach(x => { if (x.textContent.trim()) this.errors.push(step + ": " + x.textContent.trim()); });
   },
   async run() {
@@ -1153,6 +1158,9 @@ const Check = {
   async tour() {
     window.addEventListener("error", e => this.errors.push(this.step + ": " + e.message));
     window.addEventListener("unhandledrejection", e => this.errors.push(this.step + ": " + (e.reason && e.reason.message || e.reason)));
+    const entries = await call("startup");
+    const collect = x => { if (Array.isArray(x)) x.forEach(collect); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) typeof v === "object" ? collect(v) : /^(name|command|file)$/i.test(k) && /[\u0400-\u04FF]/.test(v) && !/^(Прокси|Настройки)/.test(v) && this.own.push(v); };
+    collect(entries);
     await this.go("status", async () => { await loadStatus(); await show("status"); });
     for (const h of [24, 168]) await this.go("report " + h, () => { document.querySelectorAll(".report-head .chip")[h === 24 ? 1 : 2]?.click(); });
     for (const f of ["important", "all", "red"]) await this.go("signals " + f, () => show("signals", { filter: f, learned: true }));
@@ -1163,7 +1171,7 @@ const Check = {
       await this.go("signal", () => openSignal(first.id));
       closeDrawer();
       if (first.pid) { await this.go("story", () => openStory(first.pid, null, first.image)); closeDrawer(); }
-    } else this.errors.push("signals: празен списък, въпреки пробните сигнали");
+    } else this.errors.push("signals: an empty list in spite of the sample signals");
     await this.go("programs", () => show("programs"));
     await this.go("devices", () => show("devices"));
     await this.go("startup", () => show("startup"));
@@ -1175,7 +1183,7 @@ const Check = {
     await this.go("startup background", () => show("startup", { tab: "background" }));
     await this.go("background item", () => document.querySelector("#view .win-item")?.click());
     closeDrawer();
-    for (const q of ["python", "github.com", ".env", "няма-такова"]) await this.go("search " + q, () => show("search", { q }));
+    for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
     for (const tab of ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
   },
 };
@@ -1308,7 +1316,7 @@ const Demo = {
         ...[24571, 27108, 26408, 24060].map(p => ({ key: "listen|system|" + p, since: this.ago(60), how: "learned", title: "System чака връзки от мрежата" })),
         { key: "sweep|c:\\windows\\system32\\sihost.exe|Работен плот", since: this.ago(500), how: "user", title: "sihost.exe претърсва лични файлове" }],
       measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
-      "app.settings": () => ({ lang: "bg" }),
+      "app.settings": () => ({ lang }),
       "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),

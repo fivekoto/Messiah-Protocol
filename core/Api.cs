@@ -39,18 +39,19 @@ internal sealed class Api
         ops = new()
         {
             ["status"] = Status,
-            ["signals"] = a => store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Opt(a, "until")),
+            ["signals"] = a => Shown(store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Opt(a, "until"))),
             ["search"] = a =>
             {
                 var q = Str(a, "q").Trim();
                 if (q.Length < 2)
-                    throw new ArgumentException("Напиши поне 2 знака.");
+                    throw new ArgumentException(T("Напиши поне 2 знака."));
                 var found = store.Search(q);
+                Shown((List<Dictionary<string, object?>>)found["signals"]!);
                 found["q"] = q;
                 found["now"] = etw.Search(q);
                 return found;
             },
-            ["signal"] = a => store.SignalById(Long(a, "id")),
+            ["signal"] = a => Shown(store.SignalById(Long(a, "id"))),
             ["report"] = a => Report.Build(store, (int)Long(a, "hours", 12)),
             ["ack"] = a => { store.Ack(Long(a, "id")); return true; },
             ["normal"] = a => store.MarkSignalNormal(Long(a, "id")),
@@ -89,7 +90,7 @@ internal sealed class Api
             // For the advisor and MCP: facts only, nothing here changes anything.
             ["aiSignal"] = AiSignal,
             ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
-            ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException("Твърде кратко."),
+            ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException(T("Твърде кратко.")),
             ["update.state"] = _ => updater.State(),
             ["filecheck.state"] = _ => FileCheck.State(),
             ["filecheck.setKey"] = a => { FileCheck.SetKey(Opt(a, "key")); return FileCheck.State(); },
@@ -102,13 +103,13 @@ internal sealed class Api
     }
 
     public object? Handle(string op, JsonObject args) =>
-        ops.TryGetValue(op, out var handler) ? handler(args) : throw new InvalidOperationException("Непозната заявка: " + op);
+        ops.TryGetValue(op, out var handler) ? handler(args) : throw new InvalidOperationException(T("Непозната заявка: ") + op);
 
     /// <summary>The same answer as on the pipe, for the check before a release.</summary>
-    public string Reply(string op, JsonObject args)
+    public string Reply(string op, JsonObject args, string lang)
     {
-        try { return JsonSerializer.Serialize(new { ok = true, data = Handle(op, args) }, Out); }
-        catch (Exception ex) { return JsonSerializer.Serialize(new { ok = false, error = ex.Message }, Out); }
+        try { return JsonSerializer.Serialize(new { ok = true, data = Handle(op, args) }, Out(lang)); }
+        catch (Exception ex) { return JsonSerializer.Serialize(new { ok = false, error = ex.Message }, Out(lang)); }
     }
 
     // --- Requests ---------------------------------------------------------------------------------
@@ -139,7 +140,7 @@ internal sealed class Api
 
     private object? AiSignal(JsonObject a)
     {
-        if (store.SignalById(Long(a, "id")) is not { } s)
+        if (Shown(store.SignalById(Long(a, "id"))) is not { } s)
             return null;
         var kind = s["kind"] as string ?? "";
         var image = s["image"] as string ?? "";
@@ -169,7 +170,7 @@ internal sealed class Api
     {
         var kind = Str(a, "kind");
         if (Catalog.Find(kind) is not { CanTurnOff: true })
-            throw new InvalidOperationException("Това правило не може да се изключва.");
+            throw new InvalidOperationException(T("Това правило не може да се изключва."));
         var on = Bool(a, "on");
         core.ChangeConfig(c =>
         {
@@ -197,10 +198,10 @@ internal sealed class Api
             }
         });
         if (!found)
-            throw new InvalidOperationException("Няма такава защитена папка.");
-        bus.Info(until == null ? $"Защитената папка {path} пази отново."
-            : until == DateTime.MaxValue ? $"Защитената папка {path} е на пауза, докато не я пуснеш отново."
-            : $"Защитената папка {path} е на пауза до {until:HH:mm}.");
+            throw new InvalidOperationException(T("Няма такава защитена папка."));
+        bus.Info(until == null ? T($"Защитената папка {path} пази отново.")
+            : until == DateTime.MaxValue ? T($"Защитената папка {path} е на пауза, докато не я пуснеш отново.")
+            : T($"Защитената папка {path} е на пауза до {until:HH:mm}."));
         return true;
     }
 
@@ -210,10 +211,10 @@ internal sealed class Api
         string path, image;
         if (a["signal"] is JsonValue)
         {
-            var s = store.SignalById(Long(a, "signal")) ?? throw new InvalidOperationException("Няма такъв сигнал.");
+            var s = store.SignalById(Long(a, "signal")) ?? throw new InvalidOperationException(T("Няма такъв сигнал."));
             var key = s["key"] as string ?? "";
             if (!(key.StartsWith("guard|") || key.StartsWith("bait|")))
-                throw new InvalidOperationException("Това не е сигнал за защитена папка.");
+                throw new InvalidOperationException(T("Това не е сигнал за защитена папка."));
             path = key[(key.LastIndexOf('|') + 1)..];
             image = s["image"] as string ?? "";
         }
@@ -223,7 +224,7 @@ internal sealed class Api
             image = Str(a, "image");
         }
         if (!Path.IsPathFullyQualified(image) || !image.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Избери програма (.exe).");
+            throw new InvalidOperationException(T("Избери програма (.exe)."));
         var found = false;
         core.ChangeConfig(c =>
         {
@@ -235,8 +236,8 @@ internal sealed class Api
             }
         });
         if (!found)
-            throw new InvalidOperationException("Тази папка вече не е защитена.");
-        bus.Info($"{Path.GetFileName(image)} може да влиза в {path}.");
+            throw new InvalidOperationException(T("Тази папка вече не е защитена."));
+        bus.Info(T($"{Path.GetFileName(image)} може да влиза в {path}."));
         return Path.GetFileName(image);
     }
 
@@ -244,11 +245,11 @@ internal sealed class Api
     {
         var path = Path.GetFullPath(Str(a, "path")).TrimEnd('\\');
         if (path.Length < 4 || !Directory.Exists(path))
-            throw new InvalidOperationException("Няма такава папка.");
+            throw new InvalidOperationException(T("Няма такава папка."));
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         if (path.StartsWith(windows, StringComparison.OrdinalIgnoreCase) || path.Length <= 3 ||
             People.Profiles.Any(p => p.Home.TrimEnd('\\').Equals(path, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("Тази папка е твърде голяма или е част от Windows. Избери по-конкретна папка.");
+            throw new InvalidOperationException(T("Тази папка е твърде голяма или е част от Windows. Избери по-конкретна папка."));
         core.ChangeConfig(c =>
         {
             if (!c.Guards.Any(g => g.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
@@ -295,15 +296,49 @@ internal sealed class Api
     /// <summary>For arguments a window of an older version does not send.</summary>
     private static string? Opt(JsonObject a, string name) => a[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     private static string Str(JsonObject a, string name) =>
-        a[name]?.GetValue<string>() ?? throw new ArgumentException($"Липсва „{name}“.");
+        a[name]?.GetValue<string>() ?? throw new ArgumentException(T($"Липсва „{name}“."));
 
     // --- The pipe ---------------------------------------------------------------------------------
 
-    private static readonly JsonSerializerOptions Out = new()
+    private static readonly JsonSerializerOptions OutBg = Options("bg"), OutEn = Options("en");
+    private static JsonSerializerOptions Out(string lang) => lang == "en" ? OutEn : OutBg;
+
+    private static JsonSerializerOptions Options(string lang)
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+        var o = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        Lang.AddTo(o, lang); // every text goes out in one language
+        return o;
+    }
+
+    /// <summary>Marks the facts of signals, which are a JSON text, so that they are translated too.</summary>
+    private static List<Dictionary<string, object?>> Shown(List<Dictionary<string, object?>> signals)
+    {
+        signals.ForEach(s => Shown(s));
+        return signals;
+    }
+
+    private static Dictionary<string, object?>? Shown(Dictionary<string, object?>? signal)
+    {
+        if (signal?["facts"] is string facts)
+            signal["facts"] = new Lang.Facts(facts);
+        return signal;
+    }
+
+    /// <summary>The window says its language with every request; one from before that speaks Bulgarian. The log follows it.</summary>
+    private string Speaks(string? asked)
+    {
+        var lang = asked == "en" ? "en" : "bg";
+        if (asked != null && Lang.Default != lang)
+        {
+            Lang.Default = lang;
+            store.SetState("lang", lang);
+        }
+        return lang;
+    }
 
     public async Task Serve(CancellationToken stop)
     {
@@ -326,7 +361,7 @@ internal sealed class Api
             catch (OperationCanceledException) { return; }
             catch (Exception ex)
             {
-                bus.Info("Каналът към прозореца: " + ex.Message);
+                bus.Info(T("Каналът към прозореца: ") + ex.Message);
                 await Task.Delay(2000, stop).ContinueWith(_ => { });
                 continue;
             }
@@ -346,7 +381,7 @@ internal sealed class Api
         var renamed = client.StartsWith(WindowExe + ".old-", StringComparison.OrdinalIgnoreCase) && client[(WindowExe.Length + 5)..].All(char.IsAsciiDigit);
         if (!client.Equals(WindowExe, StringComparison.OrdinalIgnoreCase) && !renamed)
         {
-            bus.Info($"Отказана връзка от {(client.Length > 0 ? client : "непозната програма")}: само прозорецът на Messiah говори с пазача.");
+            bus.Info(T($"Отказана връзка от {(client.Length > 0 ? client : T("непозната програма"))}: само прозорецът на Messiah говори с пазача."));
             return;
         }
         using var reader = new StreamReader(pipe, new UTF8Encoding(false));
@@ -359,19 +394,21 @@ internal sealed class Api
             if (line == null)
                 return;
             JsonNode? id = null;
+            var lang = "bg";
             string reply;
             try
             {
                 var req = JsonNode.Parse(line)!.AsObject();
                 id = req["id"]?.DeepClone();
+                lang = Speaks(Opt(req, "lang"));
                 var op = req["op"]?.GetValue<string>() ?? "";
                 var args = req["args"] as JsonObject ?? new JsonObject();
                 var data = Handle(op, args);
-                reply = JsonSerializer.Serialize(new { id, ok = true, data }, Out);
+                reply = JsonSerializer.Serialize(new { id, ok = true, data }, Out(lang));
             }
             catch (Exception ex)
             {
-                reply = JsonSerializer.Serialize(new { id, ok = false, error = ex.Message }, Out);
+                reply = JsonSerializer.Serialize(new { id, ok = false, error = ex.Message }, Out(lang));
             }
             try { await writer.WriteLineAsync(reply); }
             catch { return; }
@@ -399,7 +436,7 @@ internal static class Oui
         if (hex.Length < 6)
             return null;
         if ((Convert.ToByte(hex[..2], 16) & 2) != 0)
-            return "сменящ се адрес (телефон или лаптоп)";
+            return T("сменящ се адрес (телефон или лаптоп)");
         return Table.Value.GetValueOrDefault(hex[..6]);
     }
 }

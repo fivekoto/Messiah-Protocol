@@ -187,13 +187,13 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = inner != null ? "command" : "hidden", Severity = inner != null ? Severity.Red : Severity.Yellow, Learnable = inner == null,
-                Title = inner != null ? $"{p.Name} изпълни скрита опасна команда" : $"{p.Name} изпълни скрита команда",
-                What = $"{p.Chain()} пусна PowerShell с кодиран текст. Разчетен: {Rules.Cut(hidden.Trim(), 300)}" +
+                Title = inner != null ? T($"{p.Name} изпълни скрита опасна команда") : T($"{p.Name} изпълни скрита команда"),
+                What = T($"{p.Chain()} пусна PowerShell с кодиран текст. Разчетен: {Rules.Cut(hidden.Trim(), 300)}") +
                        (inner != null ? $" ({inner.Value.Text})." : ""),
-                Why = "Кодираният текст не се вижда в списъка с процеси. Така зловредните програми крият какво правят.",
+                Why = T("Кодираният текст не се вижда в списъка с процеси. Така зловредните програми крият какво правят."),
                 Todo = inner != null
-                    ? "Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала."
-                    : "Прочети разчетения текст. Ако програмата, която го пусна, е позната, натисни „Това е нормално“.",
+                    ? T("Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала.")
+                    : T("Прочети разчетения текст. Ако програмата, която го пусна, е позната, натисни „Това е нормално“."),
                 Key = $"hidden|{parent?.KeyImage}|{inner?.Text}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -203,10 +203,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "command", Severity = danger.Sev,
-                Title = $"{p.Name} изпълни опасна команда",
+                Title = T($"{p.Name} изпълни опасна команда"),
                 What = $"{p.Chain()}: {danger.Text}.",
-                Why = "Така зловредни програми свалят и пускат код, без да оставят файл, или отслабват защитата.",
-                Todo = "Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала.",
+                Why = T("Така зловредни програми свалят и пускат код, без да оставят файл, или отслабват защитата."),
+                Todo = T("Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала."),
                 Key = $"command|{parent?.KeyImage}|{danger.Text}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -217,10 +217,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "remote-tool", Severity = Severity.Yellow, Learnable = true,
-                Title = $"Пусната е програма за отдалечен достъп: {p.Name}",
-                What = $"{parent?.Chain() ?? "Непознат процес"} пусна {People.Short(p.Image)}.",
-                Why = "С такава програма някой друг може да вижда екрана ти и да управлява компютъра. Измамници по телефона искат точно това.",
-                Todo = "Ако някой те е помолил по телефона да я пуснеш, затвори я веднага. Ако я ползваш ти, натисни „Това е нормално“.",
+                Title = T($"Пусната е програма за отдалечен достъп: {p.Name}"),
+                What = T($"{parent?.Chain() ?? T("Непознат процес")} пусна {People.Short(p.Image)}."),
+                Why = T("С такава програма някой друг може да вижда екрана ти и да управлява компютъра. Измамници по телефона искат точно това."),
+                Todo = T("Ако някой те е помолил по телефона да я пуснеш, затвори я веднага. Ако я ползваш ти, натисни „Това е нормално“."),
                 Key = $"remote-tool|{Rules.Stable(p.Image)}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -232,10 +232,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "from-document", Severity = Severity.Red,
-                Title = $"{parent.Name} пусна {p.Name}",
-                What = $"{(browser ? "Браузърът" : "Програмата за поща/документи")} {parent.Name} стартира {p.Name}: {Rules.Cut(p.CommandLine, 200)}",
-                Why = "Така работят заразените прикачени файлове и страници: документът пуска команда.",
-                Todo = "Спри процеса. Затвори документа или страницата и не разрешавай макроси.",
+                Title = T($"{parent.Name} пусна {p.Name}"),
+                What = T($"{(browser ? T("Браузърът") : T("Програмата за поща/документи"))} {parent.Name} стартира {p.Name}: {Rules.Cut(p.CommandLine, 200)}"),
+                Why = T("Така работят заразените прикачени файлове и страници: документът пуска команда."),
+                Todo = T("Спри процеса. Затвори документа или страницата и не разрешавай макроси."),
                 Key = $"from-document|{parent.KeyImage}|{p.Name}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -246,10 +246,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "ai-script", Severity = Severity.Gray,
-                Title = $"{p.Ai.Name} пусна {p.Name}",
+                Title = T($"{p.Ai.Name} пусна {p.Name}"),
                 What = $"{p.Chain()}: {Rules.Cut(p.CommandLine, 200)}",
-                Why = "ИИ инструмент изпълнява команди на компютъра. Messiah следи какво пипат.",
-                Todo = "Нищо, ако работиш с този инструмент. Messiah ще вдигне сигнал, ако скриптът стигне до лични файлове или тайни.",
+                Why = T("ИИ инструмент изпълнява команди на компютъра. Messiah следи какво пипат."),
+                Todo = T("Нищо, ако работиш с този инструмент. Messiah ще вдигне сигнал, ако скриптът стигне до лични файлове или тайни."),
                 Key = $"ai-script|{p.Ai.KeyImage}|{p.Name}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -260,10 +260,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "script", Severity = Severity.Yellow, Learnable = true,
-                Title = $"{parent.Name} пусна {p.Name}",
-                What = $"Програма извън Program Files ({People.Short(parent.Image)}) стартира {p.Name}: {Rules.Cut(p.CommandLine, 200)}",
-                Why = "Инсталирани от теб програми и скриптове могат да пускат команди, които не виждаш.",
-                Todo = "Ако познаваш програмата, натисни „Това е нормално“. Ако не, виж какво е пипнал скриптът.",
+                Title = T($"{parent.Name} пусна {p.Name}"),
+                What = T($"Програма извън Program Files ({People.Short(parent.Image)}) стартира {p.Name}: {Rules.Cut(p.CommandLine, 200)}"),
+                Why = T("Инсталирани от теб програми и скриптове могат да пускат команди, които не виждаш."),
+                Todo = T("Ако познаваш програмата, натисни „Това е нормално“. Ако не, виж какво е пипнал скриптът."),
                 Key = $"script|{parent.KeyImage}|{p.Name}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -274,10 +274,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "new-program", Severity = Severity.Yellow, Learnable = true,
-                Title = $"Пусната програма от {(p.Image.Contains(@"\Downloads\", StringComparison.OrdinalIgnoreCase) ? "Изтеглени" : "временна папка")}",
-                What = $"{People.Short(p.Image)} е стартирана от {parent?.Chain() ?? "непознат"}.",
-                Why = "Изтеглени файлове и програми от временни папки са най-честият начин да се зарази компютър.",
-                Todo = "Ако не знаеш какво е, спри я и не я пускай отново.",
+                Title = T($"Пусната програма от {(p.Image.Contains(@"\Downloads\", StringComparison.OrdinalIgnoreCase) ? T("Изтеглени") : T("временна папка"))}"),
+                What = T($"{People.Short(p.Image)} е стартирана от {parent?.Chain() ?? T("непознат")}."),
+                Why = T("Изтеглени файлове и програми от временни папки са най-честият начин да се зарази компютър."),
+                Todo = T("Ако не знаеш какво е, спри я и не я пускай отново."),
                 Key = $"new-program|{p.KeyImage}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -306,7 +306,7 @@ internal sealed class EtwMonitor : IDisposable
             p.Kept = true;
             dead.Add(p);
             if (p.Acted)
-                store.AddStory(p.Pid, p.Image, p.Story("приключи"));
+                store.AddStory(p.Pid, p.Image, p.Story(T("приключи")));
         }
         else
             p.Detach();
@@ -514,11 +514,11 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "sweep", Severity = risky ? Severity.Red : Severity.Yellow, Learnable = !risky,
-                Title = $"{p.Name} претърсва лични файлове",
-                What = $"{p.Chain()} отвори {p.RecentPersonal.Count} лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(p.Personal)}." +
-                       (p.Ai != null ? $" Пуснат е от ИИ инструмента {p.Ai.Name}." : ""),
-                Why = "Програми, които крадат данни, първо обхождат документите и снимките.",
-                Todo = "Ако програмата трябва да чете тези файлове (архив, редактор, ИИ, на който си дал задача), натисни „Това е нормално“. Ако не — спри я.",
+                Title = T($"{p.Name} претърсва лични файлове"),
+                What = T($"{p.Chain()} отвори {p.RecentPersonal.Count} лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(p.Personal)}.") +
+                       (p.Ai != null ? T($" Пуснат е от ИИ инструмента {p.Ai.Name}.") : ""),
+                Why = T("Програми, които крадат данни, първо обхождат документите и снимките."),
+                Todo = T("Ако програмата трябва да чете тези файлове (архив, редактор, ИИ, на който си дал задача), натисни „Това е нормално“. Ако не — спри я."),
                 Key = $"sweep|{p.KeyImage}|{label}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -541,10 +541,10 @@ internal sealed class EtwMonitor : IDisposable
             bus.Raise(new Signal
             {
                 Kind = "secret", Severity = Severity.Red,
-                Title = $"{p.Name} отвори {what}",
-                What = $"{p.Chain()} отвори {People.Short(path)}." + (p.Ai != null ? $" Пуснат е от ИИ инструмента {p.Ai.Name}." : ""),
-                Why = "С тези файлове някой може да влезе в профилите ти, без да знае паролата.",
-                Todo = "Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си.",
+                Title = T($"{p.Name} отвори {what}"),
+                What = T($"{p.Chain()} отвори {People.Short(path)}.") + (p.Ai != null ? T($" Пуснат е от ИИ инструмента {p.Ai.Name}.") : ""),
+                Why = T("С тези файлове някой може да влезе в профилите ти, без да знае паролата."),
+                Todo = T("Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си."),
                 Key = $"secret|{p.KeyImage}|{what}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
@@ -571,10 +571,10 @@ internal sealed class EtwMonitor : IDisposable
         bus.Raise(new Signal
         {
             Kind = "mass-change", Severity = Severity.Red,
-            Title = $"{p.Name} променя или трие много твои файлове",
-            What = $"{p.Chain()} промени {p.Changed.Count} и изтри {p.Deleted.Count} съществуващи лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(all)}.",
-            Why = "Така изглежда криптиращ вирус или скрипт, който чисти след себе си.",
-            Todo = "Ако не го правиш ти, спри процеса веднага и не рестартирай компютъра, преди да провериш.",
+            Title = T($"{p.Name} променя или трие много твои файлове"),
+            What = T($"{p.Chain()} промени {p.Changed.Count} и изтри {p.Deleted.Count} съществуващи лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(all)}."),
+            Why = T("Така изглежда криптиращ вирус или скрипт, който чисти след себе си."),
+            Todo = T("Ако не го правиш ти, спри процеса веднага и не рестартирай компютъра, преди да провериш."),
             Key = $"mass-change|{p.KeyImage}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
@@ -633,10 +633,10 @@ internal sealed class EtwMonitor : IDisposable
         bus.Raise(new Signal
         {
             Kind = "bad-address", Severity = Severity.Red,
-            Title = $"{p.Name} праща към опасен адрес",
-            What = $"{p.Chain()} изпрати данни към {(name != null ? $"{name} ({addr}:{port})" : $"{addr}:{port}")}. Адресът е в списък с известни лоши адреси: {what}.",
-            Why = "Такива адреси се ползват за управление на вредни програми и за изнасяне на откраднати данни. Обикновена програма рядко има работа с тях.",
-            Todo = "Ако не знаеш защо програмата говори с този адрес, блокирай интернета ѝ и я спри. После виж историята ѝ.",
+            Title = T($"{p.Name} праща към опасен адрес"),
+            What = T($"{p.Chain()} изпрати данни към {(name != null ? $"{name} ({addr}:{port})" : $"{addr}:{port}")}. Адресът е в списък с известни лоши адреси: {what}."),
+            Why = T("Такива адреси се ползват за управление на вредни програми и за изнасяне на откраднати данни. Обикновена програма рядко има работа с тях."),
+            Todo = T("Ако не знаеш защо програмата говори с този адрес, блокирай интернета ѝ и я спри. После виж историята ѝ."),
             Key = $"bad-address|{p.KeyImage}|{addr}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
@@ -697,24 +697,24 @@ internal sealed class EtwMonitor : IDisposable
         p.ProbeRaised = severity;
         var from = p.InboundFrom.Where(kv => DateTime.Now - kv.Value < TimeSpan.FromMinutes(10))
             .OrderByDescending(kv => kv.Value).Select(kv => kv.Key).ToList();
-        var asked = string.Join(", ", p.Probes.Take(6).Select(Path.GetFileName)) + (p.Probes.Count > 6 ? $" и още {p.Probes.Count - 6}" : "");
+        var asked = string.Join(", ", p.Probes.Take(6).Select(Path.GetFileName)) + (p.Probes.Count > 6 ? T($" и още {p.Probes.Count - 6}") : "");
         var folder = People.Short(Path.GetDirectoryName(p.Probes[0]) ?? "");
         bus.Raise(new Signal
         {
             Kind = "scan", Severity = severity, Learnable = false,
             Title = severity == Severity.Red
-                ? $"Някой от интернет взе файл с ключове от сървъра ти ({p.Name})"
-                : $"Някой от интернет търси пароли в сървъра ти ({p.Name})",
-            What = $"{p.Name} прие връзки от {string.Join(", ", from.Take(4))}{(from.Count > 4 ? $" и още {from.Count - 4}" : "")} " +
-                   $"и потърси в {folder}: {asked}. " +
+                ? T($"Някой от интернет взе файл с ключове от сървъра ти ({p.Name})")
+                : T($"Някой от интернет търси пароли в сървъра ти ({p.Name})"),
+            What = T($"{p.Name} прие връзки от {string.Join(", ", from.Take(4))}{(from.Count > 4 ? T($" и още {from.Count - 4}") : "")} ") +
+                   T($"и потърси в {folder}: {asked}. ") +
                    (severity == Severity.Red
-                       ? $"Съществуват и вероятно са изпратени: {string.Join(", ", p.ProbesFound.Select(People.Short))}."
-                       : "Нито един от тези файлове не съществува: нищо не е изтекло."),
-            Why = "Ботове обикалят интернет и питат всеки сървър, който намерят, за забравени .env, ключове и пароли. " +
-                  $"Щом стигат до {p.Name}, тази програма е отворена към интернет (препратен порт в рутера или публичен адрес).",
+                       ? T($"Съществуват и вероятно са изпратени: {string.Join(", ", p.ProbesFound.Select(People.Short))}.")
+                       : T("Нито един от тези файлове не съществува: нищо не е изтекло.")),
+            Why = T("Ботове обикалят интернет и питат всеки сървър, който намерят, за забравени .env, ключове и пароли. ") +
+                  T($"Щом стигат до {p.Name}, тази програма е отворена към интернет (препратен порт в рутера или публичен адрес)."),
             Todo = severity == Severity.Red
-                ? "Махни тези файлове от папката на сървъра и смени ключовете и паролите в тях. Ако не ти трябва достъп отвън, спри сървъра."
-                : "Ако не ти трябва достъп до тази програма отвън, спри я или махни препращането на порта в рутера.",
+                ? T("Махни тези файлове от папката на сървъра и смени ключовете и паролите в тях. Ако не ти трябва достъп отвън, спри сървъра.")
+                : T("Ако не ти трябва достъп до тази програма отвън, спри я или махни препращането на порта в рутера."),
             Key = $"scan|{p.KeyImage}|{severity}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
@@ -768,25 +768,25 @@ internal sealed class EtwMonitor : IDisposable
                     a.LeakRaised = Severity.Yellow;
                 else if (a == at)
                     a.LeakRaised = Severity.Yellow;
-        var shown = string.Join(", ", read.Take(3).Select(People.Short)) + (read.Count > 3 ? $" и още {read.Count - 3}" : "");
+        var shown = string.Join(", ", read.Take(3).Select(People.Short)) + (read.Count > 3 ? T($" и още {read.Count - 3}") : "");
         var browser = Rules.Browsers.Contains(at.Name);
         bus.Raise(new Signal
         {
             Kind = "leak", Severity = severity, Learnable = false,
-            Title = (severity == Severity.Red ? $"{at.Name} изнася данни" : $"{at.Name} изпрати данни след четене на твой файл") +
-                    (away ? ", докато те нямаше" : ""),
-            What = $"{at.Chain()} прочете {files} лични файла/тайни ({shown})" +
-                   (secrets.Count > 0 ? $", включително {string.Join(", ", secrets)}," : "") +
-                   $" след това изпрати {Rules.Kb(sentAfter)} към {string.Join(", ", dest)}." +
-                   (at.Ai != null ? $" Пуснат е от ИИ инструмента {at.Ai.Name}." : ""),
+            Title = (severity == Severity.Red ? T($"{at.Name} изнася данни") : T($"{at.Name} изпрати данни след четене на твой файл")) +
+                    (away ? T(", докато те нямаше") : ""),
+            What = T($"{at.Chain()} прочете {files} лични файла/тайни ({shown})") +
+                   (secrets.Count > 0 ? T($", включително {string.Join(", ", secrets)},") : "") +
+                   T($" след това изпрати {Rules.Kb(sentAfter)} към {string.Join(", ", dest)}.") +
+                   (at.Ai != null ? T($" Пуснат е от ИИ инструмента {at.Ai.Name}.") : ""),
             Why = browser
-                ? "Браузърът е качил данни след четене на твои файлове. Може да си го направил ти (прикачен файл, облак)."
+                ? T("Браузърът е качил данни след четене на твои файлове. Може да си го направил ти (прикачен файл, облак).")
                 : at.Ai != null
-                    ? "ИИ инструментите пращат към своята услуга всичко, което прочетат. Провери дали ти си му дал този файл."
-                    : "Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.",
+                    ? T("ИИ инструментите пращат към своята услуга всичко, което прочетат. Провери дали ти си му дал този файл.")
+                    : T("Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън."),
             Todo = severity == Severity.Red
-                ? "Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ."
-                : "Ако ти си поискал това (прикачен файл, задача на ИИ), натисни „Това е нормално“. Ако не — спри програмата.",
+                ? T("Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.")
+                : T("Ако ти си поискал това (прикачен файл, задача на ИИ), натисни „Това е нормално“. Ако не — спри програмата."),
             Key = $"leak|{at.KeyImage}|{severity}{(away ? "|away" : "")}",
             Pid = at.Pid, Process = at.Name, Image = at.Image, Facts = at.Facts(),
         });
@@ -811,29 +811,29 @@ internal sealed class EtwMonitor : IDisposable
         // stopping it is what broke an upgrade once.
         var setup = Rules.IsWindowsSetup(p.Image);
         if (setup)
-            stopped = " Това е обновяването на Windows: не е спряно.";
+            stopped = T(" Това е обновяването на Windows: не е спряно.");
         else if (folder.Kill)
         {
             // Without its path a program may be a part of Windows: stopping that can stop the computer.
             if (Rules.Untouchable.Contains(p.Name) && (p.Genuine || p.ImageGuessed || !p.Image.Contains('\\')))
-                stopped = " Процесът е част от Windows или Messiah и не е спрян.";
+                stopped = T(" Процесът е част от Windows или Messiah и не е спрян.");
             else
             {
                 p.Killed = Native.Kill(p.Pid);
-                stopped = p.Killed ? " Процесът е спрян." : " Процесът не можа да бъде спрян.";
+                stopped = p.Killed ? T(" Процесът е спрян.") : T(" Процесът не можа да бъде спрян.");
             }
         }
         bus.Raise(new Signal
         {
             Kind = bait ? "bait" : "guard", Severity = setup ? Severity.Yellow : Severity.Red,
-            Title = bait ? $"{p.Name} отвори стръвта в защитена папка" : $"{p.Name} влезе в защитена папка",
-            What = $"{p.Chain()} отвори {(bait ? "файла-стръв " : "")}{People.Short(path)}.{stopped}",
+            Title = bait ? T($"{p.Name} отвори стръвта в защитена папка") : T($"{p.Name} влезе в защитена папка"),
+            What = T($"{p.Chain()} отвори {(bait ? T("файла-стръв ") : "")}{People.Short(path)}.{stopped}"),
             Why = bait
-                ? "Никой не отваря този файл нарочно. Програма, която го отвори, чете всичко в папката."
-                : "Ти си казал, че програмите нямат работа в тази папка.",
+                ? T("Никой не отваря този файл нарочно. Програма, която го отвори, чете всичко в папката.")
+                : T("Ти си казал, че програмите нямат работа в тази папка."),
             Todo = setup
-                ? "Нищо: преди голямо обновяване Windows преглежда всички дискове за програми, които няма да работят след него."
-                : "Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново.",
+                ? T("Нищо: преди голямо обновяване Windows преглежда всички дискове за програми, които няма да работят след него.")
+                : T("Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново."),
             Key = $"{(bait ? "bait" : "guard")}|{p.KeyImage}|{folder.Path.ToLowerInvariant()}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
@@ -875,13 +875,13 @@ internal sealed class EtwMonitor : IDisposable
                         var name = Names.Of(where.Contains(':') && where.Count(c => c == ':') == 1 ? where[..where.LastIndexOf(':')] : where);
                         if (Has(where) || Has(name))
                         {
-                            why = "връзка: " + (name != null ? $"{name} ({where})" : where);
+                            why = T("връзка: ") + (name != null ? $"{name} ({where})" : where);
                             break;
                         }
                     }
-                why ??= p.Personal.Concat(p.Secrets.Keys).Concat(p.Changed).Concat(p.Deleted).FirstOrDefault(Has) is { } file ? "файл: " + People.Short(file) : null;
+                why ??= p.Personal.Concat(p.Secrets.Keys).Concat(p.Changed).Concat(p.Deleted).FirstOrDefault(Has) is { } file ? T("файл: ") + People.Short(file) : null;
                 if (why == null && Has(p.CommandLine))
-                    why = "команда";
+                    why = T("команда");
                 if (why == null || (!p.Acted && why == "" && p.End != null))
                     continue;
                 var d = Describe(p, full: false);
@@ -955,6 +955,6 @@ internal sealed class EtwMonitor : IDisposable
     {
         lock (gate)
             foreach (var p in live.Values.Where(p => p.Acted))
-                store.AddStory(p.Pid, p.Image, p.Story("още работи"));
+                store.AddStory(p.Pid, p.Image, p.Story(T("още работи")));
     }
 }

@@ -161,7 +161,7 @@ internal sealed class Store : IDisposable
     public string? GetState(string name) => Scalar<string>("SELECT value FROM state WHERE name=$n", ("$n", name));
 
     public void SetState(string name, string value) =>
-        Exec("INSERT INTO state(name,value) VALUES($n,$v) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ("$n", name), ("$v", value));
+        Exec("INSERT INTO state(name,value) VALUES($n,$v) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ("$n", name), ("$v", Pick(value, "bg")));
 
     public IEnumerable<string> RecentSignals(int count)
     {
@@ -175,10 +175,10 @@ internal sealed class Store : IDisposable
             while (r.Read())
             {
                 var sev = (Severity)r.GetInt32(2);
-                var learned = r.GetInt32(3) == 1 ? " (научено)" : "";
+                var learned = r.GetInt32(3) == 1 ? T(" (научено)") : "";
                 var ts = DateTime.Parse(r.GetString(1)).ToString("dd.MM HH:mm:ss");
                 rows.Add($"#{r.GetInt64(0)} {ts} [{Signal.SeverityName(sev)}]{learned} {r.GetString(4)}\n" +
-                         $"     Какво: {r.GetString(5)}\n     Защо:  {r.GetString(6)}\n     Какво да направиш: {r.GetString(7)}");
+                         T($"     Какво: {r.GetString(5)}\n     Защо:  {r.GetString(6)}\n     Какво да направиш: {r.GetString(7)}"));
             }
             rows.Reverse();
             return rows;

@@ -1,8 +1,9 @@
-// Every word the window shows, in one place. Signal texts come from the guard (in Bulgarian for now).
+// Every word the window shows, in one place. Signal texts come from the guard (core\Texts.en.txt), in the same language.
 window.DICT = {
   bg: {
     "nav.status": "Състояние",
     "nav.signals": "Сигнали",
+    "programs.ai": "ИИ: ",
     "nav.programs": "Програми и връзки",
     "nav.devices": "Устройства",
     "nav.settings": "Настройки",
@@ -350,7 +351,7 @@ window.DICT = {
     "done.noStart": "Изключен. Ще влезе в сила при следващото пускане на Windows.",
     "measures.active": "активна",
     "measures.ended": "отменена",
-    "language.help": "Езикът на прозореца. Текстовете на сигналите засега са на български.",
+    "language.help": "Езикът на прозореца и на сигналите. Ако не избереш друг, е този на Windows. Сигналите отпреди версия 2.0.11 са записани само на български.",
     "about.text": "Messiah не е антивирус. Следи какво правят програмите на този компютър: кой чете твоите файлове и тайни, кой ги праща навън, кой се настанява да тръгва с Windows и кой пипа мрежата. Всичко остава на този компютър. Нищо за теб не се изпраща никъде, освен ако сам включиш помощника с Claude и натиснеш „Изпрати“. Веднъж на ден Messiah пита GitHub за нова версия (може да се изключи).",
     "about.version": "Версия",
     "about.data": "Данни",
@@ -364,6 +365,7 @@ window.DICT = {
   en: {
     "nav.status": "Status",
     "nav.signals": "Signals",
+    "programs.ai": "AI: ",
     "nav.programs": "Programs and connections",
     "nav.devices": "Devices",
     "nav.settings": "Settings",
@@ -711,7 +713,7 @@ window.DICT = {
     "done.noStart": "Turned off. It takes effect the next time Windows starts.",
     "measures.active": "active",
     "measures.ended": "undone",
-    "language.help": "The language of the window. Signal texts are in Bulgarian for now.",
+    "language.help": "The language of the window and the signals. Unless you choose one, it is the language of Windows. Signals from before version 2.0.11 were recorded in Bulgarian only.",
     "about.text": "Messiah is not an antivirus. It watches what programs do on this computer: who reads your files and secrets, who sends them out, who sets itself up to start with Windows and who touches the network. Everything stays on this computer. Nothing about you is sent anywhere, unless you turn on the advisor with Claude and press \"Send\". Once a day Messiah asks GitHub for a new version (this can be turned off).",
     "about.version": "Version",
     "about.data": "Data",

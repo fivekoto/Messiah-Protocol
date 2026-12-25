@@ -25,7 +25,7 @@ internal sealed class CoreClient : IDisposable
                 {
                     await Connect();
                     var id = ++next;
-                    await writer!.WriteLineAsync(new JsonObject { ["id"] = id, ["op"] = op, ["args"] = args?.DeepClone() }.ToJsonString());
+                    await writer!.WriteLineAsync(new JsonObject { ["id"] = id, ["op"] = op, ["args"] = args?.DeepClone(), ["lang"] = Speech.Language }.ToJsonString());
                     var line = await reader!.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
                     if (line == null)
                         throw new IOException("closed");

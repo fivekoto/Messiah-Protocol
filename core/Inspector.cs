@@ -51,7 +51,7 @@ internal sealed class Inspector : IDisposable
                 else
                     CheckReplaced(image, proc, job == Job.Baseline);
             }
-            catch (Exception ex) { bus.Info($"Проверка на {Path.GetFileName(image)}: {ex.Message}"); }
+            catch (Exception ex) { bus.Info(T($"Проверка на {Path.GetFileName(image)}: {ex.Message}")); }
         }
     }
 
@@ -92,19 +92,19 @@ internal sealed class Inspector : IDisposable
             Kind = "replaced",
             Severity = was != null ? Severity.Red : Severity.Yellow,
             Learnable = was == null,
-            Title = lostSignature ? $"{file.Name} е подменена: вече няма подпис"
-                  : otherSigner ? $"{file.Name} е подменена: друг издател"
-                  : $"{file.Name} е сменена",
-            What = $"{People.Short(image)} е друг файл от последния път (беше {Rules.Kb(before.Value.Size)}, сега {Rules.Kb(file.Length)})." +
-                   (lostSignature ? $" Преди беше подписана от {was}, сега не е подписана."
-                    : otherSigner ? $" Преди беше подписана от {was}, сега от {signer}."
-                    : signer != null ? $" Сега е подписана от {signer}." : " Не е подписана, затова не може да се каже кой я е сменил."),
+            Title = lostSignature ? T($"{file.Name} е подменена: вече няма подпис")
+                  : otherSigner ? T($"{file.Name} е подменена: друг издател")
+                  : T($"{file.Name} е сменена"),
+            What = T($"{People.Short(image)} е друг файл от последния път (беше {Rules.Kb(before.Value.Size)}, сега {Rules.Kb(file.Length)}).") +
+                   (lostSignature ? T($" Преди беше подписана от {was}, сега не е подписана.")
+                    : otherSigner ? T($" Преди беше подписана от {was}, сега от {signer}.")
+                    : signer != null ? T($" Сега е подписана от {signer}.") : T(" Не е подписана, затова не може да се каже кой я е сменил.")),
             Why = was != null
-                ? "Обновленията идват от същия издател. Програма, която е загубила подписа си или е подписана от друг, може да е заменена със зловредна."
-                : "Зловредните програми се скриват, като заменят позната програма.",
+                ? T("Обновленията идват от същия издател. Програма, която е загубила подписа си или е подписана от друг, може да е заменена със зловредна.")
+                : T("Зловредните програми се скриват, като заменят позната програма."),
             Todo = was != null
-                ? "Не я пускай повече. Изтрий я и я инсталирай отново от сайта на производителя."
-                : "Ако току-що си обновил програмата, натисни „Това е нормално“. Ако не — провери я.",
+                ? T("Не я пускай повече. Изтрий я и я инсталирай отново от сайта на производителя.")
+                : T("Ако току-що си обновил програмата, натисни „Това е нормално“. Ако не — провери я."),
             Key = $"replaced|{image.ToLowerInvariant()}|{signer}",
             Pid = p?.Pid ?? 0, Process = file.Name, Image = image, Facts = p?.Facts(),
         });
@@ -124,14 +124,14 @@ internal sealed class Inspector : IDisposable
             Kind = "first-net",
             Severity = signer != null ? Severity.Gray : Severity.Yellow,
             Learnable = true,
-            Title = $"{file.Name} излезе в интернет за първи път",
-            What = $"{People.Short(image)} се свърза с {Names.Label(where)}" +
-                   (signer != null ? $". Подписана е от {signer}." : ". Програмата не е подписана: не се знае кой я е направил.") +
-                   (p.Ai != null ? $" Пусната е от ИИ инструмента {p.Ai.Name}." : ""),
-            Why = "Всяка програма, която говори с интернет, може да изпраща данни. Новите са тези, които още не познаваш.",
+            Title = T($"{file.Name} излезе в интернет за първи път"),
+            What = T($"{People.Short(image)} се свърза с {Names.Label(where)}") +
+                   (signer != null ? T($". Подписана е от {signer}.") : T(". Програмата не е подписана: не се знае кой я е направил.")) +
+                   (p.Ai != null ? T($" Пусната е от ИИ инструмента {p.Ai.Name}.") : ""),
+            Why = T("Всяка програма, която говори с интернет, може да изпраща данни. Новите са тези, които още не познаваш."),
             Todo = signer != null
-                ? "Нищо, ако я познаваш."
-                : "Ако не знаеш каква е тази програма, спри я и блокирай интернета ѝ.",
+                ? T("Нищо, ако я познаваш.")
+                : T("Ако не знаеш каква е тази програма, спри я и блокирай интернета ѝ."),
             Key = key,
             Pid = p.Pid, Process = file.Name, Image = image, Facts = p.Facts(),
         });

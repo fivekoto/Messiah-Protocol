@@ -40,7 +40,8 @@ internal static class UiCheck
             Console.SetOut(TextWriter.Null); // the made-up signals are not news
             Seed(core);
             Console.SetOut(output);
-            return Serve(core, uiDir, edge, temp);
+            // Every page in both languages.
+            return Math.Max(Serve(core, uiDir, edge, temp, "bg"), Serve(core, uiDir, edge, temp, "en"));
         }
         finally
         {
@@ -51,26 +52,28 @@ internal static class UiCheck
 
     private static void Seed(CoreService core)
     {
-        var facts = new Dictionary<string, string> { ["Пуснат от"] = "explorer.exe → claude.exe", ["ИИ инструмент"] = "claude.exe" };
+        var facts = new Dictionary<string, string> { ["пуснат от"] = "explorer.exe → claude.exe", ["ИИ инструмент"] = "claude.exe" };
+        // Values as in real signals: known only when it runs.
+        static string N(string value) => value;
         Signal S(string kind, Severity sev, string title, string proc, int minutesAgo) => new()
         {
             Time = DateTime.Now.AddMinutes(-minutesAgo), Kind = kind, Severity = sev, Title = title,
-            What = title + ".", Why = "Проба.", Todo = "Нищо.", Key = $"{kind}|{proc}|{minutesAgo}",
+            What = title + ".", Why = T("Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън."), Todo = T("Нищо, ако я познаваш."), Key = $"{kind}|{proc}|{minutesAgo}",
             Pid = 1000 + minutesAgo, Process = proc, Image = @"C:\Test\" + proc, Facts = facts,
         };
         foreach (var s in new[]
         {
-            S("leak", Severity.Red, "python.exe изнася данни", "python.exe", 3),
-            S("scan", Severity.Yellow, "Някой от интернет търси пароли в сървъра ти (python.exe)", "python.exe", 50),
-            S("camera", Severity.Yellow, "Claude използва микрофона", "claude.exe", 200),
-            S("agent-file", Severity.Red, "Файл с инструкции за агент пуска опасна команда: CLAUDE.md", "node.exe", 1500),
-            S("first-net", Severity.Gray, "curl.exe излезе в интернет за първи път", "curl.exe", 3000),
+            S("leak", Severity.Red, T($"{N("python.exe")} изнася данни"), "python.exe", 3),
+            S("scan", Severity.Yellow, T($"Някой от интернет търси пароли в сървъра ти ({N("python.exe")})"), "python.exe", 50),
+            S("camera", Severity.Yellow, T($"{N("Claude")} използва {N("микрофона")}"), "claude.exe", 200),
+            S("agent-file", Severity.Red, T($"Файл с инструкции за агент пуска опасна команда: {N("CLAUDE.md")}"), "node.exe", 1500),
+            S("first-net", Severity.Gray, T($"{N("curl.exe")} излезе в интернет за първи път"), "curl.exe", 3000),
         })
             core.Bus.Raise(s);
-        core.Store.AddStory(1003, @"C:\Test\python.exe", "── История: python.exe (1003) приключи ──\n   Изпрати: 1 KB");
+        core.Store.AddStory(1003, @"C:\Test\python.exe", T($"── История: {N("python.exe")} ({N("1003")}) {T("приключи")} ──") + "\n" + T($"   Изпрати:   {N("1 KB")} към {N("github.com")}"));
     }
 
-    private static int Serve(CoreService core, string uiDir, string edge, string temp)
+    private static int Serve(CoreService core, string uiDir, string edge, string temp, string lang)
     {
         // Only this computer can reach it (127.0.0.1), on a port Windows picks.
         var http = new TcpListener(IPAddress.Loopback, 0);
@@ -88,7 +91,7 @@ internal static class UiCheck
         });
         // A new browser profile imports passwords and cookies from the other browsers on its first run. The
         // "First Run" mark says that has happened, so the hidden browser never opens anyone's browser data.
-        var profile = Path.Combine(temp, "edge");
+        var profile = Path.Combine(temp, "edge-" + lang);
         Directory.CreateDirectory(profile);
         File.WriteAllText(Path.Combine(profile, "First Run"), "");
         using var browser = Process.Start(new ProcessStartInfo(edge)
@@ -96,7 +99,7 @@ internal static class UiCheck
             ArgumentList = { "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--enable-logging=stderr",
                              "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update",
                              "--disable-features=msImportOnFirstRun,AutoImportAtFirstRun,msEdgeOnRampImport",
-                             "--user-data-dir=" + profile, $"http://localhost:{port}/index.html?live&check" },
+                             "--user-data-dir=" + profile, $"http://localhost:{port}/index.html?live&check&lang={lang}" },
             UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true,
         })!;
         browser.ErrorDataReceived += (_, e) => { if (Verbose && e.Data?.Contains("CONSOLE") == true) Console.Error.WriteLine("  " + e.Data); };
@@ -113,7 +116,7 @@ internal static class UiCheck
         var r = done.Task.Result;
         var steps = r["steps"]?.AsArray().Select(x => x?.ToString()).ToList() ?? new();
         var errors = r["errors"]?.AsArray().Select(x => x?.ToString()).ToList() ?? new();
-        Console.WriteLine($"Обиколени: {steps.Count} ({string.Join(", ", steps)})");
+        Console.WriteLine($"[{lang}] Обиколени: {steps.Count} ({string.Join(", ", steps)})");
         if (errors.Count == 0)
         {
             Console.WriteLine("ДОБРЕ: нито една грешка.");
@@ -171,7 +174,7 @@ internal static class UiCheck
         if (path == "/call")
         {
             var req = JsonNode.Parse(body)!.AsObject();
-            bytes = Encoding.UTF8.GetBytes(core.Api.Reply(req["op"]!.GetValue<string>(), req["args"] as JsonObject ?? new JsonObject()));
+            bytes = Encoding.UTF8.GetBytes(core.Api.Reply(req["op"]!.GetValue<string>(), req["args"] as JsonObject ?? new JsonObject(), req["lang"]?.GetValue<string>() ?? "bg"));
         }
         else if (path == "/done")
         {

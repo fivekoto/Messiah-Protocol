@@ -66,8 +66,9 @@ internal sealed class CoreService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        bus.Info($"Messiah.Core {typeof(CoreService).Assembly.GetName().Version} · данни {Paths.DataDir}" +
-                 (bus.Learning ? $" · учи кое е нормално ({config.LearningDays} дни от инсталирането)" : ""));
+        Lang.Default = store.GetState("lang") ?? Lang.OfWindows;
+        bus.Info(T($"Messiah.Core {typeof(CoreService).Assembly.GetName().Version} · данни {Paths.DataDir}") +
+                 (bus.Learning ? T($" · учи кое е нормално ({config.LearningDays} дни от инсталирането)") : ""));
         CheckLastStop();
         CheckRulesOff();
         Setup.RegisterIfInstalled();
@@ -100,8 +101,8 @@ internal sealed class CoreService : BackgroundService
                 var now = Process.GetCurrentProcess().TotalProcessorTime;
                 var pct = (now - cpu).TotalMilliseconds / lastStats.Elapsed.TotalMilliseconds / Environment.ProcessorCount * 100;
                 var (live, kept) = etw.Counts();
-                bus.Info($"Работи · процесор {pct:0.00}% · памет {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB · " +
-                         $"събития: файлове {etw.FileEvents}, мрежа {etw.NetEvents}, процеси {etw.ProcEvents}, имена {dns.Answers} · изгубени {etw.Lost} · процеси {live}+{kept}");
+                bus.Info(T($"Работи · процесор {pct:0.00}% · памет {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB · ") +
+                         T($"събития: файлове {etw.FileEvents}, мрежа {etw.NetEvents}, процеси {etw.ProcEvents}, имена {dns.Answers} · изгубени {etw.Lost} · процеси {live}+{kept}"));
                 cpu = now;
                 lastStats.Restart();
             }
@@ -116,7 +117,7 @@ internal sealed class CoreService : BackgroundService
         etw.SaveOpenStories();
         etw.Activity.Save(store, now: true);
         store.SetState("cleanStop", "1");
-        bus.Info("Messiah.Core спря нормално.");
+        bus.Info(T("Messiah.Core спря нормално."));
     }
 
     /// <summary>Names of addresses from Windows' DNS client. If it fails, addresses are still shown, as numbers.</summary>
@@ -130,7 +131,7 @@ internal sealed class CoreService : BackgroundService
             }
             catch (Exception ex)
             {
-                bus.Info("Имената на адресите не се четат: " + ex.Message + ". Ново пускане след 30 s.");
+                bus.Info(T("Имената на адресите не се четат: ") + ex.Message + T(". Ново пускане след 30 s."));
             }
             if (!stop.IsCancellationRequested)
                 stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(30));
@@ -148,7 +149,7 @@ internal sealed class CoreService : BackgroundService
             }
             catch (Exception ex)
             {
-                bus.Info("ETW спря: " + ex.Message + ". Ново пускане след 5 s.");
+                bus.Info(T("ETW спря: ") + ex.Message + T(". Ново пускане след 5 s."));
             }
             EtwRunning = false;
             if (!stop.IsCancellationRequested)
@@ -170,16 +171,16 @@ internal sealed class CoreService : BackgroundService
         {
             Kind = "messiah-stopped",
             Severity = windowsWasRunning ? Severity.Red : Severity.Gray,
-            Title = windowsWasRunning ? "Messiah беше спрян" : "Messiah не спря нормално при последното изключване",
+            Title = windowsWasRunning ? T("Messiah беше спрян") : T("Messiah не спря нормално при последното изключване"),
             What = windowsWasRunning
-                ? $"Пазачът спря около {lastBeat:dd.MM HH:mm}, докато Windows работеше, без нормално спиране."
-                : $"Последният знак от пазача е в {lastBeat:dd.MM HH:mm}; после компютърът е бил изключен или рестартиран.",
+                ? T($"Пазачът спря около {lastBeat:dd.MM HH:mm}, докато Windows работеше, без нормално спиране.")
+                : T($"Последният знак от пазача е в {lastBeat:dd.MM HH:mm}; после компютърът е бил изключен или рестартиран."),
             Why = windowsWasRunning
-                ? "Зловредните програми често спират защитата, преди да действат."
-                : "Обикновено е спиране на тока, срив или принудително изключване.",
+                ? T("Зловредните програми често спират защитата, преди да действат.")
+                : T("Обикновено е спиране на тока, срив или принудително изключване."),
             Todo = windowsWasRunning
-                ? "Ако не си го спрял ти, виж сигналите отпреди и след този час."
-                : "Нищо, ако помниш изключването.",
+                ? T("Ако не си го спрял ти, виж сигналите отпреди и след този час.")
+                : T("Нищо, ако помниш изключването."),
             Key = "messiah-stopped|" + lastBeat.ToString("O"),
         });
     }
@@ -195,15 +196,15 @@ internal sealed class CoreService : BackgroundService
             bus.Raise(new Signal
             {
                 Kind = "rule-off", Severity = Severity.Yellow,
-                Title = $"Правилото „{rule.Name}“ е изключено",
-                What = $"Messiah вече не следи: {rule.Meaning}",
-                Why = "Изключено правило не вдига сигнали. Зловредна програма с права на администратор също може да го изключи.",
-                Todo = "Ако ти си го изключил, всичко е наред. Ако не — включи го отново от настройките.",
+                Title = T($"Правилото „{rule.Name}“ е изключено"),
+                What = T($"Messiah вече не следи: {rule.Meaning}"),
+                Why = T("Изключено правило не вдига сигнали. Зловредна програма с права на администратор също може да го изключи."),
+                Todo = T("Ако ти си го изключил, всичко е наред. Ако не — включи го отново от настройките."),
                 Key = $"rule-off|{kind}|{DateTime.Now:O}",
             });
         }
         foreach (var kind in before.Except(now))
-            bus.Info($"Правилото „{Catalog.Find(kind)?.Name ?? kind}“ е включено отново.");
+            bus.Info(T($"Правилото „{Catalog.Find(kind)?.Name ?? kind}“ е включено отново."));
         store.SetState("rulesOff", string.Join(",", now));
     }
 
@@ -221,7 +222,7 @@ internal sealed class CoreService : BackgroundService
         configStamp = stamp;
         config = Config.Load();
         guard.PlantBait();
-        bus.Info("Настройките са презаредени.");
+        bus.Info(T("Настройките са презаредени."));
         CheckRulesOff();
     }
 

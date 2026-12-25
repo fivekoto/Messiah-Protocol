@@ -103,23 +103,23 @@ internal static class Rules
     {
         (new(@"(iex|invoke-expression).{0,80}(downloadstring|invoke-webrequest|iwr\b|irm\b|invoke-restmethod|net\.webclient)|" +
              @"(downloadstring|invoke-webrequest|iwr\b|irm\b|invoke-restmethod|net\.webclient).{0,200}(iex|invoke-expression)", RegexOptions.IgnoreCase), Severity.Red,
-            "сваля код от интернет и веднага го изпълнява"),
+            T("сваля код от интернет и веднага го изпълнява")),
         (new(@"(curl|wget)[^|]{0,300}\|\s*(python|py|sh|bash|powershell|pwsh|iex|node)\b", RegexOptions.IgnoreCase), Severity.Red,
-            "сваля скрипт и го подава направо на интерпретатор"),
+            T("сваля скрипт и го подава направо на интерпретатор")),
         (new(@"certutil(\.exe)?\s.*-urlcache", RegexOptions.IgnoreCase), Severity.Red,
-            "certutil сваля файл (вграден инструмент на Windows, често ползван за атаки)"),
+            T("certutil сваля файл (вграден инструмент на Windows, често ползван за атаки)")),
         (new(@"bitsadmin(\.exe)?\s.*/transfer", RegexOptions.IgnoreCase), Severity.Yellow,
-            "bitsadmin сваля файл"),
+            T("bitsadmin сваля файл")),
         (new(@"mshta(\.exe)?\s+[""']?(https?:|javascript:|vbscript:)", RegexOptions.IgnoreCase), Severity.Red,
-            "mshta изпълнява скрипт от адрес"),
+            T("mshta изпълнява скрипт от адрес")),
         (new(@"rundll32(\.exe)?\s.*(javascript:|https?:)", RegexOptions.IgnoreCase), Severity.Red,
-            "rundll32 изпълнява скрипт или адрес"),
+            T("rundll32 изпълнява скрипт или адрес")),
         (new(@"regsvr32(\.exe)?\s.*/i:\s*https?:", RegexOptions.IgnoreCase), Severity.Red,
-            "regsvr32 зарежда скрипт от адрес"),
+            T("regsvr32 зарежда скрипт от адрес")),
         (new(@"(set-mppreference|add-mppreference).{0,80}(exclusion|disablerealtime|disableioav|disablebehavior)", RegexOptions.IgnoreCase), Severity.Red,
-            "команда, която отслабва Windows Defender"),
+            T("команда, която отслабва Windows Defender")),
         (new(@"vssadmin(\.exe)?\s+delete\s+shadows|wbadmin(\.exe)?\s+delete|bcdedit(\.exe)?.*recoveryenabled\s+no", RegexOptions.IgnoreCase), Severity.Red,
-            "изтрива резервните копия на Windows (типично за криптиращ вирус)"),
+            T("изтрива резервните копия на Windows (типично за криптиращ вирус)")),
     };
 
     private static readonly Regex Encoded =
@@ -136,7 +136,7 @@ internal static class Rules
         try { text = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(m.Groups[1].Value)); }
         catch (FormatException) { }
         if (PowerShellName.IsMatch(commandLine))
-            return text ?? "(не може да бъде разчетена)";
+            return text ?? T("(не може да бъде разчетена)");
         // Under another name it counts only when it really is hidden text: "grep -e LongWord" is not.
         return text != null && text.Count(c => c is >= ' ' and <= '~' or '\r' or '\n' or '\t') >= text.Length * 0.8 ? text : null;
     }
@@ -203,26 +203,26 @@ internal static class Rules
 
     private static readonly (string Mark, string What, string[] Owners)[] OtherSecrets =
     {
-        ("recovery-codes", "кодове за възстановяване на акаунт", Array.Empty<string>()),
-        ("recovery_codes", "кодове за възстановяване на акаунт", Array.Empty<string>()),
-        ("backup-codes", "резервни кодове за вход", Array.Empty<string>()),
-        ("backup_codes", "резервни кодове за вход", Array.Empty<string>()),
-        (@"\.ssh\", "SSH ключове", new[] { "ssh.exe", "ssh-agent.exe", "git.exe", "sshd.exe", "ssh-keygen.exe" }),
-        (@"\Microsoft\Credentials\", "запазени пароли на Windows", new[] { "lsass.exe", "svchost.exe" }),
-        (@"\Microsoft\Protect\", "ключовете за шифроване на Windows", new[] { "lsass.exe", "svchost.exe" }),
-        (@"\wallet.dat", "крипто портфейл", Array.Empty<string>()),
-        (@"\Exodus\", "крипто портфейл Exodus", new[] { "Exodus.exe" }),
-        (@"\Electrum\wallets\", "крипто портфейл Electrum", new[] { "electrum.exe" }),
-        (@"\Ethereum\keystore\", "крипто ключове Ethereum", Array.Empty<string>()),
-        (@"\MetaMask\", "крипто портфейл MetaMask", Array.Empty<string>()),
-        (@"\.aws\credentials", "ключове за AWS", new[] { "aws.exe" }),
-        (@"\.azure\", "ключове за Azure", new[] { "az.exe" }),
-        (@"\.docker\config.json", "ключове за Docker", new[] { "docker.exe", "com.docker.backend.exe" }),
-        (@"\.git-credentials", "пароли за Git", new[] { "git.exe", "git-credential-manager.exe" }),
-        (@"\.npmrc", "ключ за npm", new[] { "node.exe", "npm.exe" }),
-        (@"\.pypirc", "ключ за PyPI", Array.Empty<string>()),
-        (@"\Telegram Desktop\tdata\", "сесията на Telegram", new[] { "Telegram.exe" }),
-        (@"\discord\Local Storage\", "сесията на Discord", new[] { "Discord.exe" }),
+        ("recovery-codes", T("кодове за възстановяване на акаунт"), Array.Empty<string>()),
+        ("recovery_codes", T("кодове за възстановяване на акаунт"), Array.Empty<string>()),
+        ("backup-codes", T("резервни кодове за вход"), Array.Empty<string>()),
+        ("backup_codes", T("резервни кодове за вход"), Array.Empty<string>()),
+        (@"\.ssh\", T("SSH ключове"), new[] { "ssh.exe", "ssh-agent.exe", "git.exe", "sshd.exe", "ssh-keygen.exe" }),
+        (@"\Microsoft\Credentials\", T("запазени пароли на Windows"), new[] { "lsass.exe", "svchost.exe" }),
+        (@"\Microsoft\Protect\", T("ключовете за шифроване на Windows"), new[] { "lsass.exe", "svchost.exe" }),
+        (@"\wallet.dat", T("крипто портфейл"), Array.Empty<string>()),
+        (@"\Exodus\", T("крипто портфейл Exodus"), new[] { "Exodus.exe" }),
+        (@"\Electrum\wallets\", T("крипто портфейл Electrum"), new[] { "electrum.exe" }),
+        (@"\Ethereum\keystore\", T("крипто ключове Ethereum"), Array.Empty<string>()),
+        (@"\MetaMask\", T("крипто портфейл MetaMask"), Array.Empty<string>()),
+        (@"\.aws\credentials", T("ключове за AWS"), new[] { "aws.exe" }),
+        (@"\.azure\", T("ключове за Azure"), new[] { "az.exe" }),
+        (@"\.docker\config.json", T("ключове за Docker"), new[] { "docker.exe", "com.docker.backend.exe" }),
+        (@"\.git-credentials", T("пароли за Git"), new[] { "git.exe", "git-credential-manager.exe" }),
+        (@"\.npmrc", T("ключ за npm"), new[] { "node.exe", "npm.exe" }),
+        (@"\.pypirc", T("ключ за PyPI"), Array.Empty<string>()),
+        (@"\Telegram Desktop\tdata\", T("сесията на Telegram"), new[] { "Telegram.exe" }),
+        (@"\discord\Local Storage\", T("сесията на Discord"), new[] { "Discord.exe" }),
     };
 
     /// <summary>A blank to copy from (.env.example), which a project keeps in git on purpose: no keys in it.</summary>
@@ -234,7 +234,7 @@ internal static class Rules
         var file = Path.GetFileName(path);
         if ((file.Equals(".env", StringComparison.OrdinalIgnoreCase) || file.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) &&
             !EnvTemplate.IsMatch(file))
-            return "файл с ключове (.env)";
+            return T("файл с ключове (.env)");
         foreach (var (root, owner) in BrowserRoots)
         {
             if (!path.Contains(root, StringComparison.OrdinalIgnoreCase))
@@ -243,7 +243,7 @@ internal static class Rules
                 return null;
             foreach (var name in BrowserSecretFiles)
                 if (file.StartsWith(name, StringComparison.OrdinalIgnoreCase))
-                    return "пароли и бисквитки на браузъра (" + Path.GetFileNameWithoutExtension(owner) + ")";
+                    return T("пароли и бисквитки на браузъра (") + Path.GetFileNameWithoutExtension(owner) + ")";
             return null;
         }
         foreach (var (mark, what, owners) in OtherSecrets)
@@ -273,7 +273,7 @@ internal static class Rules
         (addr.StartsWith("172.") && addr.Split('.') is { Length: > 1 } parts && int.TryParse(parts[1], out var b) && b is >= 16 and <= 31);
 
     public static string Kb(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1048576.0:0.0} MB" : $"{bytes / 1024.0:0} KB";
-    public static string Cut(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+    public static string Cut(string s, int max) => s.Length <= max ? s : Each(s, x => x.Length <= max ? x : x[..max] + "…");
 
     // --- Programs ------------------------------------------------------------------------------------
 

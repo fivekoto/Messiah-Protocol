@@ -58,7 +58,7 @@ things down quietly; after that it raises only what is different.
   </tr>
 </table>
 
-<sub>Shown with demo data. The window speaks English and Bulgarian (Settings → Language).</sub>
+<sub>Shown with demo data. The window and the signals speak English and Bulgarian (Settings → Language).</sub>
 
 ## ⚙️ How it works
 

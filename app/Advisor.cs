@@ -72,7 +72,7 @@ internal sealed class Advisor
         {
             url = url.Trim();
             if (url.Length > 0 && !IsLocal(url))
-                throw new InvalidOperationException("Адресът не е на този компютър или в домашната мрежа. За модел в интернет избери Claude.");
+                throw new InvalidOperationException(Say("Адресът не е на този компютър или в домашната мрежа. За модел в интернет избери Claude."));
             cfg["localUrl"] = url;
         }
         if (a["localModel"]?.GetValue<string>() is { } model)
@@ -147,14 +147,14 @@ internal sealed class Advisor
     public async Task<JsonObject> Prepare(JsonObject a)
     {
         if (Mode == "off")
-            throw new InvalidOperationException("Помощникът е изключен. Включи го в Настройки → Помощник.");
+            throw new InvalidOperationException(Say("Помощникът е изключен. Включи го в Настройки → Помощник."));
         var pack = await Gather(core, a);
         var cloud = Mode == "claude";
         var text = pack.ToJsonString(Pretty);
         if (cloud)
             text = Facts.Redact(text);
         if (text.Length > 14000)
-            text = text[..14000] + "\n… (съкратено)";
+            text = text[..14000] + Say("\n… (съкратено)");
         var id = Guid.NewGuid().ToString("N");
         lock (prepared)
         {
@@ -195,7 +195,7 @@ internal sealed class Advisor
         if (a["signal"] is JsonValue)
         {
             var reply = await core.Call("aiSignal", new JsonObject { ["id"] = a["signal"]!.GetValue<long>() });
-            var data = Data(reply) as JsonObject ?? throw new InvalidOperationException("Няма такъв сигнал.");
+            var data = Data(reply) as JsonObject ?? throw new InvalidOperationException(Say("Няма такъв сигнал."));
             if (data["signal"] is JsonObject s)
             {
                 foreach (var drop in new[] { "acked", "learned" })
@@ -241,8 +241,8 @@ internal sealed class Advisor
     public static JsonNode? Data(JsonObject reply) =>
         reply["ok"]?.GetValue<bool>() == true ? reply["data"]
         : reply["offline"]?.GetValue<bool>() == true
-            ? throw new InvalidOperationException("Пазачът не отговаря. Работи ли услугата Messiah? (Той отговаря само на Messiah.exe от Program Files.)")
-            : throw new InvalidOperationException(reply["error"]?.GetValue<string>() ?? "Пазачът не отговаря.");
+            ? throw new InvalidOperationException(Say("Пазачът не отговаря. Работи ли услугата Messiah? (Той отговаря само на Messiah.exe от Program Files.)"))
+            : throw new InvalidOperationException(reply["error"]?.GetValue<string>() ?? Say("Пазачът не отговаря."));
 
     // --- Asking -------------------------------------------------------------------------------------------------------
 
@@ -310,7 +310,7 @@ internal sealed class Advisor
         lock (prepared)
         {
             if (!prepared.Remove(id, out var p))
-                throw new InvalidOperationException("Фактите са остарели. Отвори помощника отново.");
+                throw new InvalidOperationException(Say("Фактите са остарели. Отвори помощника отново."));
             facts = p.Facts;
         }
         question = string.IsNullOrWhiteSpace(question)
@@ -323,7 +323,7 @@ internal sealed class Advisor
         {
             "local" => await AskLocal(System_(lang), user),
             "claude" => await AskClaude(System_(lang), user),
-            _ => throw new InvalidOperationException("Помощникът е изключен."),
+            _ => throw new InvalidOperationException(Say("Помощникът е изключен.")),
         };
     }
 
@@ -331,7 +331,7 @@ internal sealed class Advisor
     private async Task<string> AskLocal(string system, string user)
     {
         if (!IsLocal(LocalUrl))
-            throw new InvalidOperationException("Липсва адрес на локален модел. Напиши го в Настройки → Помощник.");
+            throw new InvalidOperationException(Say("Липсва адрес на локален модел. Напиши го в Настройки → Помощник."));
         var url = LocalUrl.TrimEnd('/');
         if (!url.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
             url += "/chat/completions";
@@ -348,13 +348,13 @@ internal sealed class Advisor
         };
         HttpResponseMessage resp;
         try { resp = await http.PostAsJsonAsync(url, body); }
-        catch (HttpRequestException ex) { throw new InvalidOperationException("Моделът не отговаря на " + LocalUrl + ". Пуснат ли е? (" + ex.Message + ")"); }
-        catch (TaskCanceledException) { throw new InvalidOperationException("Моделът не отговори за 5 минути."); }
+        catch (HttpRequestException ex) { throw new InvalidOperationException(Say("Моделът не отговаря на ") + LocalUrl + Say(". Пуснат ли е? (") + ex.Message + ")"); }
+        catch (TaskCanceledException) { throw new InvalidOperationException(Say("Моделът не отговори за 5 минути.")); }
         var text = await resp.Content.ReadAsStringAsync();
         if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Моделът върна грешка {(int)resp.StatusCode}: {Facts.Cut(text, 300)}");
+            throw new InvalidOperationException(Say($"Моделът върна грешка {(int)resp.StatusCode}: {Facts.Cut(text, 300)}"));
         var answer = JsonNode.Parse(text)?["choices"]?[0]?["message"]?["content"]?.GetValue<string>();
-        return string.IsNullOrWhiteSpace(answer) ? throw new InvalidOperationException("Моделът върна празен отговор.") : StripThinking(answer);
+        return string.IsNullOrWhiteSpace(answer) ? throw new InvalidOperationException(Say("Моделът върна празен отговор.")) : StripThinking(answer);
     }
 
     /// <summary>Local reasoning models often write their thinking first; the answer is what follows.</summary>
@@ -370,7 +370,7 @@ internal sealed class Advisor
     {
         var key = cfg["key"]?.GetValue<string>() is { } k ? Unprotect(k) : null;
         if (string.IsNullOrEmpty(key))
-            throw new InvalidOperationException("Липсва ключ за Claude. Сложи го в Настройки → Помощник.");
+            throw new InvalidOperationException(Say("Липсва ключ за Claude. Сложи го в Настройки → Помощник."));
         return ClaudeAsk.Run(key, ClaudeModel, system, user);
     }
 }

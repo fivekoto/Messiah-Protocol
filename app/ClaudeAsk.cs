@@ -29,15 +29,15 @@ internal static class ClaudeAsk
             };
         BetaMessage response;
         try { response = await client.Beta.Messages.Create(request); }
-        catch (AnthropicUnauthorizedException) { throw new InvalidOperationException("Claude не прие ключа. Провери го в Настройки → Помощник."); }
-        catch (AnthropicNotFoundException) { throw new InvalidOperationException($"Няма модел „{model}“. Провери името в Настройки → Помощник."); }
-        catch (AnthropicRateLimitException) { throw new InvalidOperationException("Твърде много питания към Claude. Опитай след малко."); }
-        catch (AnthropicApiException ex) { throw new InvalidOperationException("Claude върна грешка: " + ex.Message); }
-        catch (HttpRequestException ex) { throw new InvalidOperationException("Няма връзка с Claude: " + ex.Message); }
+        catch (AnthropicUnauthorizedException) { throw new InvalidOperationException(Say("Claude не прие ключа. Провери го в Настройки → Помощник.")); }
+        catch (AnthropicNotFoundException) { throw new InvalidOperationException(Say($"Няма модел „{model}“. Провери името в Настройки → Помощник.")); }
+        catch (AnthropicRateLimitException) { throw new InvalidOperationException(Say("Твърде много питания към Claude. Опитай след малко.")); }
+        catch (AnthropicApiException ex) { throw new InvalidOperationException(Say("Claude върна грешка: ") + ex.Message); }
+        catch (HttpRequestException ex) { throw new InvalidOperationException(Say("Няма връзка с Claude: ") + ex.Message); }
 
         if (response.StopReason == "refusal")
-            throw new InvalidOperationException("Claude отказа да отговори на този въпрос.");
+            throw new InvalidOperationException(Say("Claude отказа да отговори на този въпрос."));
         var text = string.Join("\n", response.Content.Select(b => b.Value).OfType<BetaTextBlock>().Select(b => b.Text)).Trim();
-        return text.Length > 0 ? text : throw new InvalidOperationException("Claude върна празен отговор.");
+        return text.Length > 0 ? text : throw new InvalidOperationException(Say("Claude върна празен отговор."));
     }
 }
