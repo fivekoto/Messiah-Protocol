@@ -46,6 +46,19 @@ internal sealed class Proc
     /// <summary>The files of the open incident this process read itself (or a child that is forgotten).</summary>
     public readonly Dictionary<string, Opened> Fresh = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Of the open incident: how your files came to it from another program (an archive, a copy, handed over).</summary>
+    public readonly HashSet<string> Carried = new();
+    /// <summary>Of SentAfter: what others took by connecting to it themselves.</summary>
+    public long ServedAfter;
+    /// <summary>Your files it opened, by name alone: a new file with the same name is probably a copy.</summary>
+    public readonly Dictionary<string, string> ByName = new(StringComparer.OrdinalIgnoreCase);
+
+    public void Noticed(string path)
+    {
+        if (ByName.Count < 5000)
+            ByName[Path.GetFileName(path)] = path;
+    }
+
     /// <summary>The strongest leak signal raised, and when (yellow can still grow into red).</summary>
     public Severity? LeakRaised;
     public DateTime LeakAt;
@@ -130,6 +143,8 @@ internal sealed class Proc
             if (!parent.IsRoot)
                 foreach (var (path, opened) in p.Fresh)
                     parent.Remember(path, opened);
+            if (!parent.IsRoot && parent.Carried.Count < 20)
+                parent.Carried.UnionWith(p.Carried);
         }
     }
 
@@ -138,7 +153,7 @@ internal sealed class Proc
 
     public void Remember(string path, string? secret) => Remember(path, new Opened(secret, Name));
 
-    private void Remember(string path, Opened opened)
+    internal void Remember(string path, Opened opened)
     {
         if (Fresh.Count < 5000 || opened.Secret != null)
             Fresh[path] = opened;
@@ -162,6 +177,7 @@ internal sealed class Proc
         {
             a.TreeRead = Math.Max(0, a.TreeRead - read);
             a.SentAfter = a.TreeRead == 0 ? 0 : Math.Max(0, a.SentAfter - sent);
+            a.ServedAfter = Math.Min(a.ServedAfter, a.SentAfter);
             Subtract(a.SentAfterTo, SentAfterTo);
             Subtract(a.SentAfterBy, SentAfterBy);
             if (a.TreeRead == 0)
@@ -174,6 +190,8 @@ internal sealed class Proc
         {
             t.TreeRead = 0;
             t.SentAfter = 0;
+            t.ServedAfter = 0;
+            t.Carried.Clear();
             t.SentAfterTo.Clear();
             t.SentAfterBy.Clear();
             t.Fresh.Clear();
@@ -189,6 +207,8 @@ internal sealed class Proc
                 set.Clear();
         if (Secrets.Count > max)
             Secrets.Clear();
+        if (ByName.Count >= 5000)
+            ByName.Clear();
         if (OwnRenamed.Count > 1000)
             OwnRenamed.Clear();
         if (SentTo.Count > 5000)

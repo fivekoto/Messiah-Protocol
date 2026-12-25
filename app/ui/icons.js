@@ -52,7 +52,7 @@ const KIND_ICON = {
   command: "terminal", hidden: "eyeOff", "from-document": "mail", "ai-script": "sparkle", script: "terminal",
   "new-program": "download", autorun: "power", defender: "shield", firewall: "wall", proxy: "route", dns: "globe",
   hosts: "fileText", listen: "radio", scan: "radio", "bad-address": "ban", "known-bad-file": "shieldOff", "windows-upgrade": "history", "root-cert": "shieldOff", extension: "app", camera: "camera", replaced: "swap", "first-net": "globe", "remote-tool": "remote",
-  rdp: "remote", gateway: "router", "lan-device": "network", wifi: "wifi", usb: "usb", "messiah-stopped": "shieldOff",
+  rdp: "remote", gateway: "router", "lan-device": "network", wifi: "wifi", usb: "usb", "usb-copy": "usb", "messiah-stopped": "shieldOff",
   "rule-off": "toggle", "agent-file": "fileText",
 };
 

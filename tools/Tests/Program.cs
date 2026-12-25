@@ -425,6 +425,152 @@ try
         Check("a running process is told apart from none", Native.Running(Environment.ProcessId) && !Native.Running(gone));
     });
 
+    // --- Your files through other hands ---
+    const int KB = 1024;
+    string En(string column) => last == null ? "" : Lang.Pick((string)last[column]!, "en");
+    With((e, count) =>
+    {
+        var p = Start(e, 0, @"C:\Apps\share.exe");
+        e.OnAccept(p, Out1, 50001);
+        e.OnSend(p, Out1, 50001, 900 * KB);
+        Check("a server that read nothing of yours raises nothing", count("leak", Severity.Red) + count("leak", Severity.Yellow) == 0);
+        for (var i = 0; i < 4; i++) e.Read(p, docs + $"p2p{i}.pdf");
+        e.OnSend(p, Out1, 50001, 50 * KB);
+        Check("a little to a peer is not yet a leak", count("leak", Severity.Red) == 0);
+        e.OnSend(p, Out1, 50001, 90 * KB);
+        Check("files taken by one that connected itself are a leak", count("leak", Severity.Red) == 1 && En("what").Contains("connected to the program themselves"));
+    });
+    With((e, count) =>
+    {
+        var p = Start(e, 0, @"C:\Apps\homeserver.exe");
+        for (var i = 0; i < 4; i++) e.Read(p, docs + $"home{i}.pdf");
+        e.OnAccept(p, "192.168.1.9", 50001);
+        e.OnSend(p, "192.168.1.9", 50001, 900 * KB);
+        Check("sharing with the network at home is not a leak", count("leak", Severity.Red) == 0);
+    });
+    With((e, count) =>
+    {
+        var packer = Start(e, 0, @"C:\Apps\pack.exe");
+        var sender = Start(e, 0, @"C:\Apps\send.exe");
+        var other = Start(e, 0, @"C:\Apps\other.exe");
+        e.Follow(packer, @"C:\Apps\work\all.zip.tmp", 5);
+        for (var i = 0; i < 5; i++) e.Read(packer, docs + $"zip{i}.pdf");
+        e.Stopped(packer, DateTime.Now);
+        e.OnSend(sender, Out1, 443, 300 * KB);
+        e.Follow(sender, @"C:\Apps\work\all.zip", 1);
+        Check("sent before the archive was opened does not count", count("leak", Severity.Red) == 0);
+        e.Follow(other, @"C:\Apps\work\else.zip", 1);
+        e.OnSend(other, Out1, 443, 300 * KB);
+        Check("another archive is not yours", count("leak", Severity.Red) == 0);
+        e.OnSend(sender, Out1, 443, 300 * KB);
+        Check("an archive one program made and another sent is a leak", count("leak", Severity.Red) == 1 && (string)last!["process"]! == "send.exe");
+        Check("the signal tells how the files got there", En("what").Contains("5 of your files reached it through another program") && En("what").Contains("pack.exe made the archive"));
+    });
+    With((e, count) =>
+    {
+        var maker = Start(e, 0, @"C:\Apps\empty.exe");
+        var sender = Start(e, 0, @"C:\Apps\send.exe");
+        e.Follow(maker, @"C:\Apps\work\setup.zip", 2);
+        e.Follow(sender, @"C:\Apps\work\setup.zip", 1);
+        e.OnSend(sender, Out1, 443, 900 * KB);
+        Check("an archive with nothing of yours raises nothing", count("leak", Severity.Red) + count("leak", Severity.Yellow) == 0);
+    });
+    With((e, count) =>
+    {
+        var one = Path.Combine(temp, "one"); var two = Path.Combine(temp, "two");
+        Directory.CreateDirectory(one); Directory.CreateDirectory(two);
+        File.WriteAllText(Path.Combine(one, ".env"), "KEY=example"); File.WriteAllText(Path.Combine(two, "x"), "");
+        var copier = Start(e, 0, @"C:\Apps\copy.exe"); var sender = Start(e, 0, @"C:\Apps\send.exe"); var third = Start(e, 0, @"C:\Apps\third.exe");
+        e.Read(copier, Path.Combine(one, ".env"));
+        e.Follow(copier, Path.Combine(two, ".env"), 5);
+        File.WriteAllText(Path.Combine(two, ".env"), "something else entirely");
+        e.Follow(third, Path.Combine(two, ".env"), 1);
+        e.OnSend(third, Out1, 443, 300 * KB);
+        Check("the same name with another size is not a copy", count("leak", Severity.Red) == 0);
+        File.WriteAllText(Path.Combine(two, ".env"), "KEY=example");
+        e.Follow(sender, Path.Combine(two, ".env"), 1);
+        e.OnSend(sender, Out1, 443, 300 * KB);
+        Check("a copy sent by another program is a leak", count("leak", Severity.Red) == 1 && En("what").Contains("copy.exe made a copy"));
+    });
+    With((e, count) =>
+    {
+        var parent = Start(e, 0, @"C:\Apps\app.exe");
+        var a = Start(e, parent, @"C:\Apps\a.exe"); var b = Start(e, parent, @"C:\Apps\b.exe");
+        e.Follow(a, @"C:\Apps\work\same.zip", 2);
+        for (var i = 0; i < 5; i++) e.Read(a, docs + $"same{i}.pdf");
+        e.Follow(b, @"C:\Apps\work\same.zip", 1);
+        e.OnSend(b, Out1, 443, 300 * KB);
+        Check("two parts of one program give one signal", count("leak", Severity.Red) == 1 && (string)last!["process"]! == "app.exe");
+    });
+    With((e, count) =>
+    {
+        var home = System.Net.IPAddress.Loopback;
+        var reader = Start(e, 0, @"C:\Apps\reader.exe"); var relay = Start(e, 0, @"C:\Apps\relay.exe"); var browser = Start(e, 0, @"C:\Apps\web.exe");
+        for (var i = 0; i < 4; i++) e.Read(reader, docs + $"hand{i}.pdf");
+        // A page from a server on this computer: the browser connected, the reader only answers.
+        e.OnAccept(reader, "127.0.0.1", 51000);
+        e.OnSend(reader, "127.0.0.1", 51000, 500 * KB);
+        e.OnReceive(browser, home, null, 500 * KB, 51000, 8000);
+        e.OnSend(browser, Out1, 443, 300 * KB);
+        Check("a page from a server on this computer is no leak by the browser", count("leak", Severity.Red) == 0);
+        e.OnAccept(relay, "127.0.0.1", 52000);
+        e.OnSend(reader, "127.0.0.1", 9050, 10 * KB);
+        e.OnReceive(relay, home, null, 10 * KB, 9050, 52000);
+        e.OnSend(relay, Out1, 443, 300 * KB);
+        Check("a few KB handed over are not files", count("leak", Severity.Red) == 0);
+        e.OnSend(reader, "127.0.0.1", 9050, 500 * KB);
+        e.OnReceive(relay, home, null, 500 * KB, 9050, 52000);
+        e.OnSend(relay, Out1, 443, 300 * KB);
+        Check("files handed to another program that sends them are a leak", count("leak", Severity.Red) == 1 && (string)last!["process"]! == "relay.exe" &&
+            En("what").Contains("reader.exe handed them to relay.exe"));
+    });
+
+    // --- Copying to a USB disk ---
+    UsbDrives.Pretend('Q', true);
+    signedBy.Clear();
+    With((e, count) =>
+    {
+        var explorer = Start(e, 0, Path.Combine(windows, "explorer.exe"));
+        void Copy(int from, int to) { for (var i = from; i < to; i++) { e.Read(explorer, docs + $"usb{i}.pdf"); e.Follow(explorer, $@"Q:\backup\usb{i}.pdf", 2); } }
+        Copy(0, 6);
+        e.Follow(explorer, @"Q:\backup\not-yours.pdf", 2);
+        e.CheckUsb(DateTime.Now.AddSeconds(20));
+        Check("a few files on a stick are no news", count("usb-copy", Severity.Yellow) == 0);
+        Copy(6, 40);
+        e.CheckUsb(DateTime.Now.AddSeconds(5));
+        Check("while copying goes on it waits", count("usb-copy", Severity.Yellow) == 0);
+        e.CheckUsb(DateTime.Now.AddSeconds(20));
+        Check("many files copied to a USB disk, also by hand", count("usb-copy", Severity.Yellow) == 1 && En("what").Contains("copied 40 of your files to disk Q:") && En("what").Contains("ordinary copying"));
+        Copy(40, 80);
+        e.CheckUsb(DateTime.Now.AddSeconds(40));
+        Check("not again within the hour", count("usb-copy", Severity.Yellow) == 1);
+    });
+    With((e, count) =>
+    {
+        var p = Start(e, 0, @"C:\Apps\grab.exe");
+        e.Read(p, Path.Combine(temp, "one", ".env"));
+        e.Follow(p, @"Q:\.env", 2);
+        e.CheckUsb(DateTime.Now.AddSeconds(20));
+        Check("one secret on a USB disk is red", count("usb-copy", Severity.Red) == 1);
+        var z = Start(e, 0, @"C:\Apps\zip.exe");
+        e.Follow(z, @"Q:\all.7z", 2);
+        for (var i = 0; i < 12; i++) e.Read(z, docs + $"direct{i}.pdf");
+        e.CheckUsb(DateTime.Now.AddSeconds(20));
+        Check("an archive made on the USB disk counts what is in it", count("usb-copy", Severity.Yellow) == 1 && En("what").Contains("12 of your files"));
+        var c = Start(e, 0, @"C:\Apps\copy2.exe");
+        for (var i = 0; i < 20; i++) { e.Read(c, docs + $"local{i}.pdf"); e.Follow(c, $@"C:\Apps\work\local{i}.pdf", 2); }
+        e.CheckUsb(DateTime.Now.AddSeconds(20));
+        Check("copies on an ordinary disk are not a USB signal", count("usb-copy", Severity.Yellow) == 1);
+    });
+    UsbDrives.Pretend('Q', false);
+    UsbDrives.Refresh();
+    Check("the system disk is not a USB disk", !UsbDrives.Holds(windows));
+    var systemDrive = windows[..2];
+    Check("a device name becomes a drive letter", UsbDrives.Letters(@"C:\x") == @"C:\x" && UsbDrives.Letters(@"\Device\NoSuch\x") == @"\Device\NoSuch\x");
+    Check("WMI commands are read whole", WmiStart.Command(@"C:\a.exe", "-x") == @"C:\a.exe -x" && WmiStart.Command(null, "cmd /c x") == "cmd /c x" && WmiStart.Command(@"C:\a.exe", null) == @"C:\a.exe" &&
+        WmiStart.Script("VBScript", null, " run ") == "VBScript: run");
+    WmiStart.Look();
+
     // --- Traffic and cleaning up ---
     using (var store = new Store(Path.Combine(temp, "traffic.db")))
     {

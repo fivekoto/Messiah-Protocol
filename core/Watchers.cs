@@ -194,6 +194,9 @@ internal sealed class AutorunWatcher : Watcher
         }
         catch { }
 
+        foreach (var (name, command) in WmiStart.Look())
+            look["wmi|" + name] = command;
+
         using var services = TryOpen(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Services");
         foreach (var name in services?.GetSubKeyNames() ?? Array.Empty<string>())
         {
@@ -294,6 +297,10 @@ internal sealed class AutorunWatcher : Watcher
                 command = value;
                 where = T($"подмяна на {name} (Image File Execution Options)");
                 break;
+            case "wmi":
+                command = value;
+                where = T("скрита команда при събитие (WMI) ") + name;
+                break;
             default:
                 command = value;
                 where = T("регистъра (") + name[..name.LastIndexOf('|')].Replace("|", "") + ")";
@@ -305,7 +312,8 @@ internal sealed class AutorunWatcher : Watcher
         if (kind == "winlogon" && IsDefault(name, value))
             return; // back to what Windows itself puts there
         var expanded = ExpandFor(command);
-        var risky = kind is "ifeo" or "winlogon" || Rules.IsUserWritable(expanded) ||
+        var deep = kind is "ifeo" or "winlogon" or "wmi";
+        var risky = deep || Rules.IsUserWritable(expanded) ||
                     Rules.DangerousCommand(expanded) != null ||
                     Rules.Interpreters.Any(i => expanded.Contains(i, StringComparison.OrdinalIgnoreCase));
         var label = kind switch
@@ -315,7 +323,7 @@ internal sealed class AutorunWatcher : Watcher
             _ => isNew ? T("Нов запис за старт с Windows") : T("Променен запис за старт с Windows"),
         };
         Bus.Raise(Make(risky ? Severity.Red : Severity.Yellow, learnable: !risky,
-            label + (risky ? T(" от рискова папка") : ""),
+            label + (deep ? T(" на скрито място") : risky ? T(" от рискова папка") : ""),
             T($"В {where}: {Rules.Cut(People.Short(command), 260)}"),
             T("Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните."),
             risky ? T("Ако не си инсталирал нещо току-що, премахни записа и провери програмата.")

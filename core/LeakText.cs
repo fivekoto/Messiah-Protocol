@@ -54,12 +54,16 @@ internal static class LeakText
         file.Size is not { } size || size <= (Packed.Contains(Path.GetExtension(file.Path)) ? sent : sent * 20);
 
     public static string What(string name, string chain, IReadOnlyList<Item> files, long sent, IReadOnlyList<string> to,
-        IReadOnlyList<Part> who, string? ai)
+        IReadOnlyList<Part> who, string? ai, IReadOnlyCollection<string>? carried = null, bool served = false)
     {
         var kb = Rules.Kb(sent);
         // The program named is the one that started it all; the ones it started may have done the work.
         var others = who.Any(w => !w.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        var text = new StringBuilder(others
+        var text = new StringBuilder(carried is { Count: > 0 }
+            ? files.Count > 1
+                ? T($"{name} изпрати {kb} в интернет, след като получи съдържание от {files.Count} твои файла през друга програма.")
+                : T($"{name} изпрати {kb} в интернет, след като получи съдържание от твой файл през друга програма.")
+            : others
             ? files.Count > 1
                 ? T($"{name} и програмите, пуснати от него, отвориха {files.Count} твои файла и след това изпратиха {kb} в интернет.")
                 : T($"{name} и програмите, пуснати от него, отвориха твой файл и след това изпратиха {kb} в интернет.")
@@ -79,6 +83,14 @@ internal static class LeakText
             if (who.Count > Shown)
                 text.Append(T($"\n• и още {who.Count - Shown}"));
         }
+        if (carried is { Count: > 0 })
+        {
+            text.Append(T("\n\nКак са стигнали до него:"));
+            foreach (var way in carried.Take(Shown))
+                text.Append("\n• ").Append(way);
+        }
+        if (served)
+            text.Append(T("\n\nДруги компютри сами са се свързали с програмата и са взели данните. Така работят P2P програмите и сървърите."));
         var secrets = files.Where(f => f.Secret != null).Select(f => f.Secret!).Distinct().ToList();
         if (secrets.Count > 0)
             text.Append(T("\n\nВнимание, сред тях има: ")).Append(string.Join(", ", secrets)).Append('.');

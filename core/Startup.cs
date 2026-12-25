@@ -263,6 +263,16 @@ internal static class Startup
             item.Flags.Add((2, T($"Когато нещо пусне {exe}, вместо него тръгва тази команда.")));
             items.Add(item);
         }
+        foreach (var (name, command) in WmiStart.Look())
+        {
+            var item = new Item
+            {
+                Group = "deep", Name = name, Where = T("Команда при събитие (WMI)"), Command = command,
+                File = Full(NoStart.ExeOf(command)), Key = "wmi|" + name,
+            };
+            item.Flags.Add((2, T("Windows пуска тази команда сам, когато се случи определено събитие. Малко честни програми го ползват.")));
+            items.Add(item);
+        }
     }
 
     // --- What looks wrong ------------------------------------------------------------------------------------

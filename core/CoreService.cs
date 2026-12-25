@@ -99,6 +99,8 @@ internal sealed class CoreService : BackgroundService
             if (bus.Upgrade.Summary(DateTime.Now) is { } upgraded)
                 bus.Raise(upgraded);
             etw.FlushUdp();
+            UsbDrives.Refresh();
+            etw.CheckUsb(DateTime.Now);
             if (silence.Look(etw.FileEvents, EtwRunning, Environment.TickCount64))
             {
                 WatchingStopped(couldNotStart: null, silent: true);

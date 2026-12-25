@@ -122,7 +122,7 @@ internal sealed class Store : IDisposable
         var n = 0;
         foreach (var row in Rows("SELECT key FROM normal"))
             if (row["key"] is string key && key.Split('|') is { Length: > 1 } parts &&
-                parts[0] is "sweep" or "secret" or "mass-change" or "bad-address" or "scan" or "leak" or "guard" or "bait" &&
+                parts[0] is "sweep" or "secret" or "mass-change" or "bad-address" or "scan" or "leak" or "usb-copy" or "guard" or "bait" &&
                 key.Split('|')[1].EndsWith(".exe") && ScriptId.Runs(Path.GetFileName(key.Split('|')[1])))
             {
                 NormalRemove(key);

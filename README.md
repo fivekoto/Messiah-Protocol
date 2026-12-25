@@ -36,11 +36,19 @@ It is **not an antivirus**. It does not hunt viruses by signature and never prom
 
 <table>
   <tr><td width="50%">📤 <b>Data theft</b> · a "helper" that reads your documents or secrets, then sends them out</td><td width="50%">🤖 <b>AI agents and scripts</b> · Python, PowerShell or JavaScript run by agents, models or installers that nobody looked at</td></tr>
-  <tr><td width="50%">🚀 <b>New ways to start</b> · Run entries, scheduled tasks, services, drivers, Winlogon, IFEO</td><td width="50%">🕵️ <b>Eavesdropping</b> · a new proxy, DNS server, hosts entry, root certificate or a fake Wi-Fi network</td></tr>
+  <tr><td width="50%">🚀 <b>New ways to start</b> · Run entries, scheduled tasks, services, drivers, Winlogon, IFEO, WMI</td><td width="50%">🕵️ <b>Eavesdropping</b> · a new proxy, DNS server, hosts entry, root certificate or a fake Wi-Fi network</td></tr>
   <tr><td width="50%">🌐 <b>Known-bad addresses</b> · connections to networks on public block lists</td><td width="50%">📄 <b>Poisoned agent files</b> · <code>CLAUDE.md</code>, <code>AGENTS.md</code>, MCP lists that download and run code or hide text</td></tr>
   <tr><td width="50%">📡 <b>Scans from the internet</b> · someone asking a server on your PC for <code>.env</code>, keys and passwords</td><td width="50%">🧬 <b>Known-bad programs</b> · by fingerprint, with your own free key for a file-checking service</td></tr>
   <tr><td width="50%">🧩 <b>Browser extensions</b> · a new extension added to a browser</td><td width="50%">📶 <b>New devices</b> · something new on your home network, with its name when it gives one</td></tr>
 </table>
+
+It also follows your files through other hands: packed by one program and sent by another, taken by a peer that connected
+itself (peer-to-peer), or copied to a USB disk.
+
+> [!NOTE]
+> **What Messiah does not see:** screenshots, key logging and the clipboard; what is inside encrypted traffic; files
+> hidden in a renamed or unusual archive before another program sends them; copying to a phone or to another computer at
+> home. A program with administrator rights can stop any guard, Messiah too; it tells you when it was stopped.
 
 Every rule can be turned off. For the first days Messiah only **learns what is normal** on your computer and writes new
 things down quietly; after that it raises only what is different.

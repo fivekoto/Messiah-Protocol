@@ -9,7 +9,7 @@ namespace Messiah.Core;
 /// Watches the machine through ETW (Windows' own event stream): process starts, file opens/changes,
 /// network sends. Turns them into process stories and signals.
 /// </summary>
-internal sealed class EtwMonitor : IDisposable
+internal sealed partial class EtwMonitor : IDisposable
 {
     public const string SessionName = "Messiah-Core";
 
@@ -86,8 +86,8 @@ internal sealed class EtwMonitor : IDisposable
         k.TcpIpSendIPV6 += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
         k.UdpIpSend += d => OnUdp(d.ProcessID, d.daddr, d.dport, d.size);
         k.UdpIpSendIPV6 += d => OnUdp(d.ProcessID, d.daddr, d.dport, d.size);
-        k.TcpIpRecv += d => OnReceive(d.ProcessID, d.daddr, null, d.size);
-        k.TcpIpRecvIPV6 += d => OnReceive(d.ProcessID, d.daddr, null, d.size);
+        k.TcpIpRecv += d => OnReceive(d.ProcessID, d.daddr, null, d.size, d.sport, d.dport);
+        k.TcpIpRecvIPV6 += d => OnReceive(d.ProcessID, d.daddr, null, d.size, d.sport, d.dport);
         k.UdpIpRecv += d => OnReceive(d.ProcessID, d.daddr, d.saddr, d.size);
         k.UdpIpRecvIPV6 += d => OnReceive(d.ProcessID, d.daddr, d.saddr, d.size);
         k.TcpIpAccept += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
@@ -428,6 +428,9 @@ internal sealed class EtwMonitor : IDisposable
                 return;
             path = path[..stream];
         }
+        path = UsbDrives.Letters(path);
+        if (((int)d.CreateOptions & FileDirectoryFile) == 0)
+            Follow(pid, path, (int)d.CreateDisposition);
         var personal = Rules.IsPersonalData(path);
         var guarded = guard.Match(path, d.TimeStamp);
         if (!personal && guarded == null && !Rules.MaybeSecret(path))
@@ -446,6 +449,8 @@ internal sealed class EtwMonitor : IDisposable
             var disposition = (int)d.CreateDisposition;
             if (personal && disposition is 0 or 2 or 3 or 4 or 5)
                 pendingCreates[d.IrpPtr] = (p, path);
+            if (disposition is 1 or 3)
+                p.Noticed(path);
             if (p.IsReader)
                 return;
             // Creating or overwriting a file is writing, not reading (a download, a save).
@@ -462,7 +467,11 @@ internal sealed class EtwMonitor : IDisposable
     internal void Read(int pid, string path)
     {
         lock (gate)
-            Read(Get(pid), path, Rules.IsPersonalData(path));
+        {
+            Get(pid).Noticed(path);
+            if (!Get(pid).IsReader)
+                Read(Get(pid), path, Rules.IsPersonalData(path));
+        }
     }
 
     private void Read(Proc p, string path, bool personal)
@@ -480,7 +489,15 @@ internal sealed class EtwMonitor : IDisposable
         if (secret != null)
         {
             if (p.Serving)
+            {
                 Probe(p, path, found: true);
+                if (p.Fresh.ContainsKey(path))
+                    return;
+                FlushUdp(); // sent before this read
+                p.Remember(path, secret);
+                foreach (var a in p.SelfAndAncestors())
+                    a.TreeRead++;
+            }
             else
                 OnSecret(p, path, secret);
         }
@@ -697,11 +714,16 @@ internal sealed class EtwMonitor : IDisposable
     }
 
     /// <summary>Received data is only counted (see Traffic). For UDP Windows may give either end first, so both are looked at.</summary>
-    internal void OnReceive(int pid, System.Net.IPAddress addr, System.Net.IPAddress? other, int size)
+    internal void OnReceive(int pid, System.Net.IPAddress addr, System.Net.IPAddress? other, int size, int ownPort = 0, int port = 0)
     {
         Interlocked.Increment(ref NetEvents);
-        if (pid <= 0 || size <= 0 || Traffic.IsThisComputer(addr))
+        if (pid <= 0 || size <= 0)
             return;
+        if (Traffic.IsThisComputer(addr))
+        {
+            HandedTo(pid, addr, ownPort, port);
+            return;
+        }
         var home = Traffic.IsHome(addr) && (other == null || Traffic.IsHome(other));
         lock (gate)
             Traffic.Add(Named(pid), size, sent: false, home);
@@ -725,6 +747,8 @@ internal sealed class EtwMonitor : IDisposable
                 Traffic.Add(Named(pid), size, sent: true, home: Rules.IsLocalAddress(addr));
         if (pid <= 0 || pid == ownPid || size <= 0)
             return;
+        if (Traffic.IsThisComputer(addr))
+            HandsOver(pid, addr, port, size);
         if (!config().CountLocal && Rules.IsLocalAddress(addr))
         {
             // Not a leak, but Windows sharing updates with the computers at home is part of what it does.
@@ -746,24 +770,27 @@ internal sealed class EtwMonitor : IDisposable
                     parent.Children.Add(p);
             }
             var where = addr + ":" + port;
-            // An answer on a connection someone else opened (a server replying) is not this program sending your data out.
-            if (p.Inbound.ContainsKey(where))
-            {
+            // An answer on a connection someone else opened: a server, or a peer-to-peer program. After it read your files
+            // they may be the answer, so it counts for a leak like anything else sent.
+            var served = p.Inbound.ContainsKey(where);
+            var first = !served && !p.SentTo.ContainsKey(where);
+            if (served)
                 p.Served += size;
-                return;
-            }
-            var first = !p.SentTo.ContainsKey(where);
-            p.SentTo[where] = p.SentTo.GetValueOrDefault(where) + size;
+            else
+                p.SentTo[where] = p.SentTo.GetValueOrDefault(where) + size;
             if (first && !Rules.IsLocalAddress(addr) && !config().IsOff("bad-address") && BadList.Match(addr) is { } what)
                 OnBadAddress(p, addr, port, what);
-            if (!Rules.IsLocalAddress(addr))
+            if (!served && !Rules.IsLocalAddress(addr))
                 inspector.Sent(p, where);
             foreach (var a in p.SelfAndAncestors())
             {
-                a.TreeSent += size;
+                if (!served)
+                    a.TreeSent += size;
                 if (a.TreeRead == 0)
                     continue; // nothing read yet: this cannot be your files
                 a.SentAfter += size;
+                if (served)
+                    a.ServedAfter += size;
                 if (a.SentAfterTo.Count < 200 || a.SentAfterTo.ContainsKey(where))
                     a.SentAfterTo[where] = a.SentAfterTo.GetValueOrDefault(where) + size;
                 if (a.SentAfterBy.Count < 200 || a.SentAfterBy.ContainsKey(p.Name))
@@ -789,7 +816,7 @@ internal sealed class EtwMonitor : IDisposable
     }
 
     /// <summary>A program accepted a connection: it is a server, and what it sends back on it is an answer.</summary>
-    private void OnAccept(int pid, string addr, int port)
+    internal void OnAccept(int pid, string addr, int port)
     {
         Interlocked.Increment(ref NetEvents);
         if (pid <= 4 || pid == ownPid)
@@ -899,6 +926,8 @@ internal sealed class EtwMonitor : IDisposable
             return;
 
         var sentAfter = at.SentAfter;
+        var carried = tree.SelectMany(t => t.Carried).Distinct().ToList();
+        var served = at.ServedAfter > sentAfter / 2;
         var dest = at.SentAfterTo.OrderByDescending(kv => kv.Value).Take(3)
             .Select(kv => $"{Names.Label(kv.Key)} – {Rules.Kb(kv.Value)}").ToList();
         var who = LeakText.Who(opened.Select(kv => (kv.Key, kv.Value.By)), at.SentAfterBy);
@@ -922,7 +951,7 @@ internal sealed class EtwMonitor : IDisposable
             Kind = "leak", Severity = severity, Learnable = false,
             Title = (severity == Severity.Red ? T($"{at.Name} изнася данни") : T($"{at.Name} изпрати данни след четене на твой файл")) +
                     (away ? T(", докато те нямаше") : ""),
-            What = LeakText.What(at.Name, at.Chain(), LeakText.Measure(fresh), sentAfter, dest, who, at.Ai?.Name),
+            What = LeakText.What(at.Name, at.Chain(), LeakText.Measure(fresh), sentAfter, dest, who, at.Ai?.Name, carried, served),
             Why = browser
                 ? T("Браузърите редовно пращат малко данни и сами. Но може и да е качен твой файл: от теб (прикачен файл, облак) или от нещо друго.")
                 : at.Ai != null

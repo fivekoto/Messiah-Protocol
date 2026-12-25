@@ -1459,6 +1459,63 @@ Old records removed: signals {0}, stories {1}, traffic {2}, logs {3}
 Записите не бяха почистени или запазени: 
 The records were not cleaned or saved: 
 
+{0} изпрати {1} в интернет, след като получи съдържание от {2} твои файла през друга програма.
+{0} sent {1} to the internet after content from {2} of your files reached it through another program.
+
+{0} изпрати {1} в интернет, след като получи съдържание от твой файл през друга програма.
+{0} sent {1} to the internet after content from one of your files reached it through another program.
+
+\n\nКак са стигнали до него:
+\n\nHow they reached it:
+
+\n\nДруги компютри сами са се свързали с програмата и са взели данните. Така работят P2P програмите и сървърите.
+\n\nOther computers connected to the program themselves and took the data. Peer-to-peer programs and servers work this way.
+
+{0} направи копие: {1}
+{0} made a copy: {1}
+
+{0} направи архива {1}
+{0} made the archive {1}
+
+{0} ги подаде на {1} вътре в компютъра
+{0} handed them to {1} inside the computer
+
+{0} копира твои файлове на USB диск
+{0} copied your files to a USB disk
+
+{0} копира {1} твои файла на диск {2}:, включен по USB.
+{0} copied {1} of your files to disk {2}:, connected by USB.
+
+{0} копира твой файл на диск {1}:, включен по USB.
+{0} copied one of your files to disk {1}:, connected by USB.
+
+\n\nТова е обикновеното копиране в Windows: някой пред компютъра го е направил.
+\n\nThis is Windows' ordinary copying: someone at the computer did it.
+
+С флашка могат да се изнесат много файлове за минути, без нищо да мине през интернет.
+A USB stick can carry off many files in minutes, with nothing going over the internet.
+
+Ако ти копираш (например архив), натисни „Това е нормално“: важи за тази програма и този диск. Ако не си ти, извади диска и виж кой е бил на компютъра.
+If you are copying (a backup, for example), press "This is normal": it holds for this program and this disk. If it is not you, take the disk out and find out who was at the computer.
+
+Копиране на USB диск
+Copying to a USB disk
+
+Много твои файлове или тайна бяха копирани на флашка или външен диск.
+Many of your files, or a secret, were copied to a USB stick or external disk.
+
+скрита команда при събитие (WMI) 
+a hidden command on an event (WMI) 
+
+ на скрито място
+ in a hidden place
+
+Команда при събитие (WMI)
+Command on an event (WMI)
+
+Windows пуска тази команда сам, когато се случи определено събитие. Малко честни програми го ползват.
+Windows runs this command by itself when a certain event happens. Few honest programs use this.
+
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка
 folder
