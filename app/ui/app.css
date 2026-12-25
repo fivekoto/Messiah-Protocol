@@ -528,14 +528,6 @@ button.sort.on { color: var(--ink); }
 .live-key .in { background: var(--in); }
 .live-key .out { background: var(--out); }
 .live-key .files { height: 0; border-radius: 0; border-top: 3px dotted var(--accent); }
-.live-stage.near canvas { cursor: grab; touch-action: none; }
-.live-stage.near canvas:active { cursor: grabbing; }
-.live-stage.tiny .live-node:not(:hover, .on, .red, .yellow) span { opacity: 0; }
-.live-zoom { position: absolute; right: 12px; top: 12px; z-index: 2; display: flex; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); overflow: hidden; }
-.live-zoom button { min-width: 36px; height: 34px; padding: 0 8px; border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; }
-.live-zoom .live-percent { font-size: 13px; min-width: 52px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.live-zoom button:hover { background: var(--soft); }
-.live-zoom button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .live-shield { position: absolute; left: 0; top: 0; width: 108px; height: 108px; margin: -54px 0 0 -54px; padding: 0; border: 0; background: none; cursor: pointer; perspective: 500px; }
 .live-shield svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .live-shield .s { fill: var(--green); transition: fill .5s; }

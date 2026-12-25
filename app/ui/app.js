@@ -1341,20 +1341,12 @@ const Check = {
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
     await this.go("status program", () => document.querySelector(".live-node")?.click());
     need("no facts of the program", document.querySelector(".live-facts"));
-    await this.go("status zoom", () => { const b = document.querySelectorAll(".live-zoom button"); b[2].click(); b[0].click(); b[0].click(); });
-    need("the zoom does nothing", document.querySelector(".live-percent").textContent === "80%");
-    document.querySelector(".live-percent").click();
-    const inner = document.querySelector(".live-stage").getBoundingClientRect();
-    document.querySelector(".live-stage").dispatchEvent(new WheelEvent("wheel", { deltaY: -100, clientX: inner.x + 50, clientY: inner.y + 50, bubbles: true, cancelable: true }));
-    need("the wheel does not zoom", parseInt(document.querySelector(".live-percent").textContent) > 100);
-    openDrawer(el("p", { text: "x" }));
-    const bar = document.querySelector(".live-zoom"), drawer = document.getElementById("drawer");
-    drawer.style.width = "100vw";
-    const r = bar.getBoundingClientRect();
-    need("the zoom bar lies over the drawer", drawer.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
-    drawer.style.width = "";
-    closeDrawer();
-    document.querySelector(".live-percent").click();
+    // The wheel over the picture scrolls the page, and every program is inside the picture.
+    const stage = document.querySelector(".live-stage"), all = stage.getBoundingClientRect();
+    const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    stage.dispatchEvent(wheel);
+    need("the picture holds the wheel", !wheel.defaultPrevented);
+    need("a program is outside the picture", [...stage.querySelectorAll(".live-node .face")].every(n => { const r = n.getBoundingClientRect(); return r.left >= all.left && r.right <= all.right && r.top >= all.top && r.bottom <= all.bottom; }));
     await this.go("status everyone", () => document.querySelector(".live-shield").click());
     need("no list of programs", document.querySelector(".live-feed.all li"));
     const hour = [...document.querySelectorAll(".live-bars button:not([disabled])")].slice(0, -1).pop();

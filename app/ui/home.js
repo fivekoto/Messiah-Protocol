@@ -29,10 +29,6 @@ const Home = {
     const key = (cls, text) => el("div", null, el("i", { class: cls }), text);
     const stage = el("div", { class: "live-stage" }, canvas, centre,
       el("div", { class: "live-key" }, key("files", t("live.key.files")), key("in", t("live.key.in")), key("out", t("live.key.out"))));
-    const percent = el("button", { class: "live-percent", title: t("zoom.reset"), "aria-label": t("zoom.reset"), text: "100%", onclick: () => zoomTo(1) });
-    stage.append(el("div", { class: "live-zoom", title: t("zoom.help") },
-      el("button", { "aria-label": t("zoom.out"), text: "−", onclick: () => zoomTo(aim.z / 1.25) }), percent,
-      el("button", { "aria-label": t("zoom.in"), text: "+", onclick: () => zoomTo(aim.z * 1.25) })));
     const side = el("aside", { class: "live-side" });
     const title = el("h1", { "aria-live": "polite" }), sub = el("p", { class: "muted" }), learn = el("p", { class: "muted small" });
     const bars = el("div", { class: "live-bars" }), hoursNote = el("span", { class: "muted small", text: t("live.day.help") });
@@ -51,30 +47,8 @@ const Home = {
     const colours = () => { const s = getComputedStyle(document.documentElement); for (const n of ["in", "out", "red", "yellow", "green", "line", "muted", "accent"]) ink[n] = s.getPropertyValue("--" + n).trim(); };
     // The orbits: as many as the programs need. With more of them everything gets smaller, as if seen from further away.
     let plan = { rings: [{ rx: 1, ry: 1, cap: 8 }], scale: 1, room: 8 }, phase = [-2.2, -1.7, -2.5, -2], turn = 1;
-    // Where it is looked at from: how near, and moved by how much. "aim" is where that is going.
-    const cam = { z: 1, x: 0, y: 0 }, aim = { z: 1, x: 0, y: 0 }, NEAR = 2.5, FAR = .6;
-    const toScreen = p => ({ x: C.x + (p.x - C.x) * cam.z + cam.x, y: C.y + (p.y - C.y) * cam.z + cam.y });
-    const toWorld = p => ({ x: C.x + (p.x - C.x - cam.x) / cam.z, y: C.y + (p.y - C.y - cam.y) / cam.z });
-    function keepInside() {
-      const mx = Math.max(0, (aim.z - 1) * W / 2), my = Math.max(0, (aim.z - 1) * H / 2);
-      aim.x = Math.max(-mx, Math.min(mx, aim.x)); aim.y = Math.max(-my, Math.min(my, aim.y));
-    }
-    function zoomTo(z, at) {
-      z = Math.max(FAR, Math.min(NEAR, z));
-      if (Math.abs(z - 1) < .04) z = 1;
-      const p = at || C, k = z / aim.z;
-      // The point under the mouse stays under it.
-      aim.x = (p.x - C.x) * (1 - k) + aim.x * k; aim.y = (p.y - C.y) * (1 - k) + aim.y * k;
-      const wider = Math.min(1, z) !== Math.min(1, aim.z);
-      aim.z = z;
-      keepInside();
-      percent.textContent = Math.round(z * 100) + "%";
-      stage.classList.toggle("near", z > 1);
-      if (wider) { arrange(); poll(); } // from further away there is room for more programs
-    }
     function planFor(count) {
-      const W0 = W / Math.min(1, aim.z), H0 = H / Math.min(1, aim.z);
-      const base = Math.max(.82, Math.min(1.6, W / 850, H / 470)), most = { x: W0 / 2 - 62 * base, y: H0 / 2 - 52 * base };
+      const base = Math.max(.82, Math.min(1.6, W / 850, H / 470)), most = { x: W / 2 - 62 * base, y: H / 2 - 52 * base };
       let best = null;
       for (let r = 1; r <= 4; r++) {
         const scale = Math.max(.78, base * [1, .88, .78, .7][r - 1]), inner = [.74, .5, .4, .34][r - 1], rings = [];
@@ -105,7 +79,7 @@ const Home = {
       if (!r.width) return;
       const first = !W;
       dpr = Math.min(devicePixelRatio || 1, 2);
-      W = r.width; H = r.height; C = { x: W / 2, y: H / 2 - 6 }; keepInside();
+      W = r.width; H = r.height; C = { x: W / 2, y: H / 2 - 6 };
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       arrange();
       if (first || move === "none") for (const n of nodes) Object.assign(n, homeOf(n));
@@ -143,7 +117,7 @@ const Home = {
       e.addEventListener("pointermove", ev => {
         if (!n.grab) return;
         if (Math.hypot(ev.clientX - n.grab.x, ev.clientY - n.grab.y) > 5) n.grab.moved = true;
-        if (n.grab.moved) { const r = stage.getBoundingClientRect(); n.pull = toWorld({ x: ev.clientX - r.left, y: ev.clientY - r.top }); }
+        if (n.grab.moved) { const r = stage.getBoundingClientRect(); n.pull = { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
       });
       const drop = () => { n.dragged = !!(n.grab && n.grab.moved); n.grab = n.pull = null; };
       e.addEventListener("pointerup", drop);
@@ -185,13 +159,9 @@ const Home = {
       // The orbits move to their new size together with the programs on them.
       plan.rings.forEach((o, i) => { const s = seen[i] || (seen[i] = { rx: o.rx, ry: o.ry }); s.rx += (o.rx - s.rx) * near; s.ry += (o.ry - s.ry) * near; });
       seen.length = plan.rings.length;
-      for (const k of ["z", "x", "y"]) cam[k] += (aim[k] - cam[k]) * near;
       cx.setTransform(d, 0, 0, d, 0, 0);
       cx.clearRect(0, 0, W, H);
-      cx.setTransform(d * cam.z, 0, 0, d * cam.z, d * (C.x * (1 - cam.z) + cam.x), d * (C.y * (1 - cam.z) + cam.y));
-      const mid = toScreen(C);
-      centre.style.transform = `translate(${mid.x}px,${mid.y}px) scale(${Math.max(.75, plan.scale) * cam.z})`;
-      stage.classList.toggle("tiny", plan.scale * cam.z < .72);
+      centre.style.transform = `translate(${C.x}px,${C.y}px) scale(${Math.max(.75, plan.scale)})`;
       const focus = hover || chosen;
       // They go round like planets, the outer ones slower. They wait while you point at one, or it could not be pressed.
       turn += ((move !== "full" || focus || past ? 0 : mouse ? .25 : 1) - turn) * Math.min(1, dt * 4);
@@ -216,8 +186,7 @@ const Home = {
         }
         const want = plan.scale * (n.level ? 1.12 : 1);
         n.size = move === "none" ? want : n.size + (want - n.size) * Math.min(1, dt * 5);
-        const spot = toScreen(n);
-        n.el.style.transform = `translate(${spot.x}px,${spot.y}px) scale(${n.size * cam.z})`;
+        n.el.style.transform = `translate(${n.x}px,${n.y}px) scale(${n.size})`;
         n.el.classList.toggle("dim", !!focus && focus !== n);
         n.el.classList.toggle("on", chosen === n);
         const far = outside(n), dim = focus && focus !== n ? .25 : 1, hot = n.level === "red", cut = n.p.blocked != null;
@@ -247,7 +216,7 @@ const Home = {
       cx.globalAlpha = 1;
       if (move === "none") return;
       // The shield turns towards the danger, otherwise towards the mouse.
-      const look = nodes.find(n => n.level === "red") || (mouse ? toWorld(mouse) : C), soon = Math.min(1, dt * 7);
+      const look = nodes.find(n => n.level === "red") || mouse || C, soon = Math.min(1, dt * 7);
       tilt.x += (Math.max(-1, Math.min(1, (look.x - C.x) / 260)) - tilt.x) * soon;
       tilt.y += (Math.max(-1, Math.min(1, (look.y - C.y) / 200)) - tilt.y) * soon;
       const fast = state === "red" && time - alarmAt < 8;
@@ -512,17 +481,6 @@ const Home = {
     dark.addEventListener("change", colours);
     stage.addEventListener("pointermove", e => { const r = stage.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
     stage.addEventListener("pointerleave", () => { mouse = null; });
-    // Over the picture the wheel zooms towards the mouse, and never scrolls the page.
-    stage.addEventListener("wheel", e => {
-      e.preventDefault();
-      const r = stage.getBoundingClientRect();
-      zoomTo(aim.z * Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * .0022), { x: e.clientX - r.left, y: e.clientY - r.top });
-    }, { passive: false });
-    // Seen from near, the empty space can be dragged.
-    let drag = null;
-    canvas.addEventListener("pointerdown", e => { if (aim.z > 1) { drag = { x: e.clientX - aim.x, y: e.clientY - aim.y }; canvas.setPointerCapture(e.pointerId); } });
-    canvas.addEventListener("pointermove", e => { if (drag) { aim.x = e.clientX - drag.x; aim.y = e.clientY - drag.y; keepInside(); } });
-    for (const x of ["pointerup", "pointercancel"]) canvas.addEventListener(x, () => { drag = null; });
     const timer = setInterval(() => { if (!root.isConnected) close(); else if (!document.hidden && Home.shown) poll(); }, 2000);
     function close() {
       if (closed) return;
