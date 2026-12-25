@@ -1015,6 +1015,54 @@ internal sealed partial class EtwMonitor : IDisposable
     // --- For the window ------------------------------------------------------------------------------
 
     /// <summary>Programs that sent something or touched your files in the last half hour, the busiest first.</summary>
+    /// <summary>The running programs that did something, the busiest first, for the start page.</summary>
+    internal List<Picture.Dot> Dots(IReadOnlyDictionary<string, long> blocks)
+    {
+        var dots = new Dictionary<string, Picture.Dot>();
+        lock (gate)
+        {
+            var now = DateTime.Now;
+            foreach (var p in live.Values)
+            {
+                if (p.Pid == ownPid || p.Pid != 4 && p.Image.Length == 0)
+                    continue;
+                var blocked = blocks.TryGetValue(p.Image, out var id);
+                if (!blocked && !p.Acted && p.TrafficKey.Length == 0)
+                    continue;
+                var key = Traffic.KeyOf(p);
+                // Windows itself is one circle: its kernel and its many services.
+                var windows = p.Pid == 4 || p.Name.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase) && Rules.IsWindows(p.Image);
+                var name = windows ? "windows" : key;
+                if (!dots.TryGetValue(name, out var d))
+                    dots[name] = d = new Picture.Dot { Id = name, Name = windows ? "Windows" : p.Name };
+                if (!d.Keys.Contains(key))
+                {
+                    d.Keys.Add(key);
+                    var (sent, received, busy) = Traffic.PulseOf(key);
+                    d.Sent += sent;
+                    d.Received += received;
+                    d.Busy += busy;
+                }
+                d.Running++;
+                d.Personal += p.Personal.Count;
+                d.Secrets += p.Secrets.Count;
+                d.Ai ??= p.Ai?.Name;
+                if (blocked)
+                    d.Blocked = id;
+                if (p.RecentPersonal.Count > 0 && now - p.RecentPersonal.Last() < TimeSpan.FromMinutes(2))
+                    d.Busy += 1_000_000;
+                // The process whose story is opened: the one that sent the most.
+                if (p.TreeSent > d.Weight)
+                {
+                    d.Weight = p.TreeSent;
+                    (d.Pid, d.Start, d.Image) = (p.Pid, p.Start.ToString("O"), p.Image);
+                }
+            }
+        }
+        return dots.Values.Where(d => d.Sent + d.Received + d.Personal + d.Secrets > 0 || d.Blocked != null)
+            .OrderByDescending(d => d.Busy).ThenByDescending(d => d.Sent + d.Received).ToList();
+    }
+
     public List<Dictionary<string, object?>> Programs()
     {
         lock (gate)

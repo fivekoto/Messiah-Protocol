@@ -77,6 +77,10 @@ internal static class UiCheck
                 (@"c:\test\python.exe", @"C:\Test\python.exe", 40_000_000L + ago, 900_000_000L, 1_000L, 2_000L),
                 ("system", "System", 5_000L, 7_000L, 3_000_000L, 9_000_000L), ("", "", 100L, 0L, 0L, 0L),
             });
+        // Two programs at work, for the living start page.
+        core.Etw.Started(5001, 0, @"C:\Test\python.exe", "python.exe", DateTime.Now, isNew: true);
+        core.Etw.OnReceive(5001, IPAddress.Parse("203.0.113.5"), null, 50_000);
+        core.Etw.OnSend(5001, "203.0.113.5", 443, 9_000);
         core.Store.AddStory(1003, @"C:\Test\python.exe", T($"── История: {N("python.exe")} ({N("1003")}) {T("приключи")} ──") + "\n" + T($"   Изпрати:   {N("1 KB")} към {N("github.com")}"));
     }
 

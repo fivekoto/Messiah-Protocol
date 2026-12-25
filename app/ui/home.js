@@ -1,0 +1,444 @@
+// The living start page: the shield in the middle, the busiest programs around it, the internet beyond them.
+// Movement always means something: a dot is traffic, a colour is danger, a wave is something that happened.
+// Nothing runs while the page is not shown, and it draws less when you work in another program.
+"use strict";
+
+const Home = {
+  now: null, // the page on the screen, if any
+
+  // --- How much it moves ---
+  modes: ["full", "less", "none"],
+  get move() {
+    let m; try { m = localStorage.getItem("move"); } catch { }
+    return this.modes.includes(m) ? m : matchMedia("(prefers-reduced-motion: reduce)").matches ? "none" : "full";
+  },
+  set move(m) { try { localStorage.setItem("move", m); } catch { } },
+  shown: true, // false while the window is minimized
+
+  icons: new Map(),
+  icon(path) {
+    if (!native || !path) return Promise.resolve(null);
+    if (!this.icons.has(path)) this.icons.set(path, call("app.icon", { path }).catch(() => null));
+    return this.icons.get(path);
+  },
+
+  open(box) {
+    const move = this.move;
+    const canvas = el("canvas", { "aria-hidden": "true" }), cx = canvas.getContext("2d");
+    const face = shield("ok"), centre = el("button", { class: "live-shield", "aria-label": t("live.shield"), onclick: () => everyone() }, face);
+    const key = (cls, text) => el("div", null, el("i", { class: cls }), text);
+    const stage = el("div", { class: "live-stage" }, canvas, centre,
+      el("div", { class: "live-key" }, key("files", t("live.key.files")), key("in", t("live.key.in")), key("out", t("live.key.out"))));
+    const side = el("aside", { class: "live-side" });
+    const title = el("h1", { "aria-live": "polite" }), sub = el("p", { class: "muted" }), learn = el("p", { class: "muted small" });
+    const bars = el("div", { class: "live-bars" }), hoursNote = el("span", { class: "muted small", text: t("live.day.help") });
+    const root = el("div", { class: "live move-" + move },
+      el("div", { class: "live-head" }, title, sub, learn),
+      el("div", { class: "live-main" }, stage, side),
+      el("section", { class: "live-day" }, el("header", null, el("h2", { text: t("live.day") }), hoursNote), bars));
+    box.append(root);
+
+    let W = 0, H = 0, C = { x: 0, y: 0 }, mouse = null, time = 0, ink = {};
+    let nodes = [], dots = [], waves = [], sparks = [], tilt = { x: 0, y: 0 };
+    let hover = null, chosen = null, panel = "feed", past = null, alerts = [], hours = [], total = 0, lastId = 0, feed = [], hushed = 0;
+    let state = "ok", alarmAt = -99, polls = 0, polledAt = 0, closed = false;
+
+    // --- The picture ---
+    const colours = () => { const s = getComputedStyle(document.documentElement); for (const n of ["in", "out", "red", "yellow", "green", "line", "muted", "accent"]) ink[n] = s.getPropertyValue("--" + n).trim(); };
+    const ring = (a, k) => ({ x: C.x + Math.cos(a) * Math.min(W * .345, 340) * k, y: C.y + Math.sin(a) * H * .335 * k });
+    const homeOf = n => { const p = ring(n.angle, 1); if (move === "full") { p.x += Math.sin(time * .5 + n.seed) * 4; p.y += Math.cos(time * .6 + n.seed * 2) * 4; } p.y -= 8; return p; };
+    const outside = n => ring(n.angle, 1.62);
+    const wave = (c, at, big) => { if (move !== "none") waves.push({ c, x: at ? at.x : C.x, y: at ? at.y : C.y, big: big || 1, t: 0 }); };
+    const burst = (x, y, c, n) => { if (move !== "none") for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 40 + Math.random() * 190; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, c }); } };
+
+    function size() {
+      const r = stage.getBoundingClientRect();
+      if (!r.width) return;
+      const d = Math.min(devicePixelRatio || 1, 2), first = !W;
+      W = r.width; H = r.height; C = { x: W / 2, y: H / 2 - 6 };
+      canvas.width = W * d; canvas.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0);
+      centre.style.transform = `translate(${C.x}px,${C.y}px)`;
+      if (first || move === "none") for (const n of nodes) Object.assign(n, homeOf(n));
+    }
+
+    // Everyone gets an equal place; those already there keep their order, so nothing jumps about.
+    function arrange() {
+      const step = 6.2832 / Math.max(5, nodes.length);
+      nodes.forEach((n, i) => { n.angle = -2.2 + i * step; });
+    }
+
+    function add(p, ghost) {
+      const n = { id: p.id, p, ghost, seed: Math.random() * 9, vx: 0, vy: 0, in: 0, out: 0, files: 0, debt: {} };
+      const picture = el("div", { class: "face" }, icon(p.id === "windows" ? "app" : "terminal"));
+      n.el = el("button", { class: "live-node", "aria-label": t("live.show", { name: p.name }) }, picture, el("span", { text: p.name.replace(/\.exe$/i, ""), title: p.name }));
+      if (p.id !== "windows") Home.icon(p.image).then(src => { if (src) picture.replaceChildren(el("img", { src, alt: "", draggable: "false" })); });
+      const e = n.el;
+      e.addEventListener("pointerenter", () => { hover = n; });
+      e.addEventListener("pointerleave", () => { if (hover === n) hover = null; });
+      e.addEventListener("focus", () => { hover = n; });
+      e.addEventListener("blur", () => { if (hover === n) hover = null; });
+      e.addEventListener("pointerdown", ev => { n.grab = { x: ev.clientX, y: ev.clientY, moved: false }; e.setPointerCapture(ev.pointerId); });
+      e.addEventListener("pointermove", ev => {
+        if (!n.grab) return;
+        if (Math.hypot(ev.clientX - n.grab.x, ev.clientY - n.grab.y) > 5) n.grab.moved = true;
+        if (n.grab.moved) { const r = stage.getBoundingClientRect(); n.pull = { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+      });
+      const drop = () => { n.dragged = !!(n.grab && n.grab.moved); n.grab = n.pull = null; };
+      e.addEventListener("pointerup", drop);
+      e.addEventListener("pointercancel", drop);
+      e.addEventListener("click", () => { if (n.dragged) { n.dragged = false; return; } choose(chosen === n ? null : n); });
+      nodes.push(n);
+      arrange();
+      Object.assign(n, W && move !== "none" ? ring(n.angle, 1.7) : homeOf(n));
+      stage.append(e);
+      return n;
+    }
+    function remove(n) {
+      nodes = nodes.filter(x => x !== n);
+      n.el.remove();
+      if (hover === n) hover = null;
+      if (chosen === n) { chosen = null; if (panel === "program") feedPanel(); }
+      arrange();
+    }
+
+    function line(a, b, c, alpha, w, dash) {
+      cx.globalAlpha = alpha; cx.strokeStyle = c; cx.lineWidth = w; cx.setLineDash(dash || []);
+      cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]);
+    }
+    function flow(n, a, b, rate, c, dt, r) {
+      if (move === "none" || rate <= 0 || dots.length > 260) return;
+      const k = c + (a === n);
+      n.debt[k] = (n.debt[k] || 0) + rate * dt * (move === "less" ? .35 : 1);
+      while (n.debt[k] > 1) {
+        n.debt[k]--;
+        dots.push({ n, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, from: a === n, c, r: r || 2.2, t: 0, s: .55 + Math.random() * .3, bend: (Math.random() - .5) * 26 });
+      }
+    }
+
+    function draw(dt) {
+      time += dt;
+      cx.clearRect(0, 0, W, H);
+      const rx = Math.min(W * .345, 340);
+      for (const [k, a] of [[1, .9], [1.36, .55]]) {
+        cx.globalAlpha = a; cx.strokeStyle = ink.line; cx.lineWidth = 1; cx.setLineDash(k > 1 ? [3, 7] : []);
+        cx.beginPath(); cx.ellipse(C.x, C.y, rx * k, H * .335 * k, 0, 0, 7); cx.stroke();
+      }
+      cx.setLineDash([]);
+      const focus = hover || chosen;
+      for (const n of nodes) {
+        const to = n.pull || homeOf(n);
+        if (move === "none") { n.x = to.x; n.y = to.y; }
+        else {
+          const k = n.pull ? 380 : 70, d = n.pull ? 30 : 9;
+          n.vx += ((to.x - n.x) * k - n.vx * d) * dt; n.vy += ((to.y - n.y) * k - n.vy * d) * dt;
+          n.x += n.vx * dt; n.y += n.vy * dt;
+        }
+        n.el.style.transform = `translate(${n.x}px,${n.y}px)`;
+        n.el.classList.toggle("dim", !!focus && focus !== n);
+        n.el.classList.toggle("on", chosen === n);
+        const far = outside(n), dim = focus && focus !== n ? .25 : 1, hot = n.level === "red", cut = n.p.blocked != null;
+        const talks = !cut && (n.p.sent + n.p.received > 0 || n.out > 0), reads = n.p.personal + n.p.secrets > 0;
+        if (talks) line(n, far, hot ? ink.red : ink.muted, (focus === n || hot ? .55 : .16) * dim, hot ? 2.5 : 1.2);
+        if (cut) {
+          const m = { x: (n.x + far.x) / 2, y: (n.y + far.y) / 2 };
+          line(n, m, ink.muted, .3, 1.2, [4, 5]);
+          line({ x: m.x - 6, y: m.y - 6 }, { x: m.x + 6, y: m.y + 6 }, ink.red, 1, 2.5);
+          line({ x: m.x + 6, y: m.y - 6 }, { x: m.x - 6, y: m.y + 6 }, ink.red, 1, 2.5);
+        }
+        if (reads) line(C, n, hot ? ink.red : ink.accent, (hot || focus === n ? .55 : .2) * dim, hot ? 2 : 1.2, [2, 6]);
+        if (!cut) { flow(n, far, n, n.in, ink["in"], dt); flow(n, n, far, n.out, hot ? ink.red : ink["out"], dt, hot ? 3 : 0); }
+        flow(n, C, n, n.files, hot ? ink.red : ink.accent, dt);
+      }
+      dots = dots.filter(d => (d.t += dt * d.s) < 1 && nodes.includes(d.n));
+      for (const d of dots) {
+        d[d.from ? "a" : "b"] = d.n;
+        const dx = d.b.x - d.a.x, dy = d.b.y - d.a.y, l = Math.hypot(dx, dy) || 1, k = Math.sin(d.t * Math.PI);
+        cx.globalAlpha = k * (focus && focus !== d.n ? .12 : .95); cx.fillStyle = d.c;
+        cx.beginPath(); cx.arc(d.a.x + dx * d.t - dy / l * k * d.bend, d.a.y + dy * d.t + dx / l * k * d.bend, d.r, 0, 7); cx.fill();
+      }
+      waves = waves.filter(w => (w.t += dt * .75) < 1);
+      for (const w of waves) { cx.globalAlpha = (1 - w.t) * .6; cx.strokeStyle = w.c; cx.lineWidth = 3 * (1 - w.t) + .5; cx.beginPath(); cx.arc(w.x, w.y, (50 + w.t * 330) * w.big, 0, 7); cx.stroke(); }
+      sparks = sparks.filter(s => (s.t += dt * 1.3) < 1);
+      for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= .96; s.vy *= .96; cx.globalAlpha = 1 - s.t; cx.fillStyle = s.c; cx.fillRect(s.x - 1.8, s.y - 1.8, 3.6, 3.6); }
+      cx.globalAlpha = 1;
+      if (move === "none") return;
+      // The shield turns towards the danger, otherwise towards the mouse.
+      const look = nodes.find(n => n.level === "red") || mouse || C, near = Math.min(1, dt * 7);
+      tilt.x += (Math.max(-1, Math.min(1, (look.x - C.x) / 260)) - tilt.x) * near;
+      tilt.y += (Math.max(-1, Math.min(1, (look.y - C.y) / 200)) - tilt.y) * near;
+      const fast = state === "red" && time - alarmAt < 8;
+      face.style.transform = `rotateY(${tilt.x * 26}deg) rotateX(${-tilt.y * 22}deg) scale(${1 + Math.sin(time * (fast ? 6 : 1.6)) * (fast ? .035 : .018)})`;
+    }
+
+    let last = 0;
+    function frame(ms) {
+      if (closed) return;
+      if (!root.isConnected) return close();
+      requestAnimationFrame(frame);
+      const rest = move === "none" ? 250 : !document.hasFocus() ? 80 : move === "less" ? 45 : 15;
+      if (document.hidden || !Home.shown || ms - last < rest) return;
+      const dt = Math.min(.05, (ms - last) / 1000);
+      last = ms;
+      if (W) draw(dt);
+    }
+
+    // --- What the guard says ---
+    const pace = (bytes, seconds) => bytes > 0 ? Math.min(8, .5 + Math.log2(1 + bytes / seconds / 1500) * .6) : 0;
+
+    function take(d, seconds) {
+      total = d.total;
+      const room = W && W < 560 ? 6 : 8;
+      const byId = new Map(d.programs.map(p => [p.id, p]));
+      for (const n of [...nodes]) if (!n.ghost && !byId.has(n.id)) remove(n);
+      const wanted = new Set(d.programs.filter((p, i) => i < room || p.blocked != null).map(p => p.id));
+      for (const n of nodes) {
+        const p = byId.get(n.id);
+        if (!p) continue;
+        const got = p.received - n.p.received, sent = p.sent - n.p.sent, files = p.personal + p.secrets - n.p.personal - n.p.secrets;
+        n.in = pace(got, seconds); n.out = pace(sent, seconds); n.files = files > 0 ? Math.min(8, files) : 0;
+        n.newIn = (n.newIn || 0) + Math.max(0, got); n.newOut = (n.newOut || 0) + Math.max(0, sent); n.newFiles = (n.newFiles || 0) + Math.max(0, files);
+        if (p.blocked != null && n.p.blocked == null) { const f = outside(n); burst((n.x + f.x) / 2, (n.y + f.y) / 2, ink["out"], 26); }
+        n.p = p;
+        n.el.classList.toggle("cut", p.blocked != null);
+      }
+      // The quietest gives way only to one that is really busier, and never one you are looking at.
+      const have = () => nodes.filter(n => !n.ghost);
+      for (const p of d.programs) {
+        if (!wanted.has(p.id) || nodes.some(n => n.id === p.id)) continue;
+        if (have().length >= room + 2) {
+          const out = [...have()].reverse().find(n => !wanted.has(n.id) && n !== chosen && n !== hover && !n.level && !n.pull);
+          if (!out) continue;
+          remove(out);
+        }
+        add(p);
+      }
+      level();
+    }
+
+    // The programs of the signals still waiting are marked; one that is gone is not drawn.
+    function level() {
+      if (past) return;
+      for (const n of nodes) {
+        const hit = alerts.find(s => s.running && s.image && n.p.image && s.image.toLowerCase() === n.p.image.toLowerCase());
+        n.level = hit ? (hit.severity === 2 ? "red" : "yellow") : null;
+        n.el.classList.toggle("red", n.level === "red"); n.el.classList.toggle("yellow", n.level === "yellow");
+      }
+    }
+
+    function headline() {
+      const s = status, n = s ? s.red + s.yellow : 0, was = state;
+      state = !s ? "ok" : s.red ? "red" : s.yellow ? "yellow" : "ok";
+      if (past) return;
+      root.classList.toggle("is-red", state === "red"); root.classList.toggle("is-yellow", state === "yellow");
+      title.textContent = n === 0 ? t("status.ok") : n === 1 ? t("status.attention1") : t("status.attention", { n });
+      sub.textContent = t("live.watching", { n: total }) + " " + (s ? t("status.since", { t: when(s.since) }) : "");
+      learn.textContent = s && s.learning ? t("status.learning", { d: day(s.learningUntil) }) : "";
+      learn.hidden = !learn.textContent;
+      if (was !== state || !face.dataset.state) {
+        face.dataset.state = state;
+        face.innerHTML = shield(state).innerHTML;
+        if (state !== "ok" && was !== state) { alarmAt = time; wave(ink[state]); }
+        else if (state === "ok" && was !== "ok") wave(ink.green);
+      }
+    }
+
+    let asking = false;
+    async function poll(full) {
+      if (closed || asking || !root.isConnected) return;
+      asking = true;
+      try {
+        full = full || polls % 5 === 0;
+        polls++;
+        const d = await call("live", { full });
+        const now = performance.now(), seconds = polledAt ? Math.max(.5, (now - polledAt) / 1000) : 2;
+        polledAt = now;
+        if (closed) return;
+        const fresh = d.lastId !== lastId;
+        if (d.alerts) { alerts = d.alerts; hours = d.hours; }
+        take(d, seconds);
+        if (d.alerts) { headline(); drawHours(); }
+        if (fresh) {
+          const known = lastId;
+          lastId = d.lastId;
+          const rows = await call("signals", { limit: 12, learned: true });
+          if (closed) return;
+          const news = rows.filter(s => s.id > known).map(s => ({ at: new Date(s.ts), text: s.title, id: s.id, cls: sevClass(s) }));
+          feed = [...news, ...feed].sort((a, b) => b.at - a.at).slice(0, 14);
+          if (known && !d.alerts) { asking = false; await loadStatus(); return poll(true); }
+        }
+        happenings();
+        if (panel === "feed" || panel === "alert") feedPanel();
+      } catch (e) { if (Check.on) fail(e); } // the guard is being restarted: the next question tells
+      finally { asking = false; }
+    }
+
+    // Every few questions: who moved the most since the last time, in words.
+    function happenings() {
+      if (polls % 4) return;
+      const busy = nodes.filter(n => !n.ghost).map(n => ({ n, v: (n.newIn || 0) + (n.newOut || 0) + (n.newFiles || 0) * 50000 })).filter(x => x.v > 20000).sort((a, b) => b.v - a.v)[0];
+      if (busy) {
+        const n = busy.n, parts = [];
+        if (n.newIn > 1024) parts.push(t("live.got", { s: kb(n.newIn) }));
+        if (n.newOut > 1024) parts.push(t("live.sent", { s: kb(n.newOut) }));
+        if (n.newFiles) parts.push(t("live.opened", { n: n.newFiles }));
+        if (parts.length) {
+          feed = [{ at: new Date(), who: n.p.name, text: parts.join(", ") + "." }, ...feed.filter(f => f.id || f.who !== n.p.name)].slice(0, 14);
+          wave(ink.accent, n, .28);
+        }
+      }
+      for (const n of nodes) n.newIn = n.newOut = n.newFiles = 0;
+    }
+
+    // --- The panel on the right ---
+    const clock = d => d.toDateString() !== new Date().toDateString() ? String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") : d.toLocaleTimeString(lang === "en" ? "en-GB" : "bg-BG", { hour: "2-digit", minute: "2-digit" });
+    const row = f => {
+      const words = el("span", null, f.who && el("strong", { text: f.who + " " }), f.text);
+      return el("li", { class: f.cls || null }, el("time", { text: clock(f.at) }), f.id ? el("button", { class: "live-link", onclick: () => openSignal(f.id) }, words) : words);
+    };
+    const put = (...kids) => { const keep = side.scrollTop; side.replaceChildren(...kids.flat().filter(Boolean)); side.scrollTop = keep; };
+
+    function feedPanel() {
+      const s = alerts.find(x => x.id > hushed);
+      if (s) return alertPanel(s);
+      if (panel === "feed" && side.contains(document.activeElement) && side.firstChild) return; // do not pull a line from under the keyboard
+      panel = "feed";
+      put(el("h2", { text: t("live.feed") }), feed.length ? el("ul", { class: "live-feed" }, feed.map(row)) : el("p", { class: "muted", text: t("live.feed.empty") }));
+    }
+
+    let shownAlert = 0;
+    function alertPanel(s) {
+      if (panel === "alert" && shownAlert === s.id + (s.running ? .5 : 0)) return;
+      panel = "alert"; shownAlert = s.id + (s.running ? .5 : 0);
+      const name = s.process || (s.image || "").split("\\").pop(), n = status ? status.red + status.yellow : alerts.length;
+      const what = (s.what || "").split("\n\n").slice(0, 2).join("\n\n");
+      put(el("div", { class: "tag " + sevClass(s) }, kindIcon(s.kind), sevLabel(s) + " · " + when(s.ts)),
+        el("h2", { text: s.title }), el("p", { class: "live-what", text: what.length > 330 ? what.slice(0, 320) + "…" : what }),
+        el("div", { class: "live-acts" },
+          s.running && btn("danger", "stop", t("act.stop"), async () => { await stopProgram(s.pid, name); poll(true); }),
+          s.image && s.image.includes("\\") && btn("", "ban", t("act.block"), async () => { await blockProgram(s.image, name); poll(true); }),
+          btn(s.running ? "" : "primary", "info", t("live.details"), () => openSignal(s.id)),
+          n > 1 && btn("quiet", "list", t("live.all", { n }), () => { signalOpts = { filter: "important" }; show("signals", signalOpts); }),
+          btn("quiet", "check", t("live.later"), () => { hushed = Math.max(...alerts.map(a => a.id)); panel = ""; shownAlert = 0; feedPanel(); })));
+    }
+
+    async function choose(n) {
+      chosen = n;
+      if (past) return;
+      if (!n) { panel = ""; shownAlert = 0; feedPanel(); return; }
+      panel = "program";
+      const p = n.p, got = el("dd", { text: "…" }), sent = el("dd", { text: "…" });
+      const real = p.image && p.image.includes("\\") && p.id !== "windows";
+      put(el("h2", { text: p.name }), el("p", { class: "muted small mono", text: p.id === "windows" ? t("live.windows") : p.image }),
+        el("dl", { class: "live-facts" },
+          el("dt", { text: t("live.gotToday") }), got, el("dt", { text: t("live.sentToday") }), sent,
+          el("dt", { text: t("live.files") }), el("dd", { text: p.personal ? t("live.files.n", { n: p.personal }) : t("live.files.none") }),
+          p.secrets > 0 && [el("dt", { text: t("live.secrets") }), el("dd", { class: "bad", text: p.secrets })],
+          p.ai && [el("dt", { text: t("story.ai") }), el("dd", { text: p.ai })],
+          el("dt", { text: t("live.net") }), el("dd", { text: p.blocked != null ? t("live.net.off") : p.sent + p.received > 0 ? t("live.net.on") : t("live.net.none") })),
+        el("div", { class: "live-acts" },
+          btn("", "history", t("act.story"), () => openStory(p.pid, p.start, p.image)),
+          real && (p.blocked != null
+            ? btn("", "globe", t("live.unblock"), async () => { try { await call("unblock", { id: p.blocked }); } catch (e) { fail(e); } await poll(true); if (chosen === n) choose(n); })
+            : btn("", "ban", t("act.block"), async () => { await blockProgram(p.image, p.name); await poll(true); if (chosen === n) choose(n); })),
+          btn("quiet", "check", t("act.close"), () => choose(null))));
+      try {
+        const d = await call("traffic", { days: 1 }), mine = d.programs.filter(x => p.keys.includes(x.program));
+        got.textContent = kb(mine.reduce((s, x) => s + (x.received || 0), 0)); sent.textContent = kb(mine.reduce((s, x) => s + (x.sent || 0), 0));
+      } catch { got.textContent = sent.textContent = "–"; }
+    }
+
+    function everyone() {
+      if (past) return now();
+      wave(ink[state === "ok" ? "green" : state]);
+      chosen = null; panel = "everyone";
+      put(el("h2", { text: t("live.everyone") }), el("ul", { class: "live-feed all" }, nodes.map(n => el("li", null,
+        el("button", { class: "live-link", onclick: () => choose(n) }, el("strong", { text: n.p.name }), el("br"),
+          el("span", { class: "muted small", text: n.p.blocked != null ? t("live.net.off") : t("live.since", { a: kb(n.p.received), b: kb(n.p.sent) }) }))))),
+        el("div", { class: "live-acts" }, btn("quiet", "list", t("live.programs"), () => show("programs")), btn("quiet", "check", t("act.close"), () => choose(null))));
+    }
+
+    // --- The day ---
+    let hoursKey = "";
+    function drawHours() {
+      const h0 = new Date().getHours(), k = JSON.stringify(hours) + h0 + (past ? past.h : "");
+      if (k === hoursKey) return;
+      hoursKey = k;
+      const most = Math.max(1, ...hours.map(h => h.sent + h.received)), on = past ? past.h : h0;
+      const had = document.activeElement && bars.contains(document.activeElement) ? document.activeElement.dataset.h : null;
+      bars.replaceChildren(...hours.map((h, i) => {
+        const bar = el("i"), v = h.sent + h.received, words = t("live.hour", { a: i, b: i + 1 }) + ": " + kb(v) + (h.red ? ", " + t("live.reds", { n: h.red }) : "") + (h.yellow ? ", " + t("live.yellows", { n: h.yellow }) : "");
+        // By the root, so that a quiet hour next to a big download can still be seen.
+        bar.style.height = (i > h0 ? 4 : Math.max(4, 78 * Math.sqrt(v / most))) + "%";
+        return el("button", { "data-h": i, class: i === on ? "on" : i > h0 ? "future" : null, disabled: i > h0, title: words, "aria-label": words, "aria-pressed": i === on ? "true" : "false", onclick: () => i === h0 ? now() : visit(i) },
+          el("span", { class: "live-bar" }, bar, h.red + h.yellow > 0 && el("b", { class: h.red ? "red" : "" })), el("span", { class: "live-h", text: i }));
+      }));
+      if (had != null) bars.querySelector(`[data-h="${had}"]`)?.focus();
+    }
+
+    async function visit(h) {
+      leave();
+      past = { h };
+      chosen = null; panel = "past";
+      root.classList.add("past"); root.classList.remove("is-red", "is-yellow");
+      drawHours();
+      const x = hours[h];
+      title.textContent = t("live.past", { a: h, b: h + 1 });
+      sub.textContent = t("live.pastSum", { a: kb(x.received), b: kb(x.sent) });
+      learn.hidden = true;
+      let rows;
+      try { rows = await call("hour", { hour: h }); } catch (e) { return fail(e); }
+      if (closed || !past || past.h !== h) return;
+      const main = rows.find(s => s.severity > 0 && !s.learned);
+      if (main) replay(main);
+      put(el("h2", { text: main ? t("live.replay") : t("live.quiet") }),
+        rows.length ? el("ul", { class: "live-feed" }, rows.map(s => row({ at: new Date(s.ts), text: s.title, id: s.id, cls: sevClass(s) }))) : el("p", { class: "muted", text: t("live.nothing") }),
+        el("div", { class: "live-acts" }, btn("primary", "history", t("live.back"), now)));
+    }
+
+    // Shows again only what the record says: who it was, whether it opened your files, whether it sent anything.
+    const READS = ["leak", "secret", "sweep", "guard", "bait", "mass-change"], SENDS = ["leak", "bad-address", "first-net", "inspect"];
+    function replay(s) {
+      const c = s.severity === 2 ? "red" : "yellow";
+      root.classList.add("is-" + c);
+      wave(ink[c]);
+      if (!s.process && !s.image) return;
+      const name = s.process || s.image.split("\\").pop();
+      const n = add({ id: "past " + s.id, name, image: s.image, keys: [], sent: 0, received: 0, personal: READS.includes(s.kind) ? 1 : 0, secrets: 0, blocked: null }, true);
+      n.level = c; n.el.classList.add(c, "ghost");
+      n.files = n.p.personal ? 6 : 0; n.out = SENDS.includes(s.kind) ? 7 : 0;
+      past.n = n;
+    }
+    function leave() {
+      if (past && past.n) remove(past.n);
+      past = null;
+      root.classList.remove("past", "is-red", "is-yellow");
+    }
+    function now() {
+      leave();
+      chosen = null; panel = ""; shownAlert = 0;
+      level(); headline(); drawHours(); feedPanel();
+    }
+
+    // --- Starting and stopping ---
+    const watch = new ResizeObserver(size);
+    watch.observe(stage);
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    dark.addEventListener("change", colours);
+    stage.addEventListener("pointermove", e => { const r = stage.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+    stage.addEventListener("pointerleave", () => { mouse = null; });
+    const timer = setInterval(() => { if (!root.isConnected) close(); else if (!document.hidden && Home.shown) poll(); }, 2000);
+    function close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer); watch.disconnect(); dark.removeEventListener("change", colours);
+      if (Home.now === page) Home.now = null;
+    }
+    const page = { root, close, refresh: async () => { headline(); await poll(true); } };
+    this.now?.close();
+    this.now = page;
+    colours(); size(); headline();
+    requestAnimationFrame(frame);
+    page.ready = poll(true);
+    return page;
+  },
+};

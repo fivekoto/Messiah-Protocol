@@ -304,6 +304,8 @@ internal sealed class MainForm : Form
                 // A fixed address only: the pages cannot make the window open anything else.
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.virustotal.com/gui/my-apikey") { UseShellExecute = true });
                 return true;
+            case "app.icon":
+                return IconOf(args["path"]?.GetValue<string>() ?? "");
             case "app.showInFolder":
                 var path = args["path"]?.GetValue<string>() ?? "";
                 if (File.Exists(path) || Directory.Exists(path))
@@ -313,6 +315,38 @@ internal sealed class MainForm : Form
                 throw new InvalidOperationException("unknown " + op);
         }
     }
+
+    /// <summary>A program's own icon, for the start page. Only programs on this computer's own drives are opened.</summary>
+    private static string? IconOf(string path)
+    {
+        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.Length < 4 || path[1] != ':' ||
+            new DriveInfo(path[..1]).DriveType != DriveType.Fixed || !File.Exists(path))
+            return null;
+        try
+        {
+            using var icon = Icon.ExtractIcon(path, 0, 48);
+            if (icon == null)
+                return null;
+            using var picture = icon.ToBitmap();
+            using var png = new MemoryStream();
+            picture.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            return "data:image/png;base64," + Convert.ToBase64String(png.ToArray());
+        }
+        catch { return null; } // no icon, or no right to read it: the page draws its own
+    }
+
+    /// <summary>A minimized window draws nothing.</summary>
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        var shown = WindowState != FormWindowState.Minimized;
+        if (shown == drawing)
+            return;
+        drawing = shown;
+        Push(new JsonObject { ["type"] = "shown", ["on"] = shown });
+    }
+
+    private bool drawing = true;
 
     private void Push(JsonObject message)
     {

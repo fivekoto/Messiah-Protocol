@@ -64,6 +64,8 @@ if (native) {
       refresh(true);
     } else if (msg.type === "open") {
       openSignal(msg.id);
+    } else if (msg.type === "shown") {
+      Home.shown = msg.on;
     } else if (msg.type === "openUpdate") {
       show("settings", { tab: "update" });
     } else if (msg.type === "offline") {
@@ -212,7 +214,9 @@ function show(name, opts) {
 async function refresh(fromGuard) {
   await loadStatus();
   // Screens that only list things are refreshed in place; Settings would lose what you are doing.
-  if (fromGuard && (current === "status" || current === "signals")) show(current, signalOpts);
+  const rest = document.querySelector(".status-rest");
+  if (fromGuard && current === "status" && Home.now && status && rest) { Home.now.refresh(); statusRest(rest).catch(fail); }
+  else if (fromGuard && (current === "status" || current === "signals")) show(current, signalOpts);
 }
 
 async function loadStatus() {
@@ -239,16 +243,15 @@ async function viewStatus(box) {
     box.append(el("div", { class: "hero off" }, el("h1", { text: t("offline.title") }), el("p", { text: t("offline.text") })));
     return;
   }
-  const n = s.red + s.yellow;
-  const state = s.red ? "red" : s.yellow ? "yellow" : "ok";
-  box.append(el("div", { class: "hero " + state },
-    el("div", { class: "hero-mark" }, shield(state)),
-    el("div", null,
-      el("h1", { text: n === 0 ? t("status.ok") : n === 1 ? t("status.attention1") : t("status.attention", { n }) }),
-      el("p", { text: t("status.watching") + " " + t("status.since", { t: when(s.since) }) }),
-      s.learning && el("p", { class: "muted", text: t("status.learning", { d: day(s.learningUntil) }) }),
-      n > 0 && el("button", { class: "btn primary", text: t("status.see"), onclick: () => { signalOpts = { filter: "important" }; show("signals", signalOpts); } }))));
+  const home = Home.open(box), rest = el("div");
+  box.append(rest);
+  statusRest(rest);
+  await home.ready;
+}
 
+/** Below the living picture: the cards, the report and the last important signals. */
+async function statusRest(place) {
+  const s = status, box = document.createDocumentFragment();
   box.append(el("div", { class: "cards" },
     card("eye", t("card.watch"), s.watching ? t("card.watch.on") : t("card.watch.off"), s.lost > 0 ? t("card.watch.lost", { n: s.lost }) : null, s.watching ? "" : "bad"),
     card("folderLock", t("card.guards"), s.guards || t("card.guards.none"), s.guardsPaused ? t("card.guards.paused", { n: s.guardsPaused }) : null, s.guardsPaused ? "warn" : "", () => show("settings", { tab: "guards" })),
@@ -267,6 +270,8 @@ async function viewStatus(box) {
   box.append(el("h2", { text: t("status.recent") }));
   const list = await call("signals", { limit: 6, min: 1 });
   box.append(list.length ? signalList(list) : el("p", { class: "muted", text: t("status.none") }));
+  place.className = "status-rest";
+  place.replaceChildren(box);
 }
 
 // --- The report: what happened over a period, sorted into important, worth a look and noise -------------------
@@ -436,7 +441,7 @@ async function openSignal(id) {
   let s;
   try { s = await call("signal", { id }); } catch (e) { return fail(e); }
   if (!s) return;
-  if (!s.acked) call("ack", { id }).then(() => loadStatus()).catch(() => {});
+  if (!s.acked) call("ack", { id }).then(() => loadStatus()).then(() => Home.now?.refresh()).catch(() => {});
   let facts = {};
   try { facts = JSON.parse(s.facts || "{}"); } catch { }
   const name = s.process || (s.image || "").split("\\").pop();
@@ -1239,6 +1244,9 @@ async function tabLanguage(box) {
     show("settings", { tab: "language" });
   } });
   box.append(el("div", { class: "row" }, pick("bg"), pick("en")));
+  box.append(el("h3", { class: "sub", text: t("move.title") }), el("p", { class: "help", text: t("move.help") }),
+    el("div", { class: "row" }, Home.modes.map(m => el("button", { class: "chip" + (Home.move === m ? " on" : ""), "aria-pressed": Home.move === m ? "true" : "false", text: t("move." + m),
+      onclick: () => { Home.move = m; show("settings", { tab: "language" }); } }))));
 }
 
 // Checking a program by its fingerprint, with the person's own key. Only the fingerprint leaves the computer.
@@ -1328,6 +1336,20 @@ const Check = {
     const collect = x => { if (Array.isArray(x)) x.forEach(collect); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) typeof v === "object" ? collect(v) : /^(name|command|file)$/i.test(k) && /[\u0400-\u04FF]/.test(v) && !/^(Прокси|Настройки)/.test(v) && this.own.push(v); };
     collect(entries);
     await this.go("status", async () => { await loadStatus(); await show("status"); });
+    const need = (what, ok) => { if (!ok) this.errors.push(this.step + ": " + what); };
+    need("no programs in the picture", document.querySelector(".live-node"));
+    need("no hours", document.querySelectorAll(".live-bars button").length === 24);
+    await this.go("status program", () => document.querySelector(".live-node")?.click());
+    need("no facts of the program", document.querySelector(".live-facts"));
+    await this.go("status everyone", () => document.querySelector(".live-shield").click());
+    need("no list of programs", document.querySelector(".live-feed.all li"));
+    const hour = [...document.querySelectorAll(".live-bars button:not([disabled])")].slice(0, -1).pop();
+    if (hour) {
+      await this.go("status hour", () => hour.click());
+      need("the hour is not shown", document.querySelector(".live.past"));
+      await this.go("status back", () => document.querySelector(".live-acts .btn.primary")?.click());
+      need("still in the past", !document.querySelector(".live.past"));
+    }
     for (const h of [24, 168]) await this.go("report " + h, () => { document.querySelectorAll(".report-head .chip")[h === 24 ? 1 : 2]?.click(); });
     for (const f of ["important", "all", "red"]) await this.go("signals " + f, () => show("signals", { filter: f, learned: true }));
     await this.go("signals day", () => show("signals", { filter: "all", day: isoDay(new Date()) }));
@@ -1423,6 +1445,16 @@ const Demo = {
         return { first: from, from, months: n > 31, days, programs: list.map(([image, i, o]) => ({ program: image.toLowerCase(), image, name: image.split("\\").pop(),
           received: all * i * G, sent: all * o * G, homeReceived: all * i * G / 20, homeSent: all * o * G / 9 })) };
       },
+      live: () => {
+        const at = (Date.now() - this.now) / 1000, K = 1024, P = (id, name, i, o, personal, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, keys: [], pid: 100, start: this.ago(60), running: 1,
+          received: 4e6 + i * K * at, sent: 9e5 + o * K * at, personal: personal || 0, secrets: 0, ai: null, blocked: null, ...more });
+        return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40), P("chat", "chat.exe", 60, 50), P("music", "music.exe", 160, 2),
+          P("py", "python.exe", 3, 700, 42 + Math.floor(at / 2), { image: s[0].image, secrets: 1, ai: "Cursor.exe", pid: 9120 }), P("cloud", "cloud.exe", 4, 120, 6 + Math.floor(at / 5)),
+          P("mail", "mail.exe", 9, 2), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5)],
+          alerts: a.full ? s.filter(x => x.severity > 0 && !x.acked && !x.learned).sort((x, y) => y.severity - x.severity).slice(0, 3).map(x => ({ ...x, running: x.pid > 0 })) : null,
+          hours: a.full ? Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })) : null };
+      },
+      hour: () => a.hour === 8 || a.hour === 5 ? s.slice(a.hour === 8 ? 0 : 1).map(x => ({ ...x, ts: new Date(new Date().setHours(a.hour, 20, 0, 0)).toISOString() })) : [],
       programs: () => [
         { pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", sent: 2516582, places: 2, personal: 41, secrets: 1, changed: 0, deleted: 0 },
         { pid: 3312, name: "brave.exe", image: "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe", start: this.ago(200), end: null, parent: "explorer.exe", ai: null, sent: 18400000, places: 37, personal: 0, secrets: 0, changed: 0, deleted: 0 },

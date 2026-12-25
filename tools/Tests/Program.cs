@@ -677,6 +677,61 @@ try
             e.Traffic.Save(store, today: today.AddDays(1));
             Check("at midnight the count goes to the day it was made", Sum(today.AddDays(1), key, "received") == 0 && Sum(today, key, "received") == 1528);
             Check("Messiah's own traffic is not hidden", Sum(today, Rules.Stable(Environment.ProcessPath!), "sent") == 5);
+            // The living start page.
+            Start(e, 0, @"C:\Apps\idle.exe");
+            var web = Start(e, 0, @"C:\Windows\System32\svchost.exe");
+            e.OnSend(web, Out1, 443, 1);
+            var dots = e.Dots(new Dictionary<string, long>());
+            var talk = dots.SingleOrDefault(d => d.Name == "talk.exe");
+            Check("start page: two versions are one circle, only internet counts", talk is { Running: 2, Sent: 270, Received: 1528 } && dots[0] == talk);
+            Check("start page: a program that did nothing is not drawn", dots.All(d => d.Name != "idle.exe"));
+            Check("start page: the services of Windows are one circle", dots.Count(d => d.Id == "windows") == 1);
+            Check("start page: a blocked program stays, though silent", e.Dots(new Dictionary<string, long> { [@"C:\Apps\idle.exe"] = 7 }).Any(d => d.Name == "idle.exe" && d.Blocked == 7));
+        });
+        With((e, _) =>
+        {
+            // The guard must stay light: far above what it needs, so a slow computer passes too.
+            for (var i = 0; i < 400; i++)
+                e.OnReceive(Start(e, 0, $@"C:\Apps\many{i}.exe"), System.Net.IPAddress.Parse(Out1), null, 10);
+            var busy = pid;
+            var addr = System.Net.IPAddress.Parse(Out1);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 1_000_000; i++)
+                e.OnReceive(busy, addr, null, 1400);
+            var packets = watch.ElapsedMilliseconds;
+            watch.Restart();
+            for (var i = 0; i < 100; i++)
+                e.Dots(new Dictionary<string, long>());
+            Check($"start page: a million packets ({packets} ms) and 100 looks at 400 programs ({watch.ElapsedMilliseconds} ms) are light", packets < 3000 && watch.ElapsedMilliseconds < 3000);
+        });
+        With((e, _) =>
+        {
+            var one = Start(e, 0, @"C:\Apps\hours.exe");
+            using var s = new Store(Path.Combine(temp, "hours.db"));
+            e.OnSend(one, Out1, 443, 40);
+            e.OnSend(one, "192.168.1.9", 443, 1000);
+            e.Traffic.Save(s, now: true);
+            Check("the day by hours counts the internet", e.Traffic.Hours(s).Sent.Sum() == 40);
+            With((later, _) =>
+            {
+                later.OnSend(Start(later, 0, @"C:\Apps\hours.exe"), Out1, 443, 2);
+                Check("the hours survive a restart of the guard", later.Traffic.Hours(s).Sent.Sum() == 42);
+                later.Traffic.Save(s, now: true);
+                Check("the hours are not added twice", later.Traffic.Hours(s).Sent.Sum() == 42);
+                later.Traffic.Save(s, today: DateTime.Today.AddDays(1));
+                Check("a new day starts with empty hours", s.GetState("trafficHours")!.Contains("42") && later.Traffic.Hours(s).Sent.Sum() == 0);
+            });
+            var hour = DateTime.Today.AddHours(3);
+            void At(DateTime t, Severity sev, bool learned) => s.AddSignal(new Signal { Time = t, Kind = "leak", Severity = sev, Title = "x", What = "", Why = "", Todo = "", Key = "k" + t.Ticks + sev }, learned);
+            At(hour.AddMinutes(1), Severity.Yellow, false); At(hour.AddMinutes(59), Severity.Red, false); At(hour.AddMinutes(5), Severity.Red, true); At(hour.AddHours(1), Severity.Gray, false); At(hour.AddDays(-1), Severity.Red, false);
+            var hours = s.SignalHours(DateTime.Today);
+            Check("signals by hour: only this day, without the learned", hours.Count == 2 && hours[(3, 1)] == 1 && hours[(3, 2)] == 1);
+            Check("one hour's records, the strongest first", s.SignalsOfHour(hour) is { Count: 3 } list && (long)list[0]["severity"]! == 2 && (long)list[0]["learned"]! == 0);
+        });
+        With((e, _) =>
+        {
+            var today = DateTime.Today;
+            var key = Rules.Stable(@"C:\Apps\app-1.2.3\talk.exe");
             store.AddTraffic(today.AddDays(-40), new[] { (key, "old", 1L, 1L, 0L, 0L) });
             Check("a period leaves out what is before it", Sum(today.AddDays(-6), key, "sent") == 270 && Sum(today.AddDays(-60), key, "sent") == 271);
             Check("a year goes by month", store.TrafficDays(today.AddDays(-60), true, key).All(d => ((string)d["day"]!).Length == 7));

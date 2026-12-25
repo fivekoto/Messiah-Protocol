@@ -368,6 +368,21 @@ internal sealed class Store : IDisposable
         (Scalar<long>("SELECT COUNT(*) FROM signals WHERE acked=0 AND learned=0 AND severity=2"),
          Scalar<long>("SELECT COUNT(*) FROM signals WHERE acked=0 AND learned=0 AND severity=1"));
 
+    /// <summary>The signals Attention counts, the red and the newest first.</summary>
+    public List<Dictionary<string, object?>> Waiting(int limit) =>
+        Rows($"SELECT {SignalColumns} FROM signals WHERE acked=0 AND learned=0 AND severity>0 ORDER BY severity DESC, id DESC LIMIT $n", ("$n", limit));
+
+    /// <summary>How many yellow and red signals came in each hour of a day.</summary>
+    public Dictionary<(int Hour, int Severity), long> SignalHours(DateTime day) =>
+        Rows("SELECT substr(ts, 12, 2) AS h, severity, COUNT(*) AS n FROM signals WHERE ts >= $d AND ts < $e AND severity > 0 AND learned = 0 GROUP BY 1, 2",
+                ("$d", day.ToString("yyyy-MM-dd")), ("$e", day.AddDays(1).ToString("yyyy-MM-dd")))
+            .ToDictionary(r => (int.Parse((string)r["h"]!), (int)(long)r["severity"]!), r => (long)r["n"]!);
+
+    /// <summary>Everything recorded in one hour, the strongest first.</summary>
+    public List<Dictionary<string, object?>> SignalsOfHour(DateTime hour) =>
+        Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $a AND ts < $b ORDER BY CASE WHEN learned = 1 THEN 0 ELSE severity END DESC, id DESC LIMIT 40",
+            ("$a", hour.ToString("yyyy-MM-ddTHH")), ("$b", hour.AddHours(1).ToString("yyyy-MM-ddTHH")));
+
     public void Ack(long id) =>
         Exec(id > 0 ? "UPDATE signals SET acked=1 WHERE id=$id" : "UPDATE signals SET acked=1 WHERE acked=0", ("$id", id));
 

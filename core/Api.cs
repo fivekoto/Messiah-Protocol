@@ -76,6 +76,8 @@ internal sealed class Api
                 return true;
             },
             ["programs"] = _ => etw.Programs(),
+            ["live"] = a => Picture.Now(etw, store, Bool(a, "full")),
+            ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
             ["devices"] = _ => Devices(),
@@ -405,7 +407,7 @@ internal sealed class Api
     }
 
     /// <summary>Marks the facts of signals, which are a JSON text, so that they are translated too.</summary>
-    private static List<Dictionary<string, object?>> Shown(List<Dictionary<string, object?>> signals)
+    internal static List<Dictionary<string, object?>> Shown(List<Dictionary<string, object?>> signals)
     {
         signals.ForEach(s => Shown(s));
         return signals;

@@ -22,24 +22,123 @@ internal sealed class Traffic
     private readonly object gate = new();
     private DateTime day = DateTime.Today, savedAt = DateTime.UtcNow;
 
+    /// <summary>The internet traffic of a program since the guard started, for the living start page.</summary>
+    internal sealed class Pulse
+    {
+        public long Sent, Received, At;
+        /// <summary>How busy it is lately: bytes, halved every half a minute.</summary>
+        public double Busy;
+        public double BusyAt(long tick) => Busy * Math.Pow(.5, (tick - At) / 30_000.0);
+    }
+
+    private const string HoursState = "trafficHours";
+    private readonly Dictionary<string, Pulse> pulses = new();
+    private readonly long[] hourSent = new long[24], hourReceived = new long[24];
+    private bool hoursLoaded;
+    private long hourTick = long.MinValue;
+    private int hour;
+
     /// <summary>Versions of a program are one program; its path is worked out once per process.</summary>
     public void Add(Proc p, long bytes, bool sent, bool home)
     {
-        if (!ReferenceEquals(p.TrafficImage, p.Image))
-        {
-            p.TrafficImage = p.Image;
-            p.TrafficKey = Rules.Stable(p.Image);
-        }
+        var key = KeyOf(p);
         lock (gate)
         {
-            if (!flows.TryGetValue(p.TrafficKey, out var f))
-                flows[p.TrafficKey] = f = new Flow();
+            if (!home)
+                Beat(key, bytes, sent, Environment.TickCount64);
+            if (!flows.TryGetValue(key, out var f))
+                flows[key] = f = new Flow();
             f.Image = p.Image;
             if (home && sent) f.HomeSent += bytes;
             else if (home) f.HomeReceived += bytes;
             else if (sent) f.Sent += bytes;
             else f.Received += bytes;
         }
+    }
+
+    public static string KeyOf(Proc p)
+    {
+        if (!ReferenceEquals(p.TrafficImage, p.Image))
+        {
+            p.TrafficImage = p.Image;
+            p.TrafficKey = Rules.Stable(p.Image);
+        }
+        return p.TrafficKey;
+    }
+
+    private void Beat(string key, long bytes, bool sent, long tick)
+    {
+        // The clock is looked at once a second, not for every packet.
+        if (tick - hourTick >= 1000 || hourTick == long.MinValue)
+        {
+            hourTick = tick;
+            hour = DateTime.Now.Hour;
+        }
+        (sent ? hourSent : hourReceived)[hour] += bytes;
+        if (!pulses.TryGetValue(key, out var p))
+        {
+            if (pulses.Count >= 2000)
+                foreach (var old in pulses.OrderBy(x => x.Value.At).Take(1000).Select(x => x.Key).ToList())
+                    pulses.Remove(old);
+            pulses[key] = p = new Pulse { At = tick };
+        }
+        if (tick - p.At >= 1000)
+        {
+            p.Busy = p.BusyAt(tick);
+            p.At = tick;
+        }
+        p.Busy += bytes;
+        if (sent) p.Sent += bytes;
+        else p.Received += bytes;
+    }
+
+    public (long Sent, long Received, double Busy) PulseOf(string key)
+    {
+        lock (gate)
+            return pulses.TryGetValue(key, out var p) ? (p.Sent, p.Received, p.BusyAt(Environment.TickCount64)) : default;
+    }
+
+    /// <summary>Internet traffic of today by the hour.</summary>
+    public (long[] Sent, long[] Received) Hours(Store store)
+    {
+        lock (gate)
+        {
+            if (DateTime.Today != day)
+                return (new long[24], new long[24]); // the first minutes of a new day, until the next save
+            LoadHours(store);
+            return ((long[])hourSent.Clone(), (long[])hourReceived.Clone());
+        }
+    }
+
+    // What was counted earlier today, before the guard was started again.
+    private void LoadHours(Store store)
+    {
+        if (hoursLoaded)
+            return;
+        hoursLoaded = true;
+        try
+        {
+            var parts = (store.GetState(HoursState) ?? "").Split('|');
+            if (parts.Length != 3 || parts[0] != day.ToString("yyyy-MM-dd"))
+                return;
+            var (s, r) = (parts[1].Split(','), parts[2].Split(','));
+            for (var i = 0; i < 24; i++)
+            {
+                hourSent[i] += long.Parse(s[i]);
+                hourReceived[i] += long.Parse(r[i]);
+            }
+        }
+        catch { } // a damaged record: the day starts from now
+    }
+
+    private void SaveHours(Store store, DateTime date)
+    {
+        LoadHours(store);
+        store.SetState(HoursState, $"{day:yyyy-MM-dd}|{string.Join(',', hourSent)}|{string.Join(',', hourReceived)}");
+        if (date == day)
+            return;
+        Array.Clear(hourSent);
+        Array.Clear(hourReceived);
     }
 
     public void Save(Store store, bool now = false, DateTime? today = null)
@@ -52,6 +151,7 @@ internal sealed class Traffic
             // What was counted until now belongs to the day it was counted in.
             store.AddTraffic(day, flows.Select(f => (f.Key, f.Value.Image, f.Value.Sent, f.Value.Received, f.Value.HomeSent, f.Value.HomeReceived)));
             flows.Clear();
+            SaveHours(store, date);
             day = date;
             savedAt = DateTime.UtcNow;
         }

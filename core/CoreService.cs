@@ -10,6 +10,7 @@ internal sealed class CoreService : BackgroundService
     private readonly SignalBus bus;
     private readonly Guard guard;
     private readonly EtwMonitor etw;
+    internal EtwMonitor Etw => etw;
     private readonly List<Watcher> watchers;
     private readonly bool noEtw;
     private Config config;

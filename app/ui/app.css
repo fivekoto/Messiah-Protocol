@@ -507,3 +507,78 @@ button.sort.on { color: var(--ink); }
 .mode.red .dot { background: var(--red); }
 .mode.balanced .dot { background: var(--yellow); }
 .mode .chosen { color: var(--accent); font-weight: 600; }
+
+/* --- The living start page --------------------------------------------------------------------------- */
+.live-head { min-height: 64px; }
+.live-head h1 { text-wrap: balance; transition: color .4s; }
+.live-head p { margin: 4px 0 0; max-width: 72ch; }
+.live.is-red .live-head h1 { color: var(--red); }
+.live.is-yellow .live-head h1 { color: var(--yellow); }
+.live-main { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 14px; margin-top: 16px; }
+.live-stage { position: relative; height: 470px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; transition: border-color .5s; }
+.live.is-red .live-stage { border-color: var(--red); }
+.live.is-yellow .live-stage { border-color: var(--yellow); }
+.live-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-key { position: absolute; left: 14px; bottom: 10px; font-size: 13px; color: var(--muted); pointer-events: none; }
+.live-key div { display: flex; align-items: center; gap: 7px; }
+.live-key i { width: 16px; height: 3px; border-radius: 2px; }
+.live-key .in { background: var(--in); }
+.live-key .out { background: var(--out); }
+.live-key .files { height: 0; border-radius: 0; border-top: 3px dotted var(--accent); }
+.live-shield { position: absolute; left: 0; top: 0; width: 108px; height: 108px; margin: -54px 0 0 -54px; padding: 0; border: 0; background: none; cursor: pointer; perspective: 500px; }
+.live-shield svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.live-shield .s { fill: var(--green); transition: fill .5s; }
+.live.is-red .live-shield .s { fill: var(--red); }
+.live.is-yellow .live-shield .s { fill: var(--yellow); }
+.live-shield .m { fill: none; stroke: var(--panel); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.live-shield .d { fill: var(--panel); }
+.live-shield:focus-visible, .live-node:focus-visible, .live-bars button:focus-visible, .live-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.live-node { position: absolute; left: 0; top: 0; width: 108px; margin: -26px 0 0 -54px; padding: 0; border: 0; background: none; cursor: grab; display: grid; justify-items: center; gap: 4px; user-select: none; touch-action: none; transition: opacity .25s; }
+.live-node:active { cursor: grabbing; }
+.live-node .face { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--soft); border: 1px solid var(--line); transition: border-color .2s, background .3s, transform .18s; }
+.live-node .face .ico { width: 24px; height: 24px; }
+.live-node img { width: 30px; height: 30px; object-fit: contain; }
+.live-node span { font-size: 13px; line-height: 1.25; padding: 1px 6px; border-radius: 6px; background: var(--panel); max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-node:hover .face, .live-node.on .face { border-color: var(--accent); transform: scale(1.1); }
+.live-node.dim { opacity: .3; }
+.live-node.yellow .face { border-color: var(--yellow); background: var(--yellow-soft); color: var(--yellow); }
+.live-node.red .face { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+.live-node.cut .face { border-style: dashed; opacity: .6; }
+.live.past .live-node:not(.ghost) { opacity: .18; pointer-events: none; }
+.live-side { height: 470px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px 18px; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+.live-side h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.live-side .tag { align-self: flex-start; margin-bottom: 8px; }
+.live-side p { margin: 8px 0 0; }
+.live-what { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.live-feed { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 11px; font-size: 14px; line-height: 1.4; }
+.live-feed li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.live-feed.all li { grid-template-columns: minmax(0, 1fr); }
+.live-feed time { color: var(--muted); font-size: 13px; padding-top: 1px; font-variant-numeric: tabular-nums; }
+.live-feed .red .live-link { color: var(--red); }
+.live-feed .yellow .live-link { color: var(--yellow); }
+.live-link { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.live-link:hover { text-decoration: underline; }
+.live-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; margin: 14px 0; font-size: 14px; }
+.live-facts dt { color: var(--muted); }
+.live-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.live-acts { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding-top: 14px; }
+.live-day { margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 14px 18px 10px; }
+.live-day header { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
+.live-day h2 { margin: 0; }
+.live-bars { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin-top: 10px; }
+.live-bars button { padding: 0; border: 0; background: none; cursor: pointer; }
+.live-bar { position: relative; height: 80px; display: flex; align-items: flex-end; }
+.live-bar i { width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .38; transition: opacity .15s, height .4s; }
+.live-bars button:hover i { opacity: .75; }
+.live-bars .on i { opacity: 1; }
+.live-bars .future { cursor: default; }
+.live-bars .future i { background: var(--line); opacity: 1; }
+.live-bar b { position: absolute; left: 50%; top: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--yellow); }
+.live-bar b.red { background: var(--red); }
+.live-h { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live.move-none *, .live.move-none { transition: none; }
+@media (max-width: 1080px) {
+  .live-main { grid-template-columns: 1fr; }
+  .live-side { height: auto; max-height: 420px; }
+}
+@media (max-width: 620px) { .live-bars button:nth-child(odd) .live-h { visibility: hidden; } }
