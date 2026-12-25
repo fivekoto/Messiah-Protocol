@@ -1516,6 +1516,15 @@ Command on an event (WMI)
 Windows пуска тази команда сам, когато се случи определено събитие. Малко честни програми го ползват.
 Windows runs this command by itself when a certain event happens. Few honest programs use this.
 
+Включено е познато устройство: {0}
+A known device was plugged in: {0}
+
+{0} беше включено в компютъра. Първо появяване: {1}.
+{0} was plugged into the computer. First seen: {1}.
+
+Нищо, ако ти си го включил. Ако не си, виж кой е бил на компютъра.
+Nothing, if you plugged it in. If not, find out who was at the computer.
+
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка
 folder

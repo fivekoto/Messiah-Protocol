@@ -766,6 +766,12 @@ async function viewDevices(box, opts) {
     box.append(items.length ? el("ul", { class: "devices" }, items) : el("p", { class: "muted", text: t("devices.empty") }));
   }
   if (!d.networks.length) box.append(el("p", { class: "muted", text: t("devices.empty") }));
+
+  box.append(el("h2", { text: t("devices.usb") }), el("p", { class: "help", text: t("devices.usbHelp") }));
+  box.append((d.usb || []).length ? el("ul", { class: "devices usb" }, d.usb.map(x => el("li", { class: "device" + (x.here ? "" : " away") },
+    el("div", { class: "who" }, el("strong", { text: x.name }), el("span", { class: "muted", text: t("devices.usb." + x.kind) })),
+    el("span", { text: x.here ? t("devices.usbHere", { t: when(x.last) }) : t("devices.usbLast", { t: when(x.last) }) }),
+    el("span", { class: "muted", text: t("devices.since", { d: day(x.first) }) })))) : el("p", { class: "muted", text: t("devices.usbEmpty") }));
 }
 
 // --- What starts with Windows (read only) ------------------------------------------------------------------------
@@ -1396,7 +1402,7 @@ const Demo = {
           { where: "172.64.151.110:443", name: "video.twimg.com", bytes: 37000 }, { where: "140.82.121.4:443", name: "github.com", bytes: 29000 },
           { where: "140.82.121.6:443", name: "api.github.com", bytes: 6000 }, { where: "104.18.28.234:443", name: "grok.com", bytes: 4000 }, { where: "104.18.29.234:443", name: "grok.com", bytes: 3000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
         secretList: ["<Документи>\\Проекти\\.env (файл с ключове (.env))"], changedFolders: "", deletedFolders: "", children: [{ pid: 9150, name: "git.exe" }] }),
-      devices: () => ({ networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "TP-LINK TECHNOLOGIES" }],
+      devices: () => ({ usb: [{ name: "Apple iPhone", kind: "phone", here: true, first: this.ago(14000), last: this.ago(25) }, { name: "USB Flash Disk", kind: "disk", here: false, first: this.ago(9000), last: this.ago(4300) }], networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "TP-LINK TECHNOLOGIES" }],
         devices: [{ net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-02", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", name: "Living-room-TV", nameFrom: "mdns", kind: "tv", model: "UE43", since: this.ago(2000) },
                   { net: "Wi-Fi „Вкъщи“", mac: "02-00-5E-10-00-03", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", name: "iPhone", nameFrom: "mdns", kind: "phone", given: "Телефонът ми", since: this.ago(30) },
                   { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, maker: null, since: this.ago(5000) }] }),

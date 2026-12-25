@@ -571,6 +571,32 @@ try
         WmiStart.Script("VBScript", null, " run ") == "VBScript: run");
     WmiStart.Look();
 
+    // --- Phones and disks on USB ---
+    using (var store = new Store(Path.Combine(temp, "usb.db")))
+    {
+        const string phone = @"WPD|USB\VID_1&PID_1\1", stick = @"DiskDrive|USBSTOR\DISK\2", inside = @"DiskDrive|SCSI\DISK\3", keys = "Keyboard|VID_2&PID_2";
+        var here = new Dictionary<string, string> { [inside] = "Built-in", [phone] = "Phone", [keys] = "Keyboard" };
+        DeviceWatcher Watch() => new(new SignalBus(store, () => new Config { LearningDays = 0 })) { Source = () => new(here) };
+        int Usb(Severity s) => store.Signals(0, 0, 100, 0, true).Count(x => (string)x["kind"]! == "usb" && (long)x["severity"]! == (long)s);
+        // As if it left a while ago: a moment's absence is not news.
+        void LongAgo() => store.SetState("usbDevices", System.Text.Json.JsonSerializer.Serialize(DeviceWatcher.Plugs(store).ToDictionary(p => p.Key,
+            p => p.Value.Left == null ? p.Value : p.Value with { Left = p.Value.Left.Value.AddHours(-1) })));
+        var w = Watch();
+        w.Tick(store);
+        Check("what is plugged in at the start is listed, not reported", Usb(Severity.Yellow) == 0 && DeviceWatcher.Plugs(store).Keys.SequenceEqual(new[] { phone }));
+        here[stick] = "Stick"; w.Tick(store);
+        Check("a new USB stick is a signal", Usb(Severity.Yellow) == 1 && DeviceWatcher.Plugs(store)[stick].Left == null);
+        here.Remove(stick); w.Tick(store);
+        Check("a stick taken out is remembered", DeviceWatcher.Plugs(store)[stick].Left != null);
+        here[stick] = "Stick"; w.Tick(store);
+        Check("back within a moment is no news", Usb(Severity.Gray) == 0 && DeviceWatcher.Plugs(store)[stick].Left == null);
+        here.Remove(stick); w.Tick(store); LongAgo();
+        here[stick] = "Stick"; w.Tick(store);
+        Check("a known device plugged in again is in the history", Usb(Severity.Gray) == 1 && Usb(Severity.Yellow) == 1);
+        here.Remove(phone); Watch().Tick(store);
+        Check("one that left while Messiah was not running is not shown as here", DeviceWatcher.Plugs(store)[phone].Left != null);
+    }
+
     // --- Traffic and cleaning up ---
     using (var store = new Store(Path.Combine(temp, "traffic.db")))
     {

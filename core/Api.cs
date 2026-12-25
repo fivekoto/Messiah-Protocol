@@ -336,7 +336,9 @@ internal sealed class Api
             var p = kv.Key.Split('|');
             return new { Net = p[1], Ip = p[2], Mac = kv.Value, Maker = Oui.Maker(kv.Value), DeviceNames.Get(kv.Value).Model };
         });
-        return new { Networks = nets, Routers = gateways, Devices = list, Looking = looking };
+        return new { Networks = nets, Routers = gateways, Devices = list, Looking = looking,
+            Usb = DeviceWatcher.Plugs(store).Values.OrderBy(p => p.Left != null).ThenByDescending(p => p.Last)
+                .Select(p => new { p.Name, p.Kind, Here = p.Left == null, First = p.First.ToString("O"), Last = p.Last.ToString("O") }) };
     }
 
     private static long Long(JsonObject a, string name, long fallback = 0) =>

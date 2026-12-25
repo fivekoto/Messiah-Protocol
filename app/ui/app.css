@@ -496,3 +496,4 @@ ul.startup { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid va
 .grid tr.picked { background: var(--soft); }
 button.sort { color: inherit; font-weight: 600; }
 button.sort.on { color: var(--ink); }
+.devices.usb .device { grid-template-columns: minmax(180px, 1.6fr) 1.4fr 1fr; }

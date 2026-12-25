@@ -141,6 +141,10 @@ internal sealed class Store : IDisposable
         return key;
     }
 
+    public bool HasSeen(string key) => Scalar<long>("SELECT COUNT(*) FROM seen WHERE key=$k", ("$k", key)) > 0;
+
+    public DateTime? SeenSince(string key) => DateTime.TryParse(Scalar<string>("SELECT since FROM seen WHERE key=$k", ("$k", key)), out var t) ? t : null;
+
     /// <summary>True only the first time ever this key is seen on this computer.</summary>
     public bool FirstTime(string key)
     {

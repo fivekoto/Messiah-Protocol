@@ -259,10 +259,63 @@ internal sealed class DeviceWatcher : Watcher
     public DeviceWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "devices";
 
+    /// <summary>A phone, disk or network card that was plugged in: when it first and last was. Left is null while it is here.</summary>
+    internal sealed record Plug(string Name, string Kind, DateTime First, DateTime Last, DateTime? Left);
+
+    private const string Memory = "usbDevices";
+    private const int MostPlugs = 200;
+
+    internal static Dictionary<string, Plug> Plugs(Store store)
+    {
+        try { return JsonSerializer.Deserialize<Dictionary<string, Plug>>(store.GetState(Memory) ?? "{}") ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    /// <summary>Disks built into the computer and keyboards are watched, but they are not "plugged in now".</summary>
+    private bool IsPlug(string key) =>
+        !key.StartsWith("Keyboard|") && (key.Contains("|USB", StringComparison.OrdinalIgnoreCase) || Bus.Store.HasSeen("device|" + key));
+
+    private void Note(string key, string? name, bool here, DateTime now)
+    {
+        var all = Plugs(Bus.Store);
+        var kind = key[..key.IndexOf('|')] switch { "WPD" => "phone", "Net" => "net", _ => "disk" };
+        if (all.TryGetValue(key, out var p))
+            all[key] = p with { Name = name ?? p.Name, Last = here && p.Left != null ? now : p.Last, Left = here ? null : now };
+        else if (here)
+            all[key] = new Plug(name ?? "?", kind, Bus.Store.SeenSince("device|" + key) ?? now, now, null);
+        else
+            return;
+        foreach (var old in all.OrderByDescending(kv => kv.Value.Last).Skip(MostPlugs).Select(kv => kv.Key).ToList())
+            all.Remove(old);
+        Bus.Store.SetState(Memory, JsonSerializer.Serialize(all));
+    }
+
+    private bool noted;
+
     private static readonly Regex VidPid = new(@"VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", RegexOptions.IgnoreCase);
 
     protected override Dictionary<string, string> Look()
     {
+        var look = Read();
+        if (!noted)
+        {
+            // What was here before the watching began, or left while Messiah was not running.
+            noted = true;
+            foreach (var (key, name) in look.Where(kv => IsPlug(kv.Key)))
+                Note(key, name, here: true, DateTime.Now);
+            foreach (var key in Plugs(Bus.Store).Where(kv => kv.Value.Left == null && !look.ContainsKey(kv.Key)).Select(kv => kv.Key))
+                Note(key, null, here: false, DateTime.Now);
+        }
+        return look;
+    }
+
+    /// <summary>For the tests: a made-up list instead of what is plugged in.</summary>
+    internal Func<Dictionary<string, string>>? Source;
+
+    private Dictionary<string, string> Read()
+    {
+        if (Source != null)
+            return Source();
         var look = new Dictionary<string, string>();
         using var search = new ManagementObjectSearcher(
             "SELECT PNPDeviceID, Name, PNPClass FROM Win32_PnPEntity WHERE PNPClass='Keyboard' OR PNPClass='DiskDrive' OR PNPClass='WPD' OR PNPClass='Net'");
@@ -274,6 +327,8 @@ internal sealed class DeviceWatcher : Watcher
             var key = cls == "Keyboard" && VidPid.Match(id) is { Success: true } m ? m.Value.ToUpperInvariant() : id;
             if (cls == "Net" && !id.StartsWith("USB", StringComparison.OrdinalIgnoreCase))
                 continue; // only network cards that were plugged in
+            if (id.StartsWith(@"SWD\WPDBUSENUM", StringComparison.OrdinalIgnoreCase))
+                continue; // the same USB stick a second time, as a "portable device"
             look[$"{cls}|{key}"] = o["Name"] as string ?? id;
         }
         return look;
@@ -281,8 +336,15 @@ internal sealed class DeviceWatcher : Watcher
 
     protected override void Added(string key, string name)
     {
+        var before = Bus.Store.SeenSince("device|" + key);
         if (!Bus.Store.FirstTime("device|" + key))
+        {
+            if (IsPlug(key))
+                CameBack(key, name, before);
             return;
+        }
+        if (IsPlug(key))
+            Note(key, name, here: true, DateTime.Now);
         var cls = key[..key.IndexOf('|')];
         var keyboard = cls == "Keyboard";
         Bus.Raise(new Signal
@@ -299,6 +361,31 @@ internal sealed class DeviceWatcher : Watcher
                 ? T("Ако току-що си включил клавиатура или мишка с клавиши, всичко е наред. Ако си включил флашка, извади я веднага.")
                 : T("Ако е твое, натисни „Това е нормално“. Не отваряй файлове от непозната флашка."),
             Key = "usb|" + key,
+        });
+    }
+
+    protected override void Removed(string key, string before)
+    {
+        if (IsPlug(key))
+            Note(key, null, here: false, DateTime.Now);
+    }
+
+    /// <summary>A device you know, plugged in again: for the history only.</summary>
+    private void CameBack(string key, string name, DateTime? first)
+    {
+        // A phone leaves and comes back for a moment when it is unlocked, and everything does when the computer wakes up.
+        var brief = Plugs(Bus.Store).TryGetValue(key, out var p) && (p.Left == null || DateTime.Now - p.Left < TimeSpan.FromMinutes(1));
+        Note(key, name, here: true, DateTime.Now);
+        if (brief)
+            return;
+        Bus.Raise(new Signal
+        {
+            Kind = "usb", Severity = Severity.Gray, Learnable = false,
+            Title = T($"Включено е познато устройство: {name}"),
+            What = T($"{name} беше включено в компютъра. Първо появяване: {first?.ToString("dd.MM.yyyy") ?? "?"}."),
+            Why = T("През флашка и телефон влизат зловредни файлове и излизат данни."),
+            Todo = T("Нищо, ако ти си го включил. Ако не си, виж кой е бил на компютъра."),
+            Key = "usb-again|" + key,
         });
     }
 }

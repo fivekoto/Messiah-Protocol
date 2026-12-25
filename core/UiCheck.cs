@@ -70,6 +70,7 @@ internal static class UiCheck
             S("first-net", Severity.Gray, T($"{N("curl.exe")} излезе в интернет за първи път"), "curl.exe", 3000),
         })
             core.Bus.Raise(s);
+        core.Store.SetState("usbDevices", "{\"WPD|USB\\\\A\":{\"Name\":\"Phone\",\"Kind\":\"phone\",\"First\":\"2026-12-01T10:00:00\",\"Last\":\"2026-12-20T10:00:00\",\"Left\":\"2026-12-20T11:00:00\"}}");
         for (var ago = 0; ago < 60; ago += 3)
             core.Store.AddTraffic(DateTime.Today.AddDays(-ago), new[]
             {
