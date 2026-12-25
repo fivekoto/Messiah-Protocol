@@ -34,6 +34,22 @@ internal static class Native
         finally { CloseHandle(h); }
     }
 
+    /// <summary>False only when Windows says there is no such process; one that may not be asked is running.</summary>
+    public static bool Running(int pid)
+    {
+        const int noSuchProcess = 87; // ERROR_INVALID_PARAMETER
+        var h = OpenProcess(ProcessQueryLimited, false, pid);
+        if (h == IntPtr.Zero)
+            return Marshal.GetLastWin32Error() != noSuchProcess;
+        // Someone may still hold an ended process: it has an exit code.
+        var ended = GetExitCodeProcess(h, out var code) && code != 259;
+        CloseHandle(h);
+        return !ended;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, out int needed);
 

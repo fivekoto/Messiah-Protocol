@@ -405,6 +405,26 @@ try
         store.Dispose();
     }
 
+    // --- Packets told of after the end ---
+    With((e, _) =>
+    {
+        var top = Start(e, 0, @"C:\Apps\host.exe");
+        var quick = Start(e, top, @"C:\Apps\quick.exe");
+        e.Stopped(quick, DateTime.Now);
+        e.OnSend(quick, Out1, 443, 500);
+        var seen = e.Programs();
+        Check("a late packet belongs to the program that just ended", seen.Count(p => (int)p["pid"]! == quick) == 1 &&
+            seen.Single(p => (int)p["pid"]! == quick) is var q && (string)q["name"]! == "quick.exe" && q["end"] != null);
+        e.Forget(DateTime.Now.AddMinutes(1));
+        Check("and is let go like any other", e.Programs().All(p => (int)p["pid"]! != quick));
+        const int gone = 0x7FFFFFF0; // no process has this number
+        e.OnSend(gone, Out1, 443, 500);
+        Check("one never seen starting is shown as unknown", Lang.Pick((string)e.Programs().Single(p => (int)p["pid"]! == gone)["name"]!, "en") == "an unknown program");
+        e.EndNameless();
+        Check("and does not stay running for ever", e.Programs().Single(p => (int)p["pid"]! == gone)["end"] != null);
+        Check("a running process is told apart from none", Native.Running(Environment.ProcessId) && !Native.Running(gone));
+    });
+
     // --- The two languages ---
     static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
     Texts.Run(Check, Here());

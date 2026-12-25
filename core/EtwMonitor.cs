@@ -114,10 +114,16 @@ internal sealed class EtwMonitor : IDisposable
 
     // --- Processes ---------------------------------------------------------------------------------
 
+    // Windows may tell of a program's last packets after it told that the program ended.
+    private readonly Dictionary<int, (Proc P, long At)> justEnded = new();
+    private const int LateMs = 10_000;
+
     private Proc Get(int pid)
     {
         if (live.TryGetValue(pid, out var p))
             return p;
+        if (justEnded.TryGetValue(pid, out var late) && Environment.TickCount64 - late.At < LateMs)
+            return late.P;
         p = new Proc { Pid = pid, Start = DateTime.Now, Image = pid == 4 ? "System" : Native.ImagePath(pid) };
         live[pid] = p;
         return p;
@@ -325,6 +331,10 @@ internal sealed class EtwMonitor : IDisposable
         FlushUdp();
         live.Remove(p.Pid);
         p.End = at;
+        if (justEnded.Count >= 1000)
+            ForgetLate();
+        if (justEnded.Count < 1000)
+            justEnded[p.Pid] = (p, Environment.TickCount64);
         if (p.Acted || p.Children.Any(c => c.Acted) || (p.Ai != null && Rules.Interpreters.Contains(p.Name)))
         {
             p.Kept = true;
@@ -342,6 +352,8 @@ internal sealed class EtwMonitor : IDisposable
         if (DateTime.UtcNow - lastPrune < TimeSpan.FromMinutes(1))
             return;
         lastPrune = DateTime.UtcNow;
+        ForgetLate();
+        EndNameless();
         Forget(DateTime.Now - TimeSpan.FromMinutes(30));
         foreach (var p in live.Values)
             p.Trim();
@@ -351,6 +363,24 @@ internal sealed class EtwMonitor : IDisposable
             pendingOpenIf.Clear();
         foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
             RaiseScan(p);
+    }
+
+    private void ForgetLate()
+    {
+        lock (gate)
+            foreach (var pid in justEnded.Where(kv => Environment.TickCount64 - kv.Value.At >= LateMs).Select(kv => kv.Key).ToList())
+                justEnded.Remove(pid);
+    }
+
+    /// <summary>One seen without its start (its events came before or long after its life) is looked up again, and let go if it is gone.</summary>
+    internal void EndNameless()
+    {
+        lock (gate)
+            foreach (var p in live.Values.Where(p => p.Image.Length == 0).ToList())
+                if (Native.ImagePath(p.Pid) is { Length: > 0 } image)
+                    p.Image = image;
+                else if (!Native.Running(p.Pid))
+                    Ended(p, DateTime.Now);
     }
 
     internal void Forget(DateTime endedBefore)
@@ -680,6 +710,14 @@ internal sealed class EtwMonitor : IDisposable
             Activity.Sent(p, addr, size, home: Rules.IsLocalAddress(addr));
             if (!p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
                 p.Image = full;
+            // It did nothing worth keeping until this late packet: now it did.
+            if (p is { End: not null, Kept: false })
+            {
+                p.Kept = true;
+                dead.Add(p);
+                if (p.Parent is { } parent && !parent.Children.Contains(p))
+                    parent.Children.Add(p);
+            }
             var where = addr + ":" + port;
             // An answer on a connection someone else opened (a server replying) is not this program sending your data out.
             if (p.Inbound.ContainsKey(where))
@@ -989,7 +1027,7 @@ internal sealed class EtwMonitor : IDisposable
             .OrderByDescending(x => x.Bytes).ToList();
         var d = new Dictionary<string, object?>
         {
-            ["pid"] = p.Pid, ["name"] = p.Name, ["image"] = p.Image, ["start"] = p.Start.ToString("O"),
+            ["pid"] = p.Pid, ["name"] = p.Image.Length > 0 || p.Pid == 4 ? p.Name : T("непозната програма"), ["image"] = p.Image, ["start"] = p.Start.ToString("O"),
             ["end"] = p.End?.ToString("O"), ["parent"] = p.Parent?.Chain(), ["ai"] = p.Ai?.Name,
             ["sent"] = sent.Sum(x => x.Bytes), ["places"] = sent.Count,
             ["personal"] = p.Personal.Count, ["secrets"] = p.Secrets.Count,
