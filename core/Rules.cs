@@ -214,19 +214,6 @@ internal static class Rules
 
     // --- Secrets ----------------------------------------------------------------------------------
 
-    private static readonly (string Root, string Owner)[] BrowserRoots =
-    {
-        (@"\Google\Chrome\User Data\", "chrome.exe"),
-        (@"\Microsoft\Edge\User Data\", "msedge.exe"),
-        (@"\BraveSoftware\Brave-Browser\User Data\", "brave.exe"),
-        (@"\Vivaldi\User Data\", "vivaldi.exe"),
-        (@"\Opera Software\", "opera.exe"),
-        (@"\Mozilla\Firefox\Profiles\", "firefox.exe"),
-    };
-
-    private static readonly string[] BrowserSecretFiles =
-        { "Login Data", "Cookies", "Web Data", "Local State", "logins.json", "key4.db", "cookies.sqlite" };
-
     private static readonly (string Mark, string What, string[] Owners)[] OtherSecrets =
     {
         ("recovery-codes", T("кодове за възстановяване на акаунт"), Array.Empty<string>()),
@@ -261,17 +248,9 @@ internal static class Rules
         if ((file.Equals(".env", StringComparison.OrdinalIgnoreCase) || file.StartsWith(".env.", StringComparison.OrdinalIgnoreCase)) &&
             !EnvTemplate.IsMatch(file))
             return T("файл с ключове (.env)");
-        foreach (var (root, owner) in BrowserRoots)
-        {
-            if (!path.Contains(root, StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (reader.Equals(owner, StringComparison.OrdinalIgnoreCase))
-                return null;
-            foreach (var name in BrowserSecretFiles)
-                if (file.StartsWith(name, StringComparison.OrdinalIgnoreCase))
-                    return T("пароли и бисквитки на браузъра (") + Path.GetFileNameWithoutExtension(owner) + ")";
-            return null;
-        }
+        if (BrowserData.Of(path) is { } data)
+            return data.Kind is { } kind && !reader.Equals(data.Owner, StringComparison.OrdinalIgnoreCase)
+                ? BrowserData.Label(data.Browser, kind) : null;
         foreach (var (mark, what, owners) in OtherSecrets)
             if (path.Contains(mark, StringComparison.OrdinalIgnoreCase))
                 return owners.Contains(reader, StringComparer.OrdinalIgnoreCase) ? null : what;

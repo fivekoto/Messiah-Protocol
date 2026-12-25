@@ -326,6 +326,27 @@ try
         Check("the program that started it is told", many.Contains("Started by: b.exe → a.exe"));
     }
 
+    // --- A browser's files ---
+    With((e, count) =>
+    {
+        const string chrome = @"C:\Users\X\AppData\Local\Google\Chrome\User Data\", fox = @"C:\Users\X\AppData\Roaming\Mozilla\Firefox\Profiles\a.default\";
+        string Said(string field) => Lang.Pick((string)last![field]!, "en");
+        var p = Start(e, 0, @"C:\Apps\helper.exe");
+        e.Read(p, chrome + "Local State");
+        Check("the key is not called passwords", count("secret", Severity.Red) == 1 && Said("title") == "helper.exe opened the key to the data of Chrome");
+        Check("an installed program: importing is mentioned", Said("todo").Contains("import"));
+        e.Read(p, chrome + @"Default\Login Data");
+        Check("the passwords after the key are news", count("secret", Severity.Red) == 2 && Said("title").Contains("the passwords saved in Chrome"));
+        e.Read(p, chrome + @"Default\Network\Cookies");
+        Check("less than what was told is not", count("secret", Severity.Red) == 2);
+        e.Read(p, fox + "cookies.sqlite");
+        Check("another browser is, and both are named", count("secret", Severity.Red) == 3 && Said("title").Contains("the cookies of Firefox") && Said("why").Contains("(Chrome, Firefox)"));
+        var script = Start(e, 0, @"C:\py\python.exe");
+        e.Read(script, chrome + @"Default\Login Data");
+        Check("a script gets no import excuse", count("secret", Severity.Red) == 4 && !Said("todo").Contains("import"));
+        Check("other files of a browser are no secret", Rules.Secret(chrome + @"Default\History", "a.exe") == null && Rules.Secret(chrome + "Local State", "chrome.exe") == null);
+    });
+
     // --- DNS ---
     {
         string Dns(params string[] a) => DnsWatcher.Servers(a.Select(System.Net.IPAddress.Parse));

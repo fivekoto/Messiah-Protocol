@@ -905,8 +905,30 @@ the Telegram session
 the Discord session
 файл с ключове (.env)
 a file with keys (.env)
-пароли и бисквитки на браузъра (
-the browser's passwords and cookies (
+запазените пароли в {0}
+the passwords saved in {0}
+бисквитките на {0}
+the cookies of {0}
+данните за попълване на формуляри в {0}
+the form-filling data in {0}
+ключа за данните на {0}
+the key to the data of {0}
+Тук са паролите, запазени в браузъра. Заедно с ключа му те могат да бъдат разчетени.
+These are the passwords saved in the browser. Together with its key they can be read.
+Бисквитките пазят влизанията ти в сайтове. С тях някой може да влезе в профилите ти, без да знае паролата.
+Cookies keep you signed in to sites. With them someone can get into your accounts without knowing the password.
+Тук е това, което браузърът попълва вместо теб: имена, адреси, понякога и банкови карти.
+This is what the browser fills in for you: names, addresses, sometimes bank cards too.
+Това не са самите пароли, а настройките или ключът, с който браузърът ги заключва. Сам ключът не стига, но крадците вземат и него.
+These are not the passwords themselves but the settings or the key the browser locks them with. The key alone is not enough, but thieves take it too.
+\n\nВнимание: програмата е отворила данни на няколко браузъра ({0}). Така правят и крадците на пароли.
+\n\nCareful: the program opened the data of several browsers ({0}). Password thieves do this too.
+Ако познаваш програмата, най-често така тя предлага да внесе данните ти от друг браузър. Потърси в настройките ѝ „импорт“ и го изключи, ако не ти трябва.\n\n
+If you know the program, this is most often how it offers to import your data from another browser. Look for “import” in its settings and turn it off if you do not need it.\n\n
+Ако не я познаваш, спри я и блокирай ѝ интернета. После виж историята ѝ: ако е отворила и пароли или бисквитки, смени паролите си.
+If you do not know it, stop it and block its internet. Then see its history: if it also opened passwords or cookies, change your passwords.
+Ако не я познаваш, спри я, блокирай ѝ интернета и смени паролите си.
+If you do not know it, stop it, block its internet and change your passwords.
 
 # --- core/Signals.cs
 ЧЕРВЕНО

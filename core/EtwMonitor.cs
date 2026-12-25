@@ -561,16 +561,25 @@ internal sealed class EtwMonitor : IDisposable
             foreach (var a in p.SelfAndAncestors())
                 a.TreeRead++;
         }
-        if (fresh && DateTime.Now - p.SecretAt.GetValueOrDefault(what) > Again)
+        var data = BrowserData.Of(path);
+        var kind = data?.Kind;
+        // One browser has several such files. After its passwords, its cookies or key are no news; the other way round they are.
+        string Told(BrowserData.Kind k) => $"{data?.Browser}|{k}";
+        var due = kind is { } mine
+            ? Enum.GetValues<BrowserData.Kind>().Where(k => k >= mine).All(k => DateTime.Now - p.SecretAt.GetValueOrDefault(Told(k)) > Again)
+            : DateTime.Now - p.SecretAt.GetValueOrDefault(what) > Again;
+        if (fresh && due)
         {
-            p.SecretAt[what] = DateTime.Now;
+            p.SecretAt[kind is { } now ? Told(now) : what] = DateTime.Now;
+            var browsers = p.Secrets.Keys.Select(BrowserData.Of).Where(b => b?.Kind != null).Select(b => b!.Value.Browser).Distinct().Order().ToList();
+            var installed = !Rules.Interpreters.Contains(p.Name) && !Rules.IsTempOrDownloads(p.Image);
             bus.Raise(new Signal
             {
                 Kind = "secret", Severity = Severity.Red,
                 Title = T($"{p.Name} отвори {what}"),
                 What = T($"{p.Chain()} отвори {People.Short(path)}.") + (p.Ai != null ? T($" Пуснат е от ИИ инструмента {p.Ai.Name}.") : ""),
-                Why = T("С тези файлове някой може да влезе в профилите ти, без да знае паролата."),
-                Todo = T("Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си."),
+                Why = kind is { } k ? BrowserData.Why(k, browsers) : T("С тези файлове някой може да влезе в профилите ти, без да знае паролата."),
+                Todo = kind is { } t ? BrowserData.Todo(t, installed) : T("Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си."),
                 Key = $"secret|{p.KeyProgram}|{what}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
