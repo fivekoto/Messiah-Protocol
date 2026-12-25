@@ -216,10 +216,34 @@ internal sealed class MainForm : Form
             catch (Exception ex) { reply = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
         }
         else
+        {
             reply = await core.Call(op, args);
+            if (reply["ticket"]?.GetValue<string>() is { } ticket)
+                reply = await Confirm(ticket);
+        }
         reply["id"] = id;
         reply["type"] = "reply";
         Push(reply);
+    }
+
+    /// <summary>The change weakens the protection: Windows asks for administrator rights, then the guard makes it.</summary>
+    private async Task<JsonObject> Confirm(string ticket)
+    {
+        try
+        {
+            var exe = Path.Combine(AppContext.BaseDirectory, "Core", "Messiah.Core.exe");
+            // Not on the window's own thread: the question of Windows can stay open for long.
+            using var asked = await Task.Run(() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "confirm " + ticket)
+                { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden }));
+            if (asked != null)
+                await asked.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { } // "No": the guard says it was not confirmed
+        catch (Exception ex)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = ex.Message };
+        }
+        return await core.Call("confirmed", new JsonObject { ["ticket"] = ticket });
     }
 
     /// <summary>The advisor's settings and questions. Secrets (the key, the MCP token) are never sent to the screens, except the token on request.</summary>

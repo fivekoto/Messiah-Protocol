@@ -93,6 +93,12 @@ internal sealed class CoreService : BackgroundService
             foreach (var w in watchers)
                 w.Tick(store);
             store.SetState("heartbeat", DateTime.Now.ToString("O"));
+            etw.FlushUdp();
+            if (silence.Look(etw.FileEvents, EtwRunning, Environment.TickCount64))
+            {
+                WatchingStopped(couldNotStart: null, silent: true);
+                etw.Stop(); // RunEtw starts it again
+            }
             updater.Tick();
             BadList.Tick(config);
             etw.Activity.Save(store);
@@ -142,6 +148,8 @@ internal sealed class CoreService : BackgroundService
     {
         while (!stop.IsCancellationRequested)
         {
+            string? error = null;
+            var began = Environment.TickCount64;
             try
             {
                 EtwRunning = true;
@@ -149,13 +157,49 @@ internal sealed class CoreService : BackgroundService
             }
             catch (Exception ex)
             {
-                bus.Info(T("ETW спря: ") + ex.Message + T(". Ново пускане след 5 s."));
+                error = ex.Message;
             }
             EtwRunning = false;
-            if (!stop.IsCancellationRequested)
-                stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+            // Stopping Messiah (or Windows) ends the events too: only when neither comes was it someone else.
+            if (stop.IsCancellationRequested || stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)))
+                return;
+            bus.Info(T("ETW спря: ") + (error ?? "-") + T(". Ново пускане след 5 s."));
+            WatchingStopped(couldNotStart: error != null && Environment.TickCount64 - began < 15_000 ? error : null, silent: false);
+            var running = Process.GetProcesses().Select(p => { using (p) return p.Id; }).ToHashSet();
+            etw.Gone(running.Contains);
         }
     }
+
+    private readonly Silence silence = new();
+    private readonly object lapseGate = new();
+    private DateTime lapseAt;
+
+    /// <summary>Windows' events stopped coming although Messiah runs. Said at most once an hour; every time is in the log.</summary>
+    private void WatchingStopped(string? couldNotStart, bool silent)
+    {
+        lock (lapseGate)
+        {
+            if (DateTime.Now - lapseAt < TimeSpan.FromHours(1))
+                return;
+            lapseAt = DateTime.Now;
+        }
+        bus.Raise(Lapse(couldNotStart, silent));
+    }
+
+    internal static Signal Lapse(string? couldNotStart, bool silent) => new()
+    {
+        Kind = "messiah-stopped",
+        Severity = couldNotStart != null ? Severity.Yellow : Severity.Red,
+        Title = couldNotStart != null ? T("Наблюдението не може да започне") : T("Някой спря наблюдението на Messiah"),
+        What = couldNotStart != null ? T($"Windows не пусна потока от събития: {couldNotStart}. Messiah опитва отново на всеки няколко секунди.")
+            : silent ? T("Messiah работи, но повече от минута не получи нито едно събитие от Windows. Пускам наблюдението отново.")
+            : T("Потокът от събития на Windows, през който Messiah следи програмите, беше спрян отвън. Пускам го отново след няколко секунди."),
+        Why = couldNotStart != null ? T("Докато няма събития, Messiah не вижда какво правят програмите с файловете и мрежата.")
+            : T("За това трябват права на администратор. Зловредните програми спират наблюдението, за да не се види какво правят; каквото е станало междувременно, не е записано."),
+        Todo = couldNotStart != null ? T("Рестартирай компютъра. Ако се повтаря, виж дали друга програма за наблюдение не пречи.")
+            : T("Ако не си го спрял ти (например с програма за диагностика), виж какво е тръгнало по това време и провери компютъра."),
+        Key = "messiah-stopped|events|" + DateTime.Now.ToString("O"),
+    };
 
     /// <summary>Was Messiah stopped last time without saying goodbye? And was Windows running at that moment?</summary>
     private void CheckLastStop()

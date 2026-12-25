@@ -83,9 +83,20 @@ internal sealed class EtwMonitor : IDisposable
         k.FileIODelete += d => OnChange(d.ProcessID, d.FileName, "delete");
         k.TcpIpSend += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
         k.TcpIpSendIPV6 += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
+        k.UdpIpSend += d => OnUdp(d.ProcessID, d.daddr, d.dport, d.size);
+        k.UdpIpSendIPV6 += d => OnUdp(d.ProcessID, d.daddr, d.dport, d.size);
         k.TcpIpAccept += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
         k.TcpIpAcceptIPV6 += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
-        session.Source.Process();
+        try { session.Source.Process(); }
+        finally { session.Dispose(); }
+    }
+
+    /// <summary>After a gap in the event stream: processes whose end was missed.</summary>
+    internal void Gone(Func<int, bool> running)
+    {
+        lock (gate)
+            foreach (var p in live.Values.Where(p => p.Pid > 4 && !running(p.Pid)).ToList())
+                Ended(p, DateTime.Now);
     }
 
     public void Stop()
@@ -299,6 +310,7 @@ internal sealed class EtwMonitor : IDisposable
 
     private void Ended(Proc p, DateTime at)
     {
+        FlushUdp();
         live.Remove(p.Pid);
         p.End = at;
         if (p.Acted || p.Children.Any(c => c.Acted) || (p.Ai != null && Rules.Interpreters.Contains(p.Name)))
@@ -496,6 +508,7 @@ internal sealed class EtwMonitor : IDisposable
 
     private void OnPersonalRead(Proc p, string path)
     {
+        FlushUdp(); // sent before this read
         Activity.Read(p);
         p.Remember(path, null);
         foreach (var a in p.SelfAndAncestors())
@@ -531,6 +544,7 @@ internal sealed class EtwMonitor : IDisposable
         var fresh = p.Secrets.TryAdd(path, what);
         if (fresh)
         {
+            FlushUdp(); // sent before this read
             p.Remember(path, what);
             foreach (var a in p.SelfAndAncestors())
                 a.TreeRead++;
@@ -581,6 +595,50 @@ internal sealed class EtwMonitor : IDisposable
     }
 
     // --- Network -----------------------------------------------------------------------------------
+
+    // UDP (QUIC, HTTP/3, calls, games) comes as many small packets, each its own event. The first packet to an address
+    // counts at once, the rest in portions: every 64 KB, every second, and before anything that depends on the order.
+    private readonly Dictionary<(int Pid, System.Net.IPAddress Addr, int Port), int> udp = new();
+    private long udpFlushed;
+
+    internal void OnUdp(int pid, System.Net.IPAddress addr, int port, int size)
+    {
+        if (pid <= 0 || pid == ownPid || size <= 0)
+            return;
+        lock (gate)
+        {
+            var key = (pid, addr, port);
+            if (!udp.TryGetValue(key, out var waiting))
+            {
+                udp[key] = 0;
+                OnSend(pid, addr.ToString(), port, size);
+            }
+            else if (waiting + size < 64 * 1024)
+                udp[key] = waiting + size;
+            else
+            {
+                udp[key] = 0;
+                OnSend(pid, addr.ToString(), port, waiting + size);
+            }
+            if (Environment.TickCount64 - udpFlushed > 1000)
+                FlushUdp();
+        }
+    }
+
+    /// <summary>Counts what is still waiting. Also called from the guard's loop, for the last packets.</summary>
+    internal void FlushUdp()
+    {
+        lock (gate)
+        {
+            udpFlushed = Environment.TickCount64;
+            if (udp.Count == 0)
+                return;
+            var waiting = udp.Where(kv => kv.Value > 0).ToList();
+            udp.Clear();
+            foreach (var ((pid, addr, port), bytes) in waiting)
+                OnSend(pid, addr.ToString(), port, bytes);
+        }
+    }
 
     internal void OnSend(int pid, string addr, int port, int size)
     {

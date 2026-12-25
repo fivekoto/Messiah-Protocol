@@ -34,6 +34,27 @@ internal static class Native
         finally { CloseHandle(h); }
     }
 
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int size, out int needed);
+
+    /// <summary>Does the process run with administrator rights (after the Windows prompt)? When unsure: no.</summary>
+    public static bool Elevated(int pid)
+    {
+        var h = OpenProcess(ProcessQueryLimited, false, pid);
+        if (h == IntPtr.Zero)
+            return false;
+        try
+        {
+            if (!OpenProcessToken(h, 0x8 /* query */, out var token))
+                return false;
+            try { return GetTokenInformation(token, 20 /* elevation */, out var on, sizeof(int), out _) && on != 0; }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(h); }
+    }
+
     public static bool Kill(int pid)
     {
         var h = OpenProcess(ProcessTerminate, false, pid);

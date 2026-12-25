@@ -15,6 +15,7 @@ namespace Messiah.Core;
 internal sealed class Api
 {
     public const string PipeName = "Messiah.Core";
+    private static readonly string ConfirmExe = Path.Combine(Updater.InstallDir, @"Core\Messiah.Core.exe");
     public static readonly string WindowExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Messiah\Messiah.exe");
 
     private readonly CoreService core;
@@ -24,12 +25,14 @@ internal sealed class Api
     private readonly IReadOnlyList<Watcher> watchers;
     private readonly Updater updater;
     private readonly Dictionary<string, Func<JsonObject, object?>> ops;
+    private readonly Confirm confirm;
     private DateTime idleAt = DateTime.MinValue;
     private TimeSpan idle;
 
     public Api(CoreService core, Store store, SignalBus bus, EtwMonitor etw, IReadOnlyList<Watcher> watchers, Updater updater)
     {
         this.updater = updater;
+        confirm = new Confirm(store);
         this.core = core;
         this.store = store;
         this.bus = bus;
@@ -77,11 +80,11 @@ internal sealed class Api
             ["setRule"] = SetRule,
             ["guards"] = _ => core.Config.Guards,
             ["addGuard"] = AddGuard,
-            ["removeGuard"] = a => { core.ChangeConfig(c => c.Guards.RemoveAll(g => g.Path.Equals(Str(a, "path"), StringComparison.OrdinalIgnoreCase))); return true; },
+            ["removeGuard"] = RemoveGuard,
             ["pauseGuard"] = PauseGuard,
             ["allowGuard"] = AllowGuard,
             ["disallowGuard"] = a => { core.ChangeConfig(c => c.Guards.Where(g => Same(g.Path, Str(a, "path"))).ToList().ForEach(g => g.Allow.RemoveAll(x => Same(x, Str(a, "image"))))); return true; },
-            ["setGuardKill"] = a => { core.ChangeConfig(c => c.Guards.Where(g => g.Path.Equals(Str(a, "path"), StringComparison.OrdinalIgnoreCase)).ToList().ForEach(g => g.Kill = Bool(a, "kill"))); return true; },
+            ["setGuardKill"] = SetGuardKill,
             ["kill"] = a => Reactions.Kill((int)Long(a, "pid"), store, bus),
             ["block"] = a => Reactions.Block(Str(a, "image"), store, bus),
             ["unblock"] = a => Reactions.Unblock(Long(a, "id"), store, bus),
@@ -241,6 +244,42 @@ internal sealed class Api
         return Path.GetFileName(image);
     }
 
+    private object RemoveGuard(JsonObject a)
+    {
+        var path = Str(a, "path");
+        var gone = 0;
+        core.ChangeConfig(c => gone = c.Guards.RemoveAll(g => Same(g.Path, path)));
+        if (gone > 0)
+            Weaker(T($"Папката {path} вече не е защитена"), T("Програмите пак могат да влизат в нея, без Messiah да каже."), path);
+        return true;
+    }
+
+    private object SetGuardKill(JsonObject a)
+    {
+        var path = Str(a, "path");
+        var kill = Bool(a, "kill");
+        var changed = false;
+        core.ChangeConfig(c =>
+        {
+            foreach (var g in c.Guards.Where(g => Same(g.Path, path) && g.Kill != kill))
+            {
+                g.Kill = kill;
+                changed = true;
+            }
+        });
+        if (changed && !kill)
+            Weaker(T($"Програмите вече не се спират в {path}"), T("Messiah ще каже, ако програма влезе в папката, но няма да я спре."), path);
+        return true;
+    }
+
+    private void Weaker(string title, string what, string path) => bus.Raise(new Signal
+    {
+        Kind = "rule-off", Severity = Severity.Yellow, Title = title, What = what,
+        Why = T("Промяната е потвърдена с права на администратор. Зловредна програма, която ги има, също може да я направи."),
+        Todo = T("Ако ти си го направил, всичко е наред. Ако не — върни защитата от настройките."),
+        Key = $"rule-off|guard|{path.ToLowerInvariant()}|{DateTime.Now:O}",
+    });
+
     private object AddGuard(JsonObject a)
     {
         var path = Path.GetFullPath(Str(a, "path")).TrimEnd('\\');
@@ -379,7 +418,9 @@ internal sealed class Api
         // After an update the window that was running is renamed to Messiah.exe.old-<ticks> by the guard itself
         // (only administrators can write there); it keeps talking until it hands over to the new one.
         var renamed = client.StartsWith(WindowExe + ".old-", StringComparison.OrdinalIgnoreCase) && client[(WindowExe.Length + 5)..].All(char.IsAsciiDigit);
-        if (!client.Equals(WindowExe, StringComparison.OrdinalIgnoreCase) && !renamed)
+        // Started by the window as administrator, to confirm one change: Windows asked you first.
+        var confirms = client.Equals(ConfirmExe, StringComparison.OrdinalIgnoreCase) && Native.Elevated(pid);
+        if (!client.Equals(WindowExe, StringComparison.OrdinalIgnoreCase) && !renamed && !confirms)
         {
             bus.Info(T($"Отказана връзка от {(client.Length > 0 ? client : T("непозната програма"))}: само прозорецът на Messiah говори с пазача."));
             return;
@@ -393,25 +434,41 @@ internal sealed class Api
             catch { return; }
             if (line == null)
                 return;
-            JsonNode? id = null;
-            var lang = "bg";
-            string reply;
-            try
-            {
-                var req = JsonNode.Parse(line)!.AsObject();
-                id = req["id"]?.DeepClone();
-                lang = Speaks(Opt(req, "lang"));
-                var op = req["op"]?.GetValue<string>() ?? "";
-                var args = req["args"] as JsonObject ?? new JsonObject();
-                var data = Handle(op, args);
-                reply = JsonSerializer.Serialize(new { id, ok = true, data }, Out(lang));
-            }
-            catch (Exception ex)
-            {
-                reply = JsonSerializer.Serialize(new { id, ok = false, error = ex.Message }, Out(lang));
-            }
-            try { await writer.WriteLineAsync(reply); }
+            try { await writer.WriteLineAsync(Answer(line, confirms)); }
             catch { return; }
+        }
+    }
+
+    /// <summary>One line in, one line out. confirms: the other side is not the window but the program that confirms changes.</summary>
+    internal string Answer(string line, bool confirms)
+    {
+        JsonNode? id = null;
+        var lang = "bg";
+        try
+        {
+            var req = JsonNode.Parse(line)!.AsObject();
+            id = req["id"]?.DeepClone();
+            var op = req["op"]?.GetValue<string>() ?? "";
+            var args = req["args"] as JsonObject ?? new JsonObject();
+            object? data = true;
+            if (confirms)
+            {
+                if (op != "confirm")
+                    throw new InvalidOperationException(T("Непозната заявка: ") + op);
+                confirm.Allow(Str(args, "ticket"), Handle);
+                return JsonSerializer.Serialize(new { id, ok = true, data }, Out(lang));
+            }
+            lang = Speaks(Opt(req, "lang"));
+            if (confirm.Needed(op, args))
+                // An older window does not know the ticket and only shows the text.
+                return JsonSerializer.Serialize(new { id, ok = false, ticket = confirm.Ask(op, args),
+                    error = T("Тази промяна отслабва защитата и иска потвърждение от администратор. Затвори Messiah и го отвори отново.") }, Out(lang));
+            data = op == "confirmed" ? confirm.Result(Str(args, "ticket")) : Handle(op, args);
+            return JsonSerializer.Serialize(new { id, ok = true, data }, Out(lang));
+        }
+        catch (Exception ex)
+        {
+            return JsonSerializer.Serialize(new { id, ok = false, error = ex.Message }, Out(lang));
         }
     }
 }

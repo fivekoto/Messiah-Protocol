@@ -267,8 +267,8 @@ New USB devices
 A new flash drive, keyboard or network card was plugged in.
 Messiah беше спрян
 Messiah was stopped
-Пазачът е бил спрян, докато Windows работи.
-The guard was stopped while Windows was running.
+Пазачът или наблюдението му е било спряно, докато Windows работи.
+The guard or its watching was stopped while Windows was running.
 Изключено правило
 Rule turned off
 Някое правило е изключено в настройките.
@@ -1329,6 +1329,46 @@ MCP е изключен в Messiah или низът (MESSIAH_MCP_TOKEN) е гр
 MCP is off in Messiah or the token (MESSIAH_MCP_TOKEN) is wrong. See Settings → Advisor.
 Няма такъв инструмент: 
 There is no such tool: 
+
+# --- core/CoreService.cs, core/Confirm.cs, core/Api.cs
+Наблюдението не може да започне
+Watching cannot start
+Някой спря наблюдението на Messiah
+Someone stopped Messiah's watching
+Windows не пусна потока от събития: {0}. Messiah опитва отново на всеки няколко секунди.
+Windows did not start the event stream: {0}. Messiah tries again every few seconds.
+Messiah работи, но повече от минута не получи нито едно събитие от Windows. Пускам наблюдението отново.
+Messiah is running, but for more than a minute not one event came from Windows. Watching is being started again.
+Потокът от събития на Windows, през който Messiah следи програмите, беше спрян отвън. Пускам го отново след няколко секунди.
+The Windows event stream Messiah watches programs through was stopped from outside. It is being started again in a few seconds.
+Докато няма събития, Messiah не вижда какво правят програмите с файловете и мрежата.
+While there are no events, Messiah does not see what programs do with files and the network.
+За това трябват права на администратор. Зловредните програми спират наблюдението, за да не се види какво правят; каквото е станало междувременно, не е записано.
+This takes administrator rights. Malware stops the watching so that nobody sees what it does; whatever happened meanwhile was not recorded.
+Рестартирай компютъра. Ако се повтаря, виж дали друга програма за наблюдение не пречи.
+Restart the computer. If it happens again, see whether another monitoring program is in the way.
+Ако не си го спрял ти (например с програма за диагностика), виж какво е тръгнало по това време и провери компютъра.
+If you did not stop it (with a diagnostics program, for example), see what started around that time and check the computer.
+Твърде много чакащи промени. Опитай след малко.
+Too many changes are waiting. Try again in a moment.
+Няма такава чакаща промяна.
+There is no such change waiting.
+Не е променено: промяната не беше потвърдена.
+Not changed: the change was not confirmed.
+Тази промяна отслабва защитата и иска потвърждение от администратор. Затвори Messiah и го отвори отново.
+This change weakens the protection and needs an administrator to confirm it. Close Messiah and open it again.
+Папката {0} вече не е защитена
+The folder {0} is no longer guarded
+Програмите пак могат да влизат в нея, без Messiah да каже.
+Programs can enter it again without Messiah saying so.
+Програмите вече не се спират в {0}
+Programs are no longer stopped in {0}
+Messiah ще каже, ако програма влезе в папката, но няма да я спре.
+Messiah will tell you if a program enters the folder, but will not stop it.
+Промяната е потвърдена с права на администратор. Зловредна програма, която ги има, също може да я направи.
+The change was confirmed with administrator rights. Malware that has them can make it too.
+Ако ти си го направил, всичко е наред. Ако не — върни защитата от настройките.
+If you did it, all is well. If not, bring the protection back in the settings.
 
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка

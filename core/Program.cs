@@ -5,6 +5,7 @@
 //   Messiah.Core.exe signals [N]     show the last N signals (default 30)
 //   Messiah.Core.exe stories [N]     show the last N process stories (default 10)
 //   Messiah.Core.exe normal <id>     "this is normal" for signal #id
+//   Messiah.Core.exe confirm <number>  what the window runs (as administrator) to confirm a change that weakens protection
 //   Messiah.Core.exe rules           every rule, on or off
 //   Messiah.Core.exe verify <folder> check a downloaded release (manifest.json, manifest.sig and the zip)
 //   Messiah.Core.exe agent-files <folder>  check CLAUDE.md, AGENTS.md, agent settings and MCP lists in a folder
@@ -59,6 +60,8 @@ internal static class Program
             return AgentFiles.Scan(args[1]);
         if (args.Length == 2 && args[0] == "verify")
             return Updater.VerifyFolder(args[1]);
+        if (args.Length == 2 && args[0] == "confirm")
+            return Confirm.Run(args[1]);
         if (args.Length == 2 && args[0] == "--apply")
             return Updater.Apply(args[1]);
 

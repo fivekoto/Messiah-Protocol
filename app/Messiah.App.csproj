@@ -17,6 +17,8 @@
     <!-- It sits by the clock all day: small memory over speed. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
+    <!-- No code from outside at start (DOTNET_STARTUP_HOOKS). -->
+    <StartupHookSupport>false</StartupHookSupport>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
   </PropertyGroup>
   <ItemGroup>

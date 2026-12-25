@@ -160,6 +160,80 @@ try
     var own = new Guard(() => new Config { GuardAllow = { "mytool.exe" } });
     Check("a name you added yourself still works", own.Allowed(new Proc { Image = @"D:\tools\mytool.exe" }));
 
+    // --- UDP ---
+    var ip1 = System.Net.IPAddress.Parse(Out1);
+    With((e, count) =>
+    {
+        var p = Start(e, 0, @"C:\Apps\app.exe");
+        for (var i = 0; i < 1000; i++) e.OnUdp(p, ip1, 443, 1200);
+        e.Read(p, docs + "a.txt");
+        e.FlushUdp();
+        Check("UDP sent before the read is no leak", count("leak", Severity.Yellow) + count("leak", Severity.Red) == 0 && e.Find(p)!.TreeSent == 1_200_000);
+        for (var i = 0; i < 200; i++) e.OnUdp(p, ip1, 443, 1200);
+        e.FlushUdp();
+        Check("UDP sent after it is", count("leak", Severity.Yellow) == 1);
+        Check("every packet is counted once", e.Find(p)!.TreeSent == 1_440_000);
+        Check("far fewer steps than packets", e.NetEvents < 100);
+        var q = Start(e, 0, @"C:\Apps\other.exe");
+        for (var i = 0; i < 3; i++) e.Read(q, docs + i + ".txt");
+        for (var i = 0; i < 100; i++) e.OnUdp(q, ip1, 443, 1200);
+        e.Stopped(q, DateTime.Now);
+        Check("the last packets of a program that ended count too", count("leak", Severity.Red) == 1);
+        var home = Start(e, 0, @"C:\Apps\home.exe");
+        e.OnUdp(home, System.Net.IPAddress.Parse("239.255.255.250"), 1900, 5000);
+        Check("calls to everyone on the home network are not sending out", e.Find(home)!.TreeSent == 0);
+        e.Gone(x => x != p);
+        Check("after a gap, ended programs are let go", e.Find(p) is null or { End: not null } && e.Find(home) is { End: null });
+    });
+    foreach (var x in new[] { "224.0.0.251", "239.1.2.3", "255.255.255.255", "ff02::fb", "::ffff:192.168.1.5", "172.20.1.1" })
+        Check($"{x} is local", Rules.IsLocalAddress(x));
+    foreach (var x in new[] { "223.5.5.5", "240.0.0.1", "8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8", "172.40.1.1" })
+        Check($"{x} is not", !Rules.IsLocalAddress(x));
+
+    // --- Watching that was cut ---
+    var quiet = new Silence();
+    long clock = 0;
+    bool Look(long events, bool running = true) => quiet.Look(events, running, clock += 10_000);
+    var told = 0;
+    for (var i = 0; i < 100; i++) if (Look(i)) told++;
+    Check("a stream with events is alive", told == 0);
+    for (var i = 0; i < 11; i++) if (Look(99)) told++;
+    Check("a stream gone quiet is told once", told == 1);
+    for (var i = 0; i < 100; i++) if (Look(99, running: false)) told++;
+    Check("not while it is being started again", told == 1);
+    quiet.Look(5, true, clock);
+    clock += 8 * 3_600_000;
+    Check("a computer that slept is not a cut stream", !Look(5) && !Look(6));
+
+    // --- Changes that weaken the protection ---
+    var core = new CoreService(new Options(NoEtw: true));
+    System.Text.Json.Nodes.JsonObject Send(string op, object args, bool confirms = false) => System.Text.Json.Nodes.JsonNode.Parse(core.Api.Answer(
+        System.Text.Json.JsonSerializer.Serialize(new { id = 1, op, lang = "en", args }), confirms))!.AsObject();
+    bool Ok(System.Text.Json.Nodes.JsonObject r) => (bool)r["ok"]!;
+    bool RuleOn() => !Config.Load().RulesOff.Contains("sweep");
+    var off = Send("setRule", new { kind = "sweep", on = false });
+    var ticket = (string?)off["ticket"];
+    Check("turning a rule off waits", !Ok(off) && ticket != null && RuleOn());
+    Check("the window cannot confirm it itself", !Ok(Send("confirm", new { ticket })) && RuleOn());
+    Check("the confirming program can do nothing else", !Ok(Send("setRule", new { kind = "sweep", on = false }, true)) && RuleOn());
+    Check("a wrong number changes nothing", !Ok(Send("confirm", new { ticket = "00" }, true)) && RuleOn());
+    Check("confirmed, it is done", Ok(Send("confirm", new { ticket }, true)) && !RuleOn());
+    Check("and the window hears it", Ok(Send("confirmed", new { ticket })));
+    Check("turning it on needs nobody", Ok(Send("setRule", new { kind = "sweep", on = true })) && RuleOn());
+    Check("a number works once", !Ok(Send("confirm", new { ticket }, true)) && RuleOn());
+    var no = (string?)Send("setRule", new { kind = "sweep", on = false })["ticket"];
+    Check("answered No: nothing changes, and it is said", ((string?)Send("confirmed", new { ticket = no })["error"])?.StartsWith("Not changed") == true && RuleOn());
+    Check("and that number is gone", !Ok(Send("confirm", new { ticket = no }, true)) && RuleOn());
+    var folder = Path.Combine(temp, "guarded");
+    Directory.CreateDirectory(folder);
+    Check("guarding a folder needs nobody", Ok(Send("addGuard", new { path = folder, kill = true })));
+    foreach (var (op, with) in new (string, object)[] { ("removeGuard", new { path = folder }), ("pauseGuard", new { path = folder, minutes = 10 }), ("pauseGuard", new { path = folder, minutes = 0 }),
+        ("setGuardKill", new { path = folder, kill = false }), ("allowGuard", new { path = folder, image = @"C:\Apps\a.exe" }), ("unblock", new { id = 1 }), ("startup.off", new { key = "service|x" }) })
+        Check($"{op} waits", Send(op, with)["ticket"] != null);
+    Check("resuming and stopping programs do not", Ok(Send("pauseGuard", new { path = folder, minutes = -1 })) && Ok(Send("setGuardKill", new { path = folder, kill = true })));
+    Check("your own start-up entry does not", Send("startup.off", new { key = @"run|S-1-5-21-1-2-3-1001\Software\x|none" })["ticket"] == null);
+    core.Dispose();
+
     // --- The two languages ---
     static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
     Texts.Run(Check, Here());

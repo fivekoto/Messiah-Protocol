@@ -65,8 +65,9 @@ things down quietly; after that it raises only what is different.
 <p align="center"><img src="docs/images/how-it-works.svg" alt="Windows events go to the guard, the guard raises a signal, you decide" width="100%"></p>
 
 - 🛡️ **The guard** (`core/`, `Messiah.Core.exe`) is a Windows service. It listens to the kernel's own event stream (ETW:
-  processes, files, network) and to a few system settings, and keeps its findings in `C:\ProgramData\Messiah`. Only
-  administrators can change its settings.
+  processes, files, network) and to a few system settings, and keeps its findings in `C:\ProgramData\Messiah`. Any
+  change that weakens the protection (turning a rule off, pausing or removing a guarded folder, letting a program in,
+  lifting a block) needs administrator rights: Windows asks you first.
 - 🪟 **The window** (`app/`, `Messiah.exe`) sits by the clock. It shows the signals, the story of each program, the
   devices on your network and what Windows does in the background. It talks to the guard over a local named pipe
   that answers only the installed window.

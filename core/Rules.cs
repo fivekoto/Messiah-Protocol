@@ -266,7 +266,11 @@ internal static class Rules
         People.IsPersonal(path) && !NotPersonal.Any(n => path.Contains(n, StringComparison.OrdinalIgnoreCase)) &&
         !ProgramFiles.Contains(Path.GetExtension(path));
 
+    /// <summary>This computer, the home network, or a call to everyone on it (multicast, broadcast).</summary>
     public static bool IsLocalAddress(string addr) =>
+        addr.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase) ? IsLocalAddress(addr[7..]) :
+        addr is "255.255.255.255" or "0.0.0.0" or "::" || addr.StartsWith("ff", StringComparison.OrdinalIgnoreCase) ||
+        (addr.IndexOf('.') == 3 && int.TryParse(addr.AsSpan(0, 3), out var first) && first is >= 224 and <= 239) ||
         addr.StartsWith("127.") || addr == "::1" || addr.StartsWith("10.") || addr.StartsWith("192.168.") ||
         addr.StartsWith("169.254.") || addr.StartsWith("fe80", StringComparison.OrdinalIgnoreCase) ||
         addr.StartsWith("fc", StringComparison.OrdinalIgnoreCase) || addr.StartsWith("fd", StringComparison.OrdinalIgnoreCase) ||

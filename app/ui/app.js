@@ -914,7 +914,7 @@ async function tabGuards(box) {
         el("span", { class: "muted small", text: state }),
         allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null),
       el("div", { class: "guard-actions" },
-        el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: e => call("setGuardKill", { path: g.path, kill: e.target.checked }).catch(fail) }), t("guards.kill")),
+        el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: async e => { try { await call("setGuardKill", { path: g.path, kill: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; fail(err); } } }), t("guards.kill")),
         el("div", { class: "row" },
           paused ? btn("primary", "folderLock", t("guards.resume"), () => run("pauseGuard", { path: g.path, minutes: -1 })) : pause,
           btn("", "check", t("guards.allow"), async () => {
