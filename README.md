@@ -114,9 +114,9 @@ Keys are stored encrypted for your Windows user (DPAPI).
 Running a newer installer over an installed Messiah updates it; data and settings stay.
 
 > [!TIP]
-> Releases are built by GitHub from this repository's source and code-signed through SignPath (see the
-> [Code signing policy](#code-signing-policy)). Until the first signed release, Windows SmartScreen may say "Windows
-> protected your PC": choose **More info → Run anyway**.
+> Messiah has no Windows code-signing certificate yet, so Windows says "unknown publisher" and SmartScreen may say
+> "Windows protected your PC": choose **More info → Run anyway**. Download it only from this page. What protects the
+> contents meanwhile is described under [Code signing](#code-signing-policy).
 
 **Requirements:** Windows 10 or 11, 64-bit, and the Microsoft Edge WebView2 Runtime (already part of Windows 11).
 
@@ -200,10 +200,10 @@ powershell -ExecutionPolicy Bypass -File Release.ps1 -Version 2.1.0 -Key E:\mess
 ```
 
 `Release.ps1` sets the version, commits and tags it and pushes. GitHub then builds the release from that tag
-([`.github/workflows/release.yml`](.github/workflows/release.yml)), has SignPath sign `Messiah.exe` and
-`Messiah.Core.exe`, and puts the zip and `manifest.json` in a draft release. `Release.ps1` downloads them, checks every
+([`.github/workflows/release.yml`](.github/workflows/release.yml)) and puts the zip and `manifest.json` in a draft release. `Release.ps1` downloads them, checks every
 file against the manifest and signs `manifest.json` with the release key on the maintainer's computer; only
-`manifest.sig` goes to GitHub. GitHub checks it, builds the installer, has SignPath sign it and publishes the release.
+`manifest.sig` goes to GitHub. GitHub checks it, builds the installer and publishes the release.
+The workflow can also have the programs code-signed through SignPath; without its settings that step is skipped.
 The notes are `dist\notes-<version>.md` if it exists, otherwise the commit titles since the last release. `-Local`
 builds, signs and checks everything on this computer and publishes nothing.
 
@@ -211,20 +211,18 @@ builds, signs and checks everything on this computer and publishes nothing.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
+Messiah's programs do **not** have a Windows code signature (Authenticode) yet: such a certificate is given to a
+verified person or organisation, and the project does not have one so far. What there is today:
 
-- The signed programs (`Messiah.exe`, `Messiah.Core.exe`, `Messiah-Setup-<version>.exe`) are built by GitHub Actions
-  from this repository's source, by the workflow in `.github/workflows/release.yml`. Nothing built elsewhere is signed.
-- Committers and reviewers: [fivekoto](https://github.com/fivekoto). Changes from anyone else come as pull requests
-  and are reviewed before they are merged.
-- Approvers: [fivekoto](https://github.com/fivekoto). Every signing request is approved by hand.
-- Privacy: this program will not transfer any information to other networked systems unless specifically requested
-  by the user or the person installing or operating it. What it contacts on its own, and how to turn each off, is
-  listed under [Privacy](#-privacy).
-
-Besides the code signature, every release's `manifest.json` is signed with Messiah's own release key, and Messiah
-installs and updates only what that signature covers (see [Updates and signatures](#-updates-and-signatures)).
+- **Built in the open.** `Messiah.exe`, `Messiah.Core.exe` and `Messiah-Setup-<version>.exe` are built by GitHub Actions
+  from this repository's source, by the workflow in `.github/workflows/release.yml`.
+- **Signed with Messiah's own key.** Every release's `manifest.json` is signed with a release key kept off GitHub.
+  Messiah installs and updates only what that signature covers (see
+  [Updates and signatures](#-updates-and-signatures)). Windows does not know this key, so it still says "unknown
+  publisher".
+- **Reviewed.** Committer, reviewer and release approver: [fivekoto](https://github.com/fivekoto). Changes from anyone
+  else come as pull requests and are reviewed before they are merged.
+- **Private.** What Messiah contacts on its own, and how to turn each off, is listed under [Privacy](#-privacy).
 
 ## 📜 License and security
 
