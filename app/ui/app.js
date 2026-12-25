@@ -1339,6 +1339,15 @@ const Check = {
     const need = (what, ok) => { if (!ok) this.errors.push(this.step + ": " + what); };
     need("no programs in the picture", document.querySelector(".live-node"));
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
+    const marked = document.querySelector(".live-node.wait .count:not([hidden])")?.closest(".live-node");
+    need("a program with signals not looked at is not marked", marked);
+    if (marked) {
+      await this.go("status marked", () => marked.click());
+      for (let i = 0; i < 60 && marked.classList.contains("wait"); i++) await new Promise(r => setTimeout(r, 50));
+      need("still marked after it was opened", !marked.classList.contains("wait"));
+      need("its signals are gone from the panel", document.querySelector(".live-wait li"));
+      marked.click();
+    }
     need("nothing said about today", document.querySelector(".live-today .day-line.calm"));
     const did = document.querySelector(".day-row"); // none just after midnight
     if (did) {
@@ -1353,8 +1362,6 @@ const Check = {
     for (let i = 0; i < 40 && !document.querySelector(".live-note")?.textContent; i++) await new Promise(r => setTimeout(r, 50));
     need("what it did with your files is not said", document.querySelector(".live-note")?.textContent && ![...document.querySelectorAll(".live-facts dd")].some(d => /^[…–]?$/.test(d.textContent)));
     need("two programs with one file name look the same", [...document.querySelectorAll(".live-node span")].filter(s => /^python\.exe · /.test(s.textContent)).length === 2);
-    const waits = () => document.querySelector(".live-node.wait .count:not([hidden])");
-    need("a program with signals not looked at is not marked", waits());
     const other = [...document.querySelectorAll(".live-node:not(.on)")].pop(), card = document.querySelector(".live-tip");
     other.dispatchEvent(new PointerEvent("pointerenter"));
     for (let i = 0; i < 60 && (card.hidden || /…/.test(card.textContent)); i++) await new Promise(r => setTimeout(r, 50));

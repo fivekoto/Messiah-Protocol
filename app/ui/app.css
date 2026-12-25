@@ -560,7 +560,6 @@ button.sort.on { color: var(--ink); }
 .live.move-less .live-node.wait.red::after { animation-duration: 4s; }
 .live.move-none .live-node.wait.red::after { animation: none; opacity: 0; }
 .live-wait:not(:empty) { margin-top: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.live-wait .btn { margin-top: 12px; }
 .live-node.dim { opacity: .3; }
 .live-node.yellow .face { border-color: var(--yellow); background: var(--yellow-soft); color: var(--yellow); }
 .live-node.red .face { border-color: var(--red); background: var(--red-soft); color: var(--red); }
@@ -599,7 +598,6 @@ button.sort.on { color: var(--ink); }
 .live-today .new .day-state { font-weight: 700; }
 .day-more:not(:empty) { padding: 0 6px 12px 40px; }
 .day-more .live-feed { margin: 2px 0 10px; }
-.day-more .seen { opacity: .65; }
 .day-line { display: flex; align-items: center; gap: 12px; padding: 5px 6px; font-size: 14px; }
 .day-line .ico { width: 18px; height: 18px; flex: none; }
 .day-line.calm .ico { color: var(--green); }

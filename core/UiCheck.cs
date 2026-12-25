@@ -41,7 +41,15 @@ internal static class UiCheck
             Seed(core);
             Console.SetOut(output);
             // Every page in both languages.
-            return Math.Max(Serve(core, uiDir, edge, temp, "bg"), Serve(core, uiDir, edge, temp, "en"));
+            var bg = Serve(core, uiDir, edge, temp, "bg");
+            // The first round has looked at everything; the second needs something new to look at.
+            var program = "python.exe";
+            core.Store.AddSignal(new Signal
+            {
+                Time = DateTime.Now, Kind = "leak", Severity = Severity.Red, Title = T($"{program} изнася данни"), What = "", Why = "", Todo = "",
+                Key = "leak|again", Process = program, Image = @"C:\Test\" + program,
+            }, false);
+            return Math.Max(bg, Serve(core, uiDir, edge, temp, "en"));
         }
         finally
         {

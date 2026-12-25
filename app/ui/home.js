@@ -444,27 +444,29 @@ const Home = {
           btn("quiet", "check", t("live.later"), () => { hushed = Math.max(...alerts.map(a => a.id)); panel = ""; shownAlert = 0; feedPanel(); })));
     }
 
-    // In the panel of a program: what waits there, equal ones together, and one button for "I have seen them".
+    // Equal signals together, every one of them named: what is shown here counts as seen.
+    function together(all) {
+      const same = new Map();
+      for (const s of all) { const k = s.severity + s.title; if (same.has(k)) same.get(k).n++; else same.set(k, { s, n: 1 }); }
+      return el("ul", { class: "live-feed all" }, [...same.values()].map(g => el("li", { class: sevClass(g.s) },
+        el("button", { class: "live-link", onclick: () => openSignal(g.s.id) }, g.s.title + (g.n > 1 ? " ×" + g.n : ""), el("span", { class: "muted small", text: " · " + when(g.s.ts) })))));
+    }
+    async function lookedAt(op, args) {
+      try { await call(op, args); await loadStatus(); await poll(true); } catch (e) { fail(e); }
+    }
+    // In the panel of a program: what waits there. Opening it is looking at it; what comes in later, while nobody
+    // may be at the computer, is added but waits until the program is pressed again.
     let waitBox = null, waitShown = "";
-    async function waiting(n) {
+    async function waiting(n, opened) {
       const box = waitBox, w = n.wait, now = w ? w.id + ":" + waitCount(w) : "";
       if (!box || now === waitShown) return;
       waitShown = now;
-      if (!w) return box.replaceChildren();
+      if (!w) return; // seen: the lines stay while the panel is open
       let all;
       try { all = await call("waiting", { keys: n.p.keys }); } catch { waitShown = ""; return; }
       if (waitBox !== box || !all.length) return;
-      const same = new Map();
-      for (const s of all) { const k = s.severity + s.title; if (same.has(k)) same.get(k).n++; else same.set(k, { s, n: 1 }); }
-      const groups = [...same.values()], upTo = Math.max(...all.map(s => s.id));
-      box.replaceChildren(...[
-        el("div", { class: "tag " + sevClass(all[0]) }, icon("bell"), t("live.wait", { n: all.length })),
-        el("ul", { class: "live-feed all" }, groups.slice(0, 4).map(g => el("li", { class: sevClass(g.s) },
-          el("button", { class: "live-link", onclick: () => openSignal(g.s.id) }, g.s.title + (g.n > 1 ? " ×" + g.n : ""), el("br"), el("span", { class: "muted small", text: when(g.s.ts) }))))),
-        groups.length > 4 && el("p", { class: "muted small", text: t("live.wait.kinds", { n: groups.length - 4 }) }),
-        btn("", "check", t("live.wait.seen", { n: all.length }), async () => {
-          try { await call("ackProgram", { keys: n.p.keys, upTo }); await loadStatus(); headline(); await poll(true); } catch (e) { fail(e); }
-        })].filter(Boolean));
+      box.replaceChildren(el("div", { class: "tag " + sevClass(all[0]) }, icon("bell"), t("live.wait", { n: all.length })), together(all));
+      if (opened) lookedAt("ackProgram", { keys: n.p.keys, upTo: Math.max(...all.map(s => s.id)) });
     }
 
     async function choose(n) {
@@ -488,7 +490,7 @@ const Home = {
             ? btn("", "globe", t("live.unblock"), async () => { try { await call("unblock", { id: p.blocked }); } catch (e) { fail(e); } await poll(true); if (chosen === n) choose(n); })
             : btn("", "ban", t("act.block"), async () => { await blockProgram(p.image, p.name); await poll(true); if (chosen === n) choose(n); })),
           btn("quiet", "check", t("act.close"), () => choose(null))));
-      waitShown = ""; waiting(n);
+      waitShown = ""; waiting(n, true);
       call("touched", { id: p.id }).then(d => {
         const some = (n, dd) => { dd.textContent = n ? t("live.files.n", { n }) : t(d.uncounted ? "live.files.reader" : "live.files.none"); };
         some(d.personal, files); some(d.secrets, secrets);
@@ -516,7 +518,7 @@ const Home = {
 
     // --- The day ---
     // --- What happened today, by program ---
-    let dayKey = "", dayOpen = null, dayAll = false;
+    let dayKey = "", dayOpen = null, dayAll = false, dayOrder = [];
     const FEW = 5;
     // "python.exe" is already said in front, so the title goes on without it.
     function said(g) {
@@ -530,7 +532,10 @@ const Home = {
       const k = JSON.stringify([dayData, dayAll, dayOpen, older, new Date().getHours(), Math.floor(new Date().getMinutes() / 5)]);
       if (k === dayKey) return;
       dayKey = k;
-      const had = today.contains(document.activeElement) ? document.activeElement.dataset.k : null, groups = dayData.groups;
+      const had = today.contains(document.activeElement) ? document.activeElement.dataset.k : null, groups = [...dayData.groups];
+      // An open line stays where it is, though it has just been seen.
+      if (dayOpen != null) groups.sort((a, b) => dayOrder.indexOf(a.key) - dayOrder.indexOf(b.key));
+      dayOrder = groups.map(g => g.key);
       const shown = dayAll ? groups : groups.filter((g, i) => i < FEW || g.key === dayOpen);
       const line = (cls, name, ...what) => el("div", { class: "day-line muted " + cls }, icon(name), el("span", null, ...what));
       today.replaceChildren(...[
@@ -538,7 +543,7 @@ const Home = {
           const open = g.key === dayOpen, more = el("div", { class: "day-more" });
           if (open) fillDay(g, more);
           return el("li", { class: (g.severity === 2 ? "red" : "yellow") + (g.new ? " new" : "") },
-            el("button", { class: "day-row", "data-k": g.key, "aria-expanded": open ? "true" : "false", onclick: () => { dayOpen = open ? null : g.key; drawDay(); } },
+            el("button", { class: "day-row", "data-k": g.key, "aria-expanded": open ? "true" : "false", onclick: () => { dayOpen = open ? null : g.key; drawDay(); if (!open && g.new) lookedAt("ackDay", { key: g.key, upTo: g.id }); } },
               kindIcon(g.kind),
               el("span", { class: "day-text" }, g.name && el("strong", { text: g.label || g.name }), " " + said(g) + (g.same > 1 ? " ×" + g.same : ""),
                 g.others > 0 && el("span", { class: "muted", text: " " + t(g.others === 1 ? "live.day.other1" : "live.day.others", { n: g.others }) })),
@@ -555,14 +560,7 @@ const Home = {
     async function fillDay(g, box) {
       let all;
       try { all = await call("dayOf", { key: g.key }); } catch (e) { return fail(e); }
-      const upTo = Math.max(0, ...all.map(s => s.id)), unseen = all.filter(s => !s.acked).length;
-      box.replaceChildren(...[
-        el("ul", { class: "live-feed all" }, all.slice(0, 12).map(s => el("li", { class: sevClass(s) + (s.acked ? " seen" : "") },
-          el("button", { class: "live-link", onclick: () => openSignal(s.id) }, s.title, el("span", { class: "muted small", text: " · " + when(s.ts) }))))),
-        all.length > 12 && el("p", { class: "muted small", text: t("live.day.moreOf", { n: all.length - 12 }) }),
-        unseen > 0 && btn("", "check", t("live.wait.seen", { n: unseen }), async () => {
-          try { await call("ackDay", { key: g.key, upTo }); await loadStatus(); await poll(true); } catch (e) { fail(e); }
-        })].filter(Boolean));
+      box.replaceChildren(together(all));
     }
 
     let hoursKey = "";
