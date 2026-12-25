@@ -567,36 +567,79 @@ internal sealed class DnsWatcher : Watcher
     public DnsWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "dns";
 
+    // 2: each server once, without the number Windows gives the network card (fe80::1%12).
+    protected override int Form => 2;
+    // Wi-Fi that went away and came back with the same servers is not news.
+    protected override bool Remember => true;
+
+    /// <summary>What a network had before some of it went missing. After a reconnect the servers come one by one.</summary>
+    private readonly Dictionary<string, string> had = new();
+    private HashSet<string> routers = new();
+
     protected override Dictionary<string, string> Look()
     {
         var look = new Dictionary<string, string>();
+        var gateways = new HashSet<string>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                 continue;
-            var servers = nic.GetIPProperties().DnsAddresses
-                .Where(a => !a.IsIPv6SiteLocal && !a.ToString().StartsWith("fec0:", StringComparison.OrdinalIgnoreCase))
-                .Select(a => a.ToString()).OrderBy(a => a).ToList();
-            if (servers.Count > 0)
-                look[nic.Name] = string.Join(", ", servers);
+            var ip = nic.GetIPProperties();
+            foreach (var g in ip.GatewayAddresses)
+                gateways.Add(Plain(g.Address));
+            var servers = Servers(ip.DnsAddresses
+                .Where(a => !a.IsIPv6SiteLocal && !a.ToString().StartsWith("fec0:", StringComparison.OrdinalIgnoreCase)));
+            if (servers.Length > 0)
+                look[nic.Name] = servers;
         }
+        routers = gateways;
         return look;
     }
+
+    private static string Plain(System.Net.IPAddress a) =>
+        a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? new System.Net.IPAddress(a.GetAddressBytes()).ToString() : a.ToString();
+
+    /// <summary>The servers in one line that stays the same whatever order Windows lists them in, and how many times.</summary>
+    internal static string Servers(IEnumerable<System.Net.IPAddress> addresses) =>
+        string.Join(", ", addresses.Select(Plain).Distinct().OrderBy(a => a, StringComparer.Ordinal));
+
+    /// <summary>The servers that were not there before. A server that only went missing is not a new one.</summary>
+    internal List<string> New(string network, string before, string after)
+    {
+        var known = had.GetValueOrDefault(network) ?? before;
+        var fresh = after.Split(", ").Except(known.Split(", ")).ToList();
+        if (fresh.Count == 0)
+            had[network] = known;
+        else
+            had.Remove(network);
+        return fresh;
+    }
+
+    private string Describe(string servers) => string.Join("\n", servers.Split(", ").Select(s => "• " + s + " – " +
+        (routers.Contains(s) ? T("твоят рутер") : Rules.IsLocalAddress(s) ? T("устройство в твоята мрежа")
+            : Known.Contains(s) ? T("известен обществен DNS") : T("непознат сървър в интернет"))));
 
     protected override void Added(string key, string value) => Changed(key, "", value);
 
     protected override void Changed(string key, string before, string after)
     {
-        var strange = after.Split(", ").Where(s => !Known.Contains(s) && !Rules.IsLocalAddress(s)).ToList();
+        if (before.StartsWith('#'))
+            before = ""; // a very long list is remembered only as a mark
+        var old = had.GetValueOrDefault(key) ?? before;
+        var fresh = New(key, before, after);
+        if (fresh.Count == 0)
+            return;
+        var strange = fresh.Any(s => !Known.Contains(s) && !Rules.IsLocalAddress(s));
         Bus.Raise(new Signal
         {
-            Kind = "dns", Severity = strange.Count > 0 ? Severity.Red : Severity.Yellow, Learnable = strange.Count == 0,
-            Title = strange.Count > 0 ? T("DNS сочи към непознат сървър") : T("Сменен DNS"),
-            What = T($"Мрежата „{key}“ ползва DNS {after}") + (before.Length > 0 ? T($" (беше {before}).") : "."),
-            Why = T("DNS превежда имената на сайтовете в адреси. Подменен DNS може да те прати на фалшив сайт."),
-            Todo = strange.Count > 0
+            Kind = "dns", Severity = strange ? Severity.Red : Severity.Yellow, Learnable = !strange,
+            Title = strange ? T("DNS сочи към непознат сървър") : T("Сменен DNS"),
+            What = T($"Мрежата „{key}“ вече пита друг сървър къде се намират сайтовете.") +
+                   T("\nСега:\n") + Describe(after) + (old.Length > 0 ? T("\nПреди:\n") + Describe(old) : ""),
+            Why = T("DNS е указателят на интернет: казва на компютъра адреса на всеки сайт. Подменен DNS може да те прати на фалшив сайт."),
+            Todo = strange
                 ? T("Ако не си го задал ти, върни автоматичния DNS от настройките на мрежата и провери рутера.")
-                : T("Нормално е при смяна на Wi-Fi мрежа. Ако не си сменял мрежа, провери рутера."),
+                : T("Ако току-що си сменил мрежата или рутера, всичко е наред. Ако не си, провери настройките на рутера."),
             Key = "dns|" + after,
         });
     }

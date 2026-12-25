@@ -1133,16 +1133,26 @@ DNS сочи към непознат сървър
 DNS points to an unknown server
 Сменен DNS
 DNS changed
-Мрежата „{0}“ ползва DNS {1}
-The network “{0}” uses DNS {1}
- (беше {0}).
- (it was {0}).
-DNS превежда имената на сайтовете в адреси. Подменен DNS може да те прати на фалшив сайт.
-DNS turns site names into addresses. A swapped DNS can send you to a fake site.
+Мрежата „{0}“ вече пита друг сървър къде се намират сайтовете.
+The network “{0}” now asks another server where sites are.
+\nСега:\n
+\nNow:\n
+\nПреди:\n
+\nBefore:\n
+твоят рутер
+your router
+устройство в твоята мрежа
+a device on your network
+известен обществен DNS
+a well-known public DNS
+непознат сървър в интернет
+an unknown server on the internet
+DNS е указателят на интернет: казва на компютъра адреса на всеки сайт. Подменен DNS може да те прати на фалшив сайт.
+DNS is the directory of the internet: it tells the computer the address of every site. A swapped DNS can send you to a fake site.
 Ако не си го задал ти, върни автоматичния DNS от настройките на мрежата и провери рутера.
 If you did not set it, go back to automatic DNS in the network settings and check the router.
-Нормално е при смяна на Wi-Fi мрежа. Ако не си сменял мрежа, провери рутера.
-This is normal when you change Wi-Fi networks. If you have not, check the router.
+Ако току-що си сменил мрежата или рутера, всичко е наред. Ако не си, провери настройките на рутера.
+If you just changed the network or the router, all is well. If not, check the router's settings.
 Нов ред във файла hosts
 New line in the hosts file
 {0} вече води към {1}.

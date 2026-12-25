@@ -293,6 +293,19 @@ try
     }
     Check("Windows' own Userinit is not a change to report", AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,") && !AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,C:\x.exe") && AutorunWatcher.IsDefault("Shell", "explorer.exe") && !AutorunWatcher.IsDefault("Shell", @"C:\x\explorer.exe"));
 
+    // --- DNS ---
+    {
+        string Dns(params string[] a) => DnsWatcher.Servers(a.Select(System.Net.IPAddress.Parse));
+        Check("the same server listed twice is one", Dns("192.168.100.1", "fe80::1%12", "fe80::1%12") == Dns("fe80::1%18", "192.168.100.1"));
+        var store = new Store(Path.Combine(temp, "dns.db"));
+        var dns = new DnsWatcher(new SignalBus(store, () => new Config { LearningDays = 0 }));
+        var both = Dns("192.168.100.1", "fe80::1");
+        Check("a server that went missing is not news", dns.New("Wi-Fi", both, "192.168.100.1").Count == 0);
+        Check("nor when it comes back", dns.New("Wi-Fi", "192.168.100.1", both).Count == 0);
+        Check("another one is", dns.New("Wi-Fi", both, Dns("192.168.100.1", "203.0.113.5")).Single() == "203.0.113.5");
+        store.Dispose();
+    }
+
     // --- The two languages ---
     static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
     Texts.Run(Check, Here());
