@@ -94,11 +94,12 @@ internal static class DeviceNames
     /// <summary>Messiah.Core.exe device-names: the devices on the networks you are on now, each asked for its name.</summary>
     public static int List()
     {
-        var neighbours = Native.Neighbours();
-        foreach (var net in Networks.Current())
+        var nets = Networks.Current();
+        Presence.AskEverybody(nets).Wait();
+        foreach (var net in nets)
         {
             Console.WriteLine(net.Name);
-            var here = neighbours.Where(n => n.Index == net.Index && Rules.IsLocalAddress(n.Ip)).Select(n => (n.Mac, n.Ip)).ToList();
+            var here = Presence.Keys.Where(k => k.StartsWith(net.Name + "|")).Select(k => (Mac: k[(net.Name.Length + 1)..], Presence.Get(k)!.Ip)).ToList();
             Learn(here);
             foreach (var (mac, ip) in here)
             {
@@ -174,6 +175,7 @@ internal static class DeviceNames
                 name = name[..^end.Length];
         // Marks that hide or turn text around could make one device look like another.
         name = new string(name.Where(c => !char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format).ToArray()).Trim();
+        name = Regex.Replace(name, @"(?<=\w)[-_][0-9A-Fa-f]{16,}$", ""); // a serial number after the name
         if (name.Length == 0 || IPAddress.TryParse(name, out _) || name.Contains("in-addr.arpa", StringComparison.OrdinalIgnoreCase))
             return null;
         return name.Length > 63 ? name[..63] : name;

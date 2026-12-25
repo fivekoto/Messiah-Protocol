@@ -45,6 +45,7 @@ internal sealed class CoreService : BackgroundService
         };
         updater = new Updater(bus, store, () => config);
         DeviceNames.Load(store);
+        Presence.Load(store);
         FileCheck.Start(bus);
         api = new Api(this, store, bus, etw, watchers, updater);
     }

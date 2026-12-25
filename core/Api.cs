@@ -313,11 +313,14 @@ internal sealed class Api
         var since = store.SeenWith("lan|").ToDictionary(r => ((string)r["key"]!)[4..], r => (string?)r["since"]);
         var nets = now.Keys.Select(k => k[..k.LastIndexOf('|')]).Concat(routers.Keys.Where(k => k.StartsWith("router|")).Select(k => k.Split('|')[1])).Distinct().ToList();
         var list = new List<object>();
+        Presence.Sweep();
+        var at = DateTime.Now;
+        var here = Presence.Keys.Where(k => Presence.Here(k, at) && nets.Contains(k[..k.LastIndexOf('|')])).ToDictionary(k => k, k => Presence.Get(k)!.Ip);
         // Names of the devices here now: what is remembered at once, the rest is asked in the background.
-        var looking = DeviceNames.Refresh(now.Where(kv => nets.Contains(kv.Key[..kv.Key.LastIndexOf('|')]))
+        var looking = DeviceNames.Refresh(here
             .Select(kv => (kv.Key[(kv.Key.LastIndexOf('|') + 1)..], kv.Value))
             .Concat(routers.Where(kv => kv.Key.StartsWith("router|")).Select(kv => (kv.Value, kv.Key.Split('|')[2]))), watched: true);
-        foreach (var key in since.Keys.Concat(now.Keys).Distinct())
+        foreach (var key in since.Keys.Concat(here.Keys).Distinct())
         {
             var net = key[..key.LastIndexOf('|')];
             if (!nets.Contains(net))
@@ -326,7 +329,7 @@ internal sealed class Api
             var (name, how, model, kind, given) = DeviceNames.Get(mac);
             list.Add(new
             {
-                Net = net, Mac = mac, Ip = now.GetValueOrDefault(key), Online = now.ContainsKey(key),
+                Net = net, Mac = mac, Ip = here.GetValueOrDefault(key), Online = here.ContainsKey(key), Last = Presence.Get(key)?.At.ToString("O"),
                 Maker = Oui.Maker(mac), Name = name, NameFrom = how, Model = model, Kind = kind, Given = given, Since = since.GetValueOrDefault(key),
                 Normal = store.IsNormal("lan-device|" + key),
             });
@@ -336,7 +339,7 @@ internal sealed class Api
             var p = kv.Key.Split('|');
             return new { Net = p[1], Ip = p[2], Mac = kv.Value, Maker = Oui.Maker(kv.Value), DeviceNames.Get(kv.Value).Model };
         });
-        return new { Networks = nets, Routers = gateways, Devices = list, Looking = looking,
+        return new { Networks = nets, Routers = gateways, Devices = list, Looking = looking || Presence.Looking, Searching = Presence.Looking,
             Usb = DeviceWatcher.Plugs(store).Values.OrderBy(p => p.Left != null).ThenByDescending(p => p.Last)
                 .Select(p => new { p.Name, p.Kind, Here = p.Left == null, First = p.First.ToString("O"), Last = p.Last.ToString("O") }) };
     }

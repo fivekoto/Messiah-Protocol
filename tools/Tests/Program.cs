@@ -379,6 +379,7 @@ try
         Check("the kind is guessed from the words", DeviceNames.KindOf("iPhone-na-Ana", none, "mdns", null) == "phone" && DeviceNames.KindOf("Watch", none, "mdns", null) == "watch" &&
             DeviceNames.KindOf("My-Mac Mac mini (2024)", none, "mdns", null) == "computer" && DeviceNames.KindOf("BRAVIA 4K UR3 KD-55AB1234", none, "mdns", null) == "tv" && DeviceNames.KindOf("x", none, "mdns", null) == null);
         Check("a board number is not shown as a model", DeviceNames.Models("J737AP") == null && DeviceNames.Models("KD-55AB1234") == "KD-55AB1234");
+        Check("a long serial number is left out of the name", DeviceNames.Clean("Robot-0123456789ABCDEF0123456789ABCDEF.local") == "Robot" && DeviceNames.Clean("Living-room-TV") == "Living-room-TV");
         Check("marks that hide text are taken out", DeviceNames.Clean("An\u202Ea\u200B.local") == "Ana");
         var store = new Store(Path.Combine(temp, "names.db"));
         store.SetState("deviceNames", """{"02-00-00-00-00-01":{"Name":"Old","How":"mdns","At":"2026-12-25T00:00:00Z"}}""");
@@ -390,6 +391,22 @@ try
         DeviceNames.Give("02-00-00-00-00-01", " ");
         Check("and can be taken back", DeviceNames.Get("02-00-00-00-00-01") is { Given: null, Name: "Old" });
         store.Dispose();
+    }
+
+    // --- Who is on the network ---
+    using (var store = new Store(Path.Combine(temp, "lan.db")))
+    {
+        Presence.Load(store);
+        var at = new DateTime(2026, 12, 25, 12, 0, 0);
+        Presence.Note("Home|02-00-00-00-00-01", "192.168.1.5", at);
+        Check("a device that answered is here, also while it sleeps a little", Presence.Here("Home|02-00-00-00-00-01", at.AddMinutes(10)));
+        Check("and not here when silent for long", !Presence.Here("Home|02-00-00-00-00-01", at.AddMinutes(16)) && !Presence.Here("Home|none", at));
+        Presence.Save(); Presence.Load(store);
+        Check("when it was last seen is remembered", Presence.Get("Home|02-00-00-00-00-01") is { Ip: "192.168.1.5" } s && s.At == at);
+        List<string> Hosts(string ip, int prefix) => Presence.Hosts(System.Net.IPAddress.Parse(ip), prefix);
+        Check("only addresses of this network are asked", Hosts("192.168.1.7", 24) is { Count: 253 } h && h[0] == "192.168.1.1" && h[^1] == "192.168.1.254" && !h.Contains("192.168.1.7"));
+        Check("a small network, a big one, a lone address", Hosts("10.0.0.5", 30).SequenceEqual(new[] { "10.0.0.6" }) && Hosts("10.1.2.3", 8).Count == 253 && Hosts("10.0.0.1", 32).Count == 0);
+        Native.Reachable();
     }
 
     // --- DNS ---

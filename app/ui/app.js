@@ -734,13 +734,21 @@ function renderAdvice(text) {
 async function viewDevices(box, opts) {
   box.append(el("p", { class: "help", text: t("devices.help") }));
   const d = await call("devices");
-  // Names are asked in the background: look again once, a few seconds later, while this screen is open.
-  if (d.looking && (opts.again || 0) < 2)
-    setTimeout(() => { if (current === "devices" && box.isConnected) show("devices", { again: (opts.again || 0) + 1 }); }, 8000);
+  // Devices and names are asked in the background: the list fills up by itself while this screen is open.
+  const mark = el("span", { hidden: true });
+  box.append(mark, el("p", { class: "muted", role: "status", text: d.searching ? t("devices.searching") : t("devices.checked") }));
+  const again = opts.again || 0;
+  const refresh = () => {
+    if (current !== "devices" || !mark.isConnected) return;
+    if (document.querySelector(".modal-scrim")) { setTimeout(refresh, 3000); return; } // you are typing a name
+    const top = box.scrollTop;
+    Promise.resolve(show("devices", { again: again + 1 })).then(() => { if (current === "devices") box.scrollTop = top; });
+  };
+  if (again < 40) setTimeout(refresh, d.looking ? 5000 : 30000);
   const rename = async x => {
     const name = await askText(t("devices.renameAsk"), x.given || x.name, t("devices.rename"));
     if (name === null) return;
-    try { await call("nameDevice", { mac: x.mac, name: name.trim() }); show("devices", { again: 2 }); } catch (e) { fail(e); }
+    try { await call("nameDevice", { mac: x.mac, name: name.trim() }); show("devices"); } catch (e) { fail(e); }
   };
   // What it is, in one line. "Changing address" says nothing more once the device has told what it is.
   const about = x => {
@@ -761,7 +769,7 @@ async function viewDevices(box, opts) {
           about(x) ? el("span", { class: "muted", text: about(x) }) : null),
         el("span", { text: x.ip || "" }),
         el("span", { class: "muted mono", text: x.mac }),
-        el("span", { class: "muted", text: (x.online ? t("devices.online") : t("devices.offline")) + (x.since ? " · " + t("devices.since", { d: day(x.since) }) : "") }),
+        el("span", { class: "muted", text: (x.online ? t("devices.online") : x.last ? t("devices.lastSeen", { t: when(x.last) }) : t("devices.offline")) + (x.since ? " · " + t("devices.since", { d: day(x.since) }) : "") }),
         el("button", { class: "btn quiet", text: t("devices.rename"), onclick: () => rename(x) })));
     box.append(items.length ? el("ul", { class: "devices" }, items) : el("p", { class: "muted", text: t("devices.empty") }));
   }
@@ -1402,10 +1410,10 @@ const Demo = {
           { where: "172.64.151.110:443", name: "video.twimg.com", bytes: 37000 }, { where: "140.82.121.4:443", name: "github.com", bytes: 29000 },
           { where: "140.82.121.6:443", name: "api.github.com", bytes: 6000 }, { where: "104.18.28.234:443", name: "grok.com", bytes: 4000 }, { where: "104.18.29.234:443", name: "grok.com", bytes: 3000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
         secretList: ["<Документи>\\Проекти\\.env (файл с ключове (.env))"], changedFolders: "", deletedFolders: "", children: [{ pid: 9150, name: "git.exe" }] }),
-      devices: () => ({ usb: [{ name: "Apple iPhone", kind: "phone", here: true, first: this.ago(14000), last: this.ago(25) }, { name: "USB Flash Disk", kind: "disk", here: false, first: this.ago(9000), last: this.ago(4300) }], networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "TP-LINK TECHNOLOGIES" }],
+      devices: () => ({ usb: [{ name: "Apple iPhone", kind: "phone", here: true, first: this.ago(14000), last: this.ago(25) }, { name: "USB Flash Disk", kind: "disk", here: false, first: this.ago(9000), last: this.ago(4300) }], networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "Router maker" }],
         devices: [{ net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-02", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", name: "Living-room-TV", nameFrom: "mdns", kind: "tv", model: "UE43", since: this.ago(2000) },
                   { net: "Wi-Fi „Вкъщи“", mac: "02-00-5E-10-00-03", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", name: "iPhone", nameFrom: "mdns", kind: "phone", given: "Телефонът ми", since: this.ago(30) },
-                  { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, maker: null, since: this.ago(5000) }] }),
+                  { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, last: this.ago(95), maker: null, since: this.ago(5000) }] }),
       startup: () => {
         const it = (group, name, where, command, file, signer, extra) => Object.assign({ group, name, where, command, file, signer, windows: false, on: true, missing: false,
           since: null, changed: null, signal: 0, new: false, level: 0, flags: [], key: group + "|" + name, measure: null }, extra, {

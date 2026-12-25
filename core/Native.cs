@@ -278,6 +278,38 @@ internal static class Native
         return list;
     }
 
+    [DllImport("iphlpapi.dll")]
+    private static extern int GetIpNetTable2(ushort family, out IntPtr table);
+    [DllImport("iphlpapi.dll")]
+    private static extern void FreeMibTable(IntPtr table);
+
+    /// <summary>IPv4 neighbours that answered within the last seconds, not the ones Windows only remembers.</summary>
+    public static List<(int Index, string Ip, string Mac)> Reachable()
+    {
+        var list = new List<(int, string, string)>();
+        if (GetIpNetTable2(2, out var table) != 0)
+            return list;
+        try
+        {
+            const int rowSize = 88; // address 28, index 4, luid 8, card 32, its length 4, state 4, flags 4, time 4
+            var count = Marshal.ReadInt32(table);
+            for (var i = 0; i < count; i++)
+            {
+                var row = table + 8 + i * rowSize;
+                if (Marshal.ReadInt32(row, 76) != 5 || Marshal.ReadInt32(row, 72) != 6)
+                    continue;
+                var mac = new byte[6];
+                Marshal.Copy(row + 40, mac, 0, 6);
+                if (mac.All(b => b == 0) || (mac[0] & 1) == 1)
+                    continue;
+                list.Add((Marshal.ReadInt32(row, 28), new System.Net.IPAddress((uint)Marshal.ReadInt32(row, 4)).ToString(),
+                    string.Join("-", mac.Select(b => b.ToString("X2")))));
+            }
+        }
+        finally { FreeMibTable(table); }
+        return list;
+    }
+
     // --- Wi-Fi: the current connection ------------------------------------------------------------------
 
     [DllImport("wlanapi.dll")]

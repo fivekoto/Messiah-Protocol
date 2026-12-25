@@ -114,7 +114,9 @@ internal sealed class LanWatcher : Watcher
     {
         var look = new Dictionary<string, string>();
         var neighbours = Native.Neighbours();
-        foreach (var net in Networks.Current())
+        var nets = Networks.Current();
+        Presence.Tick(nets);
+        foreach (var net in nets)
             foreach (var n in neighbours.Where(n => n.Index == net.Index && Rules.IsLocalAddress(n.Ip) && n.Ip != net.Gateway))
                 look[$"{net.Name}|{n.Mac}"] = n.Ip;
         // A phone answers only while it is awake: ask now and then, not only while you look at the page.
