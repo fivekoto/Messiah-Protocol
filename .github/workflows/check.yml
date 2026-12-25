@@ -1,0 +1,19 @@
+# The guard's decisions are checked on every push. Nothing is built for release or published here.
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Check the guard's decisions
+        run: dotnet run --project tools/Tests

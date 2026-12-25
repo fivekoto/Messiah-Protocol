@@ -1370,6 +1370,24 @@ The change was confirmed with administrator rights. Malware that has them can ma
 Ако ти си го направил, всичко е наред. Ако не — върни защитата от настройките.
 If you did it, all is well. If not, bring the protection back in the settings.
 
+# --- core/Upgrade.cs
+Обновяване на Windows
+Windows upgrade
+Един общ сигнал за промените след голямо обновяване на Windows, вместо по един за всяка.
+One signal for the changes after a big Windows upgrade, instead of one for each.
+Windows беше обновен
+Windows was upgraded
+Windows мина от версия {0} на {1}. Върнати, както си бяха: {2}. Нови или променени: {3}.
+Windows went from build {0} to {1}. Put back as they were: {2}. New or changed: {3}.
+\n…и още {0}.
+\n…and {0} more.
+При голямо обновяване Windows сменя много свои записи наведнъж. Вместо по един сигнал за всеки, те са събрани тук; червените сигнали идват отделно, както винаги.
+In a big upgrade Windows changes many of its entries at once. Instead of a signal for each, they are gathered here; red signals come on their own, as always.
+Прегледай списъка за програма, която не познаваш. Всеки запис поотделно е в „Сигнали“, сред сивите.
+Look through the list for a program you do not know. Each entry is also on its own under Signals, among the gray ones.
+„Това е нормално“ вече важи за отделен скрипт: махнати са {0} стари записа за всички скриптове на една програма.
+“This is normal” now holds for one script: {0} old marks that covered every script of a program were removed.
+
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка
 folder

@@ -110,6 +110,24 @@ internal sealed class Store : IDisposable
     public void MarkNormal(string key, string how) =>
         Exec("INSERT OR IGNORE INTO normal(key,since,how) VALUES($k,$t,$h)", ("$k", key), ("$t", DateTime.Now.ToString("O")), ("$h", how));
 
+    /// <summary>
+    /// Before 2.0.11 "this is normal" for python.exe and the like meant every script. Those marks no longer count
+    /// for anything, so they do not stay in the list. Returns how many went.
+    /// </summary>
+    public int DropBroadNormals()
+    {
+        var n = 0;
+        foreach (var row in Rows("SELECT key FROM normal"))
+            if (row["key"] is string key && key.Split('|') is { Length: > 1 } parts &&
+                parts[0] is "sweep" or "secret" or "mass-change" or "bad-address" or "scan" or "leak" or "guard" or "bait" &&
+                key.Split('|')[1].EndsWith(".exe") && ScriptId.Runs(Path.GetFileName(key.Split('|')[1])))
+            {
+                NormalRemove(key);
+                n++;
+            }
+        return n;
+    }
+
     /// <summary>"This is normal" for a stored signal. Returns its key, or null if there is no such signal.</summary>
     public string? MarkSignalNormal(long id)
     {

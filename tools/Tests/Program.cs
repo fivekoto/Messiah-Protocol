@@ -234,6 +234,65 @@ try
     Check("your own start-up entry does not", Send("startup.off", new { key = @"run|S-1-5-21-1-2-3-1001\Software\x|none" })["ticket"] == null);
     core.Dispose();
 
+    // --- "This is normal" for programs that run scripts ---
+    string Id(string command, string image = @"C:\Py\python.exe") => ScriptId.Key(image, command, 1, default);
+    Check("another script is another thing", Id(@"python.exe C:\a\one.py") != Id(@"python.exe C:\a\two.py"));
+    Check("the script's own arguments do not matter", Id(@"python.exe -u C:\a\one.py --day 1") == Id(@"python.exe -u ""C:\a\one.py"" --day 2"));
+    Check("code in the command: only the same code", Id("python.exe -c \"print(1)\"") != Id("python.exe -c \"print(2)\"") && Id("python.exe -c \"print(1)\"") == Id("\"C:\\Py\\python.exe\" -c \"print(1)\""));
+    Check("python -Ic is code too", Id("python -Ic aaa x.py") != Id("python -Ic bbb x.py"));
+    Check("a module is a script", Id("python -m http.server 80") == Id("python -m http.server 81") && Id("python -m http.server") != Id("python -m pip"));
+    Check("python -X does not hide the script", Id("python -X utf8 a.py") != Id("python -X utf8 b.py"));
+    Check("python3.12.exe counts as python", Id("x a.py", @"C:\Py\python3.12.exe") != Id("x b.py", @"C:\Py\python3.12.exe"));
+    const string Node = @"C:\n\node.exe", Posh = @"C:\p\powershell.exe";
+    Check("node: what is loaded before the script counts", Id("node -r bad.js good.js", Node) != Id("node good.js", Node) && Id("node -r a.js b.js", Node) != Id("node -r a.js c.js", Node));
+    Check("node: same script", Id("node good.js 1", Node) == Id("node good.js 2", Node));
+    Check("powershell -File", Id("powershell -NoProfile -ExecutionPolicy Bypass -File a.ps1 1", Posh) == Id("powershell -NoProfile -ExecutionPolicy Bypass -File a.ps1 2", Posh));
+    Check("powershell -Command is the whole command", Id("powershell -Command a -File x 1", Posh) != Id("powershell -Command b -File x 1", Posh) && Id("powershell -Command a -File x 1", Posh) != Id("powershell -Command a -File x 2", Posh));
+    Check("cmd is the whole command", Id("cmd /c a.bat & b", @"C:\w\cmd.exe") != Id("cmd /c a.bat & c", @"C:\w\cmd.exe"));
+    Check("a command nobody could read is not every command", ScriptId.Key(@"C:\Py\python.exe", "", 1, default) != ScriptId.Key(@"C:\Py\python.exe", "", 2, default));
+    Check("other programs stay as they were", Id("app.exe a b", @"C:\Apps\App.exe") == @"c:\apps\app.exe");
+    With((e, count) =>
+    {
+        int Script(string name) { var p = Start(e, 0, @"C:\Py\python.exe", "python.exe " + name); for (var i = 0; i < 3; i++) e.Read(p, docs + i + ".txt"); e.OnSend(p, Out1, 443, 200_000); return p; }
+        Script("good.py");
+        e.Normal(@"leak|c:\py\python.exe › good.py|Red");
+        Script("good.py");
+        Check("a script marked normal is quiet", count("leak", Severity.Red) == 1);
+        Script("other.py");
+        Check("another script of the same python is not", count("leak", Severity.Red) == 2);
+    });
+
+    // --- A Windows upgrade ---
+    {
+        var store = new Store(Path.Combine(temp, "upgrade.db"));
+        var bus = new SignalBus(store, () => new Config { LearningDays = 0 });
+        var shelf = new Shelf(bus);
+        int Count(Severity sev, string kind = "autorun") => store.Signals(0, 0, 500, 0, true).Count(s => (string)s["kind"]! == kind && (long)s["severity"]! == (long)sev);
+        store.SetState("windowsBuild", "26200");
+        for (var i = 0; i < 100; i++) shelf.Now["task" + i] = "run " + i;
+        shelf.Tick(store);
+        shelf.Now.Remove("task0"); shelf.Tick(store); shelf.Now["task0"] = "run 0"; shelf.Tick(store);
+        Check("on a normal day an entry that comes back is news", Count(Severity.Yellow) == 1);
+        bus.Upgrade.Begin(26200, DateTime.Now);
+        Check("the same build is no upgrade", !bus.Upgrade.Active(DateTime.Now));
+        bus.Upgrade.Begin(26300, DateTime.Now);
+        var before = new Dictionary<string, string>(shelf.Now);
+        shelf.Now.Clear(); shelf.Tick(store);
+        shelf = new Shelf(bus); // the computer restarted in the middle
+        foreach (var (k, v) in before) shelf.Now[k] = v;
+        shelf.Now["task5"] = "something else"; shelf.Now["fresh"] = "new"; shelf.Now["bad"] = "RED";
+        shelf.Tick(store);
+        Check("what came back the same is not news, the rest is gray", Count(Severity.Yellow) == 1 && Count(Severity.Gray) == 2);
+        Check("red stays red", Count(Severity.Red) == 1);
+        Check("the common signal waits for quiet", bus.Upgrade.Summary(DateTime.Now) == null);
+        var sum = bus.Upgrade.Summary(DateTime.Now.AddMinutes(6));
+        Check("then it tells all of it", sum is { Severity: Severity.Yellow } && Lang.Pick(sum.What, "en").Contains("as they were: 99. New or changed: 2.") && sum.What.Contains("fresh"));
+        Check("once", bus.Upgrade.Summary(DateTime.Now.AddMinutes(12)) == null);
+        Check("and it ends after an hour", !bus.Upgrade.Active(DateTime.Now.AddMinutes(61)));
+        store.Dispose();
+    }
+    Check("Windows' own Userinit is not a change to report", AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,") && !AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,C:\x.exe") && AutorunWatcher.IsDefault("Shell", "explorer.exe") && !AutorunWatcher.IsDefault("Shell", @"C:\x\explorer.exe"));
+
     // --- The two languages ---
     static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
     Texts.Run(Check, Here());
@@ -260,3 +319,18 @@ foreach (var path in args)
     Console.WriteLine($"{(Trust.Genuine(path) ? "genuine " : "not     ")} {path}  [{Native.Signer(path)}]");
 Console.WriteLine(failed == 0 ? "\nAll checks passed." : $"\n{failed} checks FAILED.");
 return failed == 0 ? 0 : 1;
+
+/// <summary>A watcher over made-up entries.</summary>
+internal sealed class Shelf : Watcher
+{
+    public readonly Dictionary<string, string> Now = new();
+    public Shelf(SignalBus bus) : base(bus) { }
+    public override string Name => "shelf";
+    protected override Dictionary<string, string> Look() => new(Now);
+    protected override void Added(string key, string value) => Tell(key, value);
+    protected override void Changed(string key, string before, string after) => Tell(key, after);
+    private void Tell(string key, string value) => Bus.Raise(new Signal
+    {
+        Kind = "autorun", Severity = value == "RED" ? Severity.Red : Severity.Yellow, Title = key, What = key + " " + value, Why = "", Todo = "", Key = $"autorun|{key}|{value}|{Guid.NewGuid()}",
+    });
+}

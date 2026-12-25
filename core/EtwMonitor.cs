@@ -532,7 +532,7 @@ internal sealed class EtwMonitor : IDisposable
                        (p.Ai != null ? T($" Пуснат е от ИИ инструмента {p.Ai.Name}.") : ""),
                 Why = T("Програми, които крадат данни, първо обхождат документите и снимките."),
                 Todo = T("Ако програмата трябва да чете тези файлове (архив, редактор, ИИ, на който си дал задача), натисни „Това е нормално“. Ако не — спри я."),
-                Key = $"sweep|{p.KeyImage}|{label}",
+                Key = $"sweep|{p.KeyProgram}|{label}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
         }
@@ -559,7 +559,7 @@ internal sealed class EtwMonitor : IDisposable
                 What = T($"{p.Chain()} отвори {People.Short(path)}.") + (p.Ai != null ? T($" Пуснат е от ИИ инструмента {p.Ai.Name}.") : ""),
                 Why = T("С тези файлове някой може да влезе в профилите ти, без да знае паролата."),
                 Todo = T("Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си."),
-                Key = $"secret|{p.KeyImage}|{what}",
+                Key = $"secret|{p.KeyProgram}|{what}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
         }
@@ -589,7 +589,7 @@ internal sealed class EtwMonitor : IDisposable
             What = T($"{p.Chain()} промени {p.Changed.Count} и изтри {p.Deleted.Count} съществуващи лични файла за под {cfg.SweepSeconds} s: {Proc.Folders(all)}."),
             Why = T("Така изглежда криптиращ вирус или скрипт, който чисти след себе си."),
             Todo = T("Ако не го правиш ти, спри процеса веднага и не рестартирай компютъра, преди да провериш."),
-            Key = $"mass-change|{p.KeyImage}",
+            Key = $"mass-change|{p.KeyProgram}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
     }
@@ -695,7 +695,7 @@ internal sealed class EtwMonitor : IDisposable
             What = T($"{p.Chain()} изпрати данни към {(name != null ? $"{name} ({addr}:{port})" : $"{addr}:{port}")}. Адресът е в списък с известни лоши адреси: {what}."),
             Why = T("Такива адреси се ползват за управление на вредни програми и за изнасяне на откраднати данни. Обикновена програма рядко има работа с тях."),
             Todo = T("Ако не знаеш защо програмата говори с този адрес, блокирай интернета ѝ и я спри. После виж историята ѝ."),
-            Key = $"bad-address|{p.KeyImage}|{addr}",
+            Key = $"bad-address|{p.KeyProgram}|{addr}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
     }
@@ -773,7 +773,7 @@ internal sealed class EtwMonitor : IDisposable
             Todo = severity == Severity.Red
                 ? T("Махни тези файлове от папката на сървъра и смени ключовете и паролите в тях. Ако не ти трябва достъп отвън, спри сървъра.")
                 : T("Ако не ти трябва достъп до тази програма отвън, спри я или махни препращането на порта в рутера."),
-            Key = $"scan|{p.KeyImage}|{severity}",
+            Key = $"scan|{p.KeyProgram}|{severity}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
     }
@@ -845,7 +845,7 @@ internal sealed class EtwMonitor : IDisposable
             Todo = severity == Severity.Red
                 ? T("Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.")
                 : T("Ако ти си поискал това (прикачен файл, задача на ИИ), натисни „Това е нормално“. Ако не — спри програмата."),
-            Key = $"leak|{at.KeyImage}|{severity}{(away ? "|away" : "")}",
+            Key = $"leak|{at.KeyProgram}|{severity}{(away ? "|away" : "")}",
             Pid = at.Pid, Process = at.Name, Image = at.Image, Facts = at.Facts(),
         });
     }
@@ -892,7 +892,7 @@ internal sealed class EtwMonitor : IDisposable
             Todo = setup
                 ? T("Нищо: преди голямо обновяване Windows преглежда всички дискове за програми, които няма да работят след него.")
                 : T("Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново."),
-            Key = $"{(bait ? "bait" : "guard")}|{p.KeyImage}|{folder.Path.ToLowerInvariant()}",
+            Key = $"{(bait ? "bait" : "guard")}|{p.KeyProgram}|{folder.Path.ToLowerInvariant()}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
     }
@@ -997,6 +997,9 @@ internal sealed class EtwMonitor : IDisposable
     }
 
     /// <summary>Every process still held in memory, for the tests: the lists and everything hanging from them.</summary>
+    /// <summary>"This is normal", for the tests.</summary>
+    internal void Normal(string key) => store.MarkNormal(key, "user");
+
     internal Proc? Find(int pid)
     {
         lock (gate) return live.GetValueOrDefault(pid);

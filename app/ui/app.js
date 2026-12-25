@@ -431,7 +431,7 @@ async function openSignal(id) {
   if ((s.kind === "guard" || s.kind === "bait") && s.image) actions.append(btn("", "folderLock", t("act.allowHere"), async () => {
     try { const name = await call("allowGuard", { signal: s.id }); toast(t("guards.allowedDone", { name })); } catch (e) { fail(e); }
   }));
-  if (s.severity > 0 && !s.learned) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id)));
+  if (s.severity > 0 && !s.learned) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id, s.key)));
   actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ signal: s.id }, s.title)));
 
   openDrawer(el("div", { class: "detail" },
@@ -465,8 +465,11 @@ async function noStart(id) {
   try { await call("noStart", { id }); toast(t("done.noStart")); loadStatus(); } catch (e) { fail(e); }
 }
 
-async function markNormal(id) {
-  if (!await ask(t("confirm.normal"), t("act.normal"))) return;
+async function markNormal(id, key) {
+  // For python.exe and the like it holds for one script only: say which.
+  const script = ((key || "").split(" › ")[1] || "").split("|")[0];
+  const what = !script ? t("confirm.normal") : /^[#?]/.test(script) ? t("confirm.normalCommand") : t("confirm.normalScript", { s: script });
+  if (!await ask(what, t("act.normal"))) return;
   try { await call("normal", { id }); toast(t("done.normal")); closeDrawer(); refresh(true); } catch (e) { fail(e); }
 }
 
@@ -957,7 +960,8 @@ async function tabNormal(box) {
 function keyDetail(key) {
   const parts = key.split("|").slice(1).filter(p => p && !/^\d{15,}$/.test(p));
   if (key.startsWith("listen|") && /^\d+$/.test(parts[parts.length - 1] || "")) return t("normal.port", { p: parts[parts.length - 1] });
-  return parts.map(p => p.includes("\\") ? p.split("\\").pop() : p).join(" · ").slice(0, 120);
+  const short = p => p.includes("\\") ? p.split("\\").pop() : p;
+  return parts.map(p => p.split(" › ").map(short).join(" › ")).join(" · ").slice(0, 120);
 }
 
 async function tabMeasures(box) {

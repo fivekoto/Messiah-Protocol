@@ -30,6 +30,13 @@ internal sealed class Signal
     public string Image { get; init; } = "";
     public Dictionary<string, string> Facts { get; init; } = new();
 
+    /// <summary>The same signal with another severity.</summary>
+    public Signal As(Severity severity) => new()
+    {
+        Time = Time, Kind = Kind, Severity = severity, Title = Title, What = What, Why = Why, Todo = Todo, Key = key,
+        Learnable = Learnable, Pid = Pid, Process = Process, Image = Image, Facts = Facts,
+    };
+
     public static string SeverityName(Severity s) => s switch
     {
         Severity.Red => T("ЧЕРВЕНО"),
@@ -41,7 +48,10 @@ internal sealed class Signal
 /// <summary>Takes signals from every rule: drops what is normal here, learns during the first days, dedupes, stores and prints.</summary>
 internal sealed class SignalBus
 {
-    private static readonly TimeSpan Repeat = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Repeat = TimeSpan.FromMinutes(10), RepeatLog = TimeSpan.FromHours(1);
+
+    /// <summary>"An AI tool ran Python" is only for the history: once an hour for each tool and program is enough.</summary>
+    private static TimeSpan RepeatOf(string kind) => kind == "ai-script" ? RepeatLog : Repeat;
     private readonly Store store;
     private readonly Func<Config> config;
     private readonly Dictionary<string, DateTime> recent = new();
@@ -49,12 +59,14 @@ internal sealed class SignalBus
     private readonly StreamWriter? log;
 
     public Store Store => store;
+    public Upgrade Upgrade { get; }
     public Config CurrentConfig => config();
 
     public SignalBus(Store store, Func<Config> config)
     {
         this.store = store;
         this.config = config;
+        Upgrade = new Upgrade(store);
         try { log = new StreamWriter(Paths.LogFile, append: true, new UTF8Encoding(false)) { AutoFlush = true }; } catch { }
         if (store.GetState("installedAt") == null)
             store.SetState("installedAt", DateTime.Now.ToString("O"));
@@ -79,13 +91,15 @@ internal sealed class SignalBus
                 return;
             // Camera and microphone: every use counts. A second of camera to take a photo right after a call
             // must not hide behind the call's signal; programs you trust are marked normal instead.
-            if (s.Kind != "camera" && recent.TryGetValue(s.Key, out var last) && s.Time - last < Repeat)
+            if (s.Kind != "camera" && recent.TryGetValue(s.Key, out var last) && s.Time - last < RepeatOf(s.Kind))
                 return;
             recent[s.Key] = s.Time;
             if (recent.Count > 5000)
-                foreach (var old in recent.Where(kv => s.Time - kv.Value > Repeat).Select(kv => kv.Key).ToList())
+                foreach (var old in recent.Where(kv => s.Time - kv.Value > RepeatLog).Select(kv => kv.Key).ToList())
                     recent.Remove(old);
 
+            if (!config().IsOff("windows-upgrade")) // off: each signal on its own, as before
+                s = Upgrade.Fold(s);
             var learned = s.Learnable && s.Severity < Severity.Red && Learning;
             if (learned)
                 store.MarkNormal(s.Key, "learned");

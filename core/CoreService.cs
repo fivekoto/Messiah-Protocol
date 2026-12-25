@@ -69,6 +69,9 @@ internal sealed class CoreService : BackgroundService
         Lang.Default = store.GetState("lang") ?? Lang.OfWindows;
         bus.Info(T($"Messiah.Core {typeof(CoreService).Assembly.GetName().Version} · данни {Paths.DataDir}") +
                  (bus.Learning ? T($" · учи кое е нормално ({config.LearningDays} дни от инсталирането)") : ""));
+        bus.Upgrade.Begin(Environment.OSVersion.Version.Build, DateTime.Now);
+        if (store.DropBroadNormals() is > 0 and var dropped)
+            bus.Info(T($"„Това е нормално“ вече важи за отделен скрипт: махнати са {dropped} стари записа за всички скриптове на една програма."));
         CheckLastStop();
         CheckRulesOff();
         Setup.RegisterIfInstalled();
@@ -93,6 +96,8 @@ internal sealed class CoreService : BackgroundService
             foreach (var w in watchers)
                 w.Tick(store);
             store.SetState("heartbeat", DateTime.Now.ToString("O"));
+            if (bus.Upgrade.Summary(DateTime.Now) is { } upgraded)
+                bus.Raise(upgraded);
             etw.FlushUdp();
             if (silence.Look(etw.FileEvents, EtwRunning, Environment.TickCount64))
             {

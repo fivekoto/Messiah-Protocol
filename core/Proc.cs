@@ -93,6 +93,8 @@ internal sealed class Proc
 
     public string Name => Image.Length > 0 ? Path.GetFileName(Image) : (Pid == 4 ? "System" : "?");
     public string KeyImage => Image.ToLowerInvariant();
+    /// <summary>For "this is normal" on what a program did: the program, and for python.exe and the like also which script.</summary>
+    public string KeyProgram => ScriptId.Key(Image, CommandLine, Pid, Start);
     public bool Acted => Personal.Count + Secrets.Count + Changed.Count + Deleted.Count + SentTo.Count + Probes.Count > 0;
 
     /// <summary>Ancestors up to (not including) the processes at the top of everyone's tree.</summary>

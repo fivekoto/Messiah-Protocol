@@ -58,6 +58,9 @@ internal abstract class Watcher
         {
             lastSaved = store.GetState(StateKey);
             last = lastSaved == null ? null : JsonSerializer.Deserialize<Dictionary<string, string>>(lastSaved);
+            goneSaved = store.GetState(GoneKey) ?? "";
+            if (goneSaved.Length > 0)
+                gone = JsonSerializer.Deserialize<Dictionary<string, string>>(goneSaved) ?? new();
         }
         if (last != null)
         {
@@ -66,7 +69,12 @@ internal abstract class Watcher
                 try
                 {
                     if (!last.TryGetValue(k, out var old))
-                        Added(k, v);
+                    {
+                        if (gone.TryGetValue(k, out var was) && was == compact[k] && Bus.Upgrade.Active(DateTime.Now))
+                            Bus.Upgrade.CameBack(DateTime.Now);
+                        else
+                            Added(k, v);
+                    }
                     else if (old != compact[k])
                         Changed(k, old, v);
                 }
@@ -78,8 +86,21 @@ internal abstract class Watcher
                     if (Remember)
                         compact[k] = v;
                     else
+                    {
+                        // During a Windows upgrade things go away and come back: remember what they were.
+                        if (Bus.Upgrade.Active(DateTime.Now))
+                            gone[k] = v;
                         Removed(k, v);
+                    }
                 }
+        }
+        if (gone.Count > 0 && !Bus.Upgrade.Active(DateTime.Now))
+            gone.Clear();
+        var goneJson = gone.Count == 0 ? "" : JsonSerializer.Serialize(gone);
+        if (goneJson != goneSaved)
+        {
+            store.SetState(GoneKey, goneJson);
+            goneSaved = goneJson;
         }
         last = compact;
         var json = JsonSerializer.Serialize(compact);
@@ -91,6 +112,9 @@ internal abstract class Watcher
     }
 
     private Dictionary<string, string>? last;
+    private Dictionary<string, string> gone = new();
+    private string goneSaved = "";
+    private string GoneKey => "gone:" + Name;
     private string? lastSaved;
 
     private static string Compact(string value) =>
@@ -176,6 +200,8 @@ internal sealed class AutorunWatcher : Watcher
             using var s = TryOpen(services!, name);
             if (s?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string image)
                 continue;
+            if (IsUserCopy(services!, name, image))
+                continue;
             var start = s.GetValue("Start") is int st ? st : -1;
             // An update that only moves the program to a new version folder is the same service.
             look[$"service|{name}"] = Rules.Stable(image);
@@ -183,6 +209,19 @@ internal sealed class AutorunWatcher : Watcher
                 look[$"service-start|{name}"] = start.ToString();
         }
         return look;
+    }
+
+    private static readonly Regex UserCopy = new(@"^(.+)_[0-9a-f]{4,16}$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Windows makes a copy of some services for each signed-in person (CDPUserSvc_5b3094), under a new name
+    /// now and then. The copy that runs the same as its original is not another service.</summary>
+    private static bool IsUserCopy(RegistryKey services, string name, string image)
+    {
+        if (UserCopy.Match(name) is not { Success: true } m)
+            return false;
+        using var original = TryOpen(services, m.Groups[1].Value);
+        return original?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string same &&
+               same.Equals(image, StringComparison.OrdinalIgnoreCase) && Rules.IsWindows(ExpandFor(image));
     }
 
     private static void ReadValues(RegistryKey root, string path, string prefix, Dictionary<string, string> look)
@@ -263,6 +302,8 @@ internal sealed class AutorunWatcher : Watcher
         if (kind == "task" && command.Length == 0)
             return;
 
+        if (kind == "winlogon" && IsDefault(name, value))
+            return; // back to what Windows itself puts there
         var expanded = ExpandFor(command);
         var risky = kind is "ifeo" or "winlogon" || Rules.IsUserWritable(expanded) ||
                     Rules.DangerousCommand(expanded) != null ||
@@ -280,6 +321,13 @@ internal sealed class AutorunWatcher : Watcher
             risky ? T("Ако не си инсталирал нещо току-що, премахни записа и провери програмата.")
                   : T("Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е."),
             $"{kind}|{name}|{value}"));
+    }
+
+    internal static bool IsDefault(string name, string value)
+    {
+        var v = ExpandFor(value).Trim().TrimEnd(',').Trim();
+        return name == "Shell" ? v.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)
+            : name == "Userinit" && v.Equals(Path.Combine(Environment.SystemDirectory, "userinit.exe"), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? ServiceImage(string name)
