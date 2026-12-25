@@ -90,10 +90,12 @@ const Home = {
       }
       return best;
     }
+    let seen = [], dpr = 1;
+    const orbit = i => seen[i] || plan.rings[i];
     const angleOf = n => phase[n.ring] + n.slot;
     const on = (a, rx, ry) => ({ x: C.x + Math.cos(a) * rx, y: C.y + Math.sin(a) * ry });
-    const homeOf = n => { const o = plan.rings[n.ring], p = on(angleOf(n), o.rx, o.ry); if (move === "full") { p.x += Math.sin(time * .5 + n.seed) * 4; p.y += Math.cos(time * .6 + n.seed * 2) * 4; } p.y -= 8; return p; };
-    const edge = () => { const o = plan.rings[plan.rings.length - 1]; return { rx: o.rx + 74 * plan.scale, ry: o.ry + 62 * plan.scale }; };
+    const homeOf = n => { const o = orbit(n.ring), p = on(angleOf(n), o.rx, o.ry); if (move === "full") { p.x += Math.sin(time * .5 + n.seed) * 4; p.y += Math.cos(time * .6 + n.seed * 2) * 4; } p.y -= 8; return p; };
+    const edge = () => { const o = orbit(plan.rings.length - 1); return { rx: o.rx + 74 * plan.scale, ry: o.ry + 62 * plan.scale }; };
     const outside = n => { const e = edge(); return on(angleOf(n), e.rx * 1.12, e.ry * 1.12); };
     const wave = (c, at, big) => { if (move !== "none") waves.push({ c, x: at ? at.x : C.x, y: at ? at.y : C.y, big: big || 1, t: 0 }); };
     const burst = (x, y, c, n) => { if (move !== "none") for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = 40 + Math.random() * 190; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, c }); } };
@@ -101,9 +103,10 @@ const Home = {
     function size() {
       const r = stage.getBoundingClientRect();
       if (!r.width) return;
-      const d = Math.min(devicePixelRatio || 1, 2), first = !W;
+      const first = !W;
+      dpr = Math.min(devicePixelRatio || 1, 2);
       W = r.width; H = r.height; C = { x: W / 2, y: H / 2 - 6 }; keepInside();
-      canvas.width = W * d; canvas.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0);
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       arrange();
       if (first || move === "none") for (const n of nodes) Object.assign(n, homeOf(n));
     }
@@ -170,13 +173,18 @@ const Home = {
       n.debt[k] = (n.debt[k] || 0) + rate * dt * (move === "less" ? .35 : 1);
       while (n.debt[k] > 1) {
         n.debt[k]--;
-        dots.push({ n, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, from: a === n, c, r: r || 2.2, t: 0, s: .55 + Math.random() * .3, bend: (Math.random() - .5) * 26 });
+        dots.push({ n, out: a !== C && b !== C, from: a === n, c, r: r || 2.2, t: 0, s: .55 + Math.random() * .3, bend: (Math.random() - .5) * 26 });
       }
     }
 
     function draw(dt) {
       time += dt;
-      const near = move === "none" ? 1 : Math.min(1, dt * 9), d = Math.min(devicePixelRatio || 1, 2);
+      const near = move === "none" ? 1 : Math.min(1, dt * 9), d = dpr;
+      // The window went to a screen with another scale: the canvas has to follow, or it slips away from the programs.
+      if (Math.min(devicePixelRatio || 1, 2) !== dpr) return size();
+      // The orbits move to their new size together with the programs on them.
+      plan.rings.forEach((o, i) => { const s = seen[i] || (seen[i] = { rx: o.rx, ry: o.ry }); s.rx += (o.rx - s.rx) * near; s.ry += (o.ry - s.ry) * near; });
+      seen.length = plan.rings.length;
       for (const k of ["z", "x", "y"]) cam[k] += (aim[k] - cam[k]) * near;
       cx.setTransform(d, 0, 0, d, 0, 0);
       cx.clearRect(0, 0, W, H);
@@ -189,7 +197,7 @@ const Home = {
       turn += ((move !== "full" || focus || past ? 0 : mouse ? .25 : 1) - turn) * Math.min(1, dt * 4);
       for (let i = 0; i < phase.length; i++) phase[i] = (phase[i] + dt * turn * .045 / (1 + i * .55)) % 6.2832;
       cx.strokeStyle = ink.line; cx.lineWidth = 1; cx.globalAlpha = .9;
-      for (const o of plan.rings) {
+      for (const o of seen) {
         cx.beginPath(); cx.ellipse(C.x, C.y, o.rx, o.ry, 0, 0, 7); cx.stroke();
       }
       const far = edge();
@@ -200,13 +208,16 @@ const Home = {
         if (move === "none") { n.x = to.x; n.y = to.y; }
         else {
           const k = n.pull ? 380 : 70, d = n.pull ? 30 : 9;
-          n.vx += ((to.x - n.x) * k - n.vx * d) * dt; n.vy += ((to.y - n.y) * k - n.vy * d) * dt;
-          n.x += n.vx * dt; n.y += n.vy * dt;
+          for (let left = dt; left > 0; left -= .02) {
+            const h = Math.min(.02, left);
+            n.vx += ((to.x - n.x) * k - n.vx * d) * h; n.vy += ((to.y - n.y) * k - n.vy * d) * h;
+            n.x += n.vx * h; n.y += n.vy * h;
+          }
         }
         const want = plan.scale * (n.level ? 1.12 : 1);
         n.size = move === "none" ? want : n.size + (want - n.size) * Math.min(1, dt * 5);
-        const seen = toScreen(n);
-        n.el.style.transform = `translate(${seen.x}px,${seen.y}px) scale(${n.size * cam.z})`;
+        const spot = toScreen(n);
+        n.el.style.transform = `translate(${spot.x}px,${spot.y}px) scale(${n.size * cam.z})`;
         n.el.classList.toggle("dim", !!focus && focus !== n);
         n.el.classList.toggle("on", chosen === n);
         const far = outside(n), dim = focus && focus !== n ? .25 : 1, hot = n.level === "red", cut = n.p.blocked != null;
@@ -224,10 +235,10 @@ const Home = {
       }
       dots = dots.filter(d => (d.t += dt * d.s) < 1 && nodes.includes(d.n));
       for (const d of dots) {
-        d[d.from ? "a" : "b"] = d.n;
-        const dx = d.b.x - d.a.x, dy = d.b.y - d.a.y, l = Math.hypot(dx, dy) || 1, k = Math.sin(d.t * Math.PI);
+        const other = d.out ? outside(d.n) : C, a = d.from ? d.n : other, b = d.from ? other : d.n;
+        const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, k = Math.sin(d.t * Math.PI);
         cx.globalAlpha = k * (focus && focus !== d.n ? .12 : .95); cx.fillStyle = d.c;
-        cx.beginPath(); cx.arc(d.a.x + dx * d.t - dy / l * k * d.bend, d.a.y + dy * d.t + dx / l * k * d.bend, d.r, 0, 7); cx.fill();
+        cx.beginPath(); cx.arc(a.x + dx * d.t - dy / l * k * d.bend, a.y + dy * d.t + dx / l * k * d.bend, d.r, 0, 7); cx.fill();
       }
       waves = waves.filter(w => (w.t += dt * .75) < 1);
       for (const w of waves) { cx.globalAlpha = (1 - w.t) * .6; cx.strokeStyle = w.c; cx.lineWidth = 3 * (1 - w.t) + .5; cx.beginPath(); cx.arc(w.x, w.y, (50 + w.t * 330) * w.big, 0, 7); cx.stroke(); }
@@ -248,9 +259,10 @@ const Home = {
       if (closed) return;
       if (!root.isConnected) return close();
       requestAnimationFrame(frame);
-      const rest = move === "none" ? 250 : !document.hasFocus() ? 80 : move === "less" ? 45 : 15;
+      const rest = move === "none" ? 250 : move === "less" ? 45 : !document.hasFocus() ? 30 : 15;
       if (document.hidden || !Home.shown || ms - last < rest) return;
-      const dt = Math.min(.05, (ms - last) / 1000);
+      // A long pause is made up in small steps, or the springs would overshoot; after a real break it just goes on.
+      const dt = Math.min(.1, (ms - last) / 1000);
       last = ms;
       if (W) draw(dt);
     }
@@ -500,9 +512,8 @@ const Home = {
     dark.addEventListener("change", colours);
     stage.addEventListener("pointermove", e => { const r = stage.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
     stage.addEventListener("pointerleave", () => { mouse = null; });
-    // The wheel zooms towards the mouse. At the furthest and the nearest it scrolls the page again.
+    // Over the picture the wheel zooms towards the mouse, and never scrolls the page.
     stage.addEventListener("wheel", e => {
-      if (!e.ctrlKey && (e.deltaY > 0 ? aim.z <= FAR : aim.z >= NEAR)) return;
       e.preventDefault();
       const r = stage.getBoundingClientRect();
       zoomTo(aim.z * Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * .0022), { x: e.clientX - r.left, y: e.clientY - r.top });
