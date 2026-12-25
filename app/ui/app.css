@@ -115,7 +115,8 @@ nav .badge { margin-left: auto; }
 /* --- Main ------------------------------------------------------------------------------------------ */
 
 main { overflow: auto; height: 100vh; }
-#view { padding: 28px 36px 48px; max-width: 1100px; }
+#view { padding: 28px 36px 48px; max-width: 1500px; }
+#view.v-status { max-width: none; }
 
 .offline {
   display: flex;
@@ -514,8 +515,10 @@ button.sort.on { color: var(--ink); }
 .live-head p { margin: 4px 0 0; max-width: 72ch; }
 .live.is-red .live-head h1 { color: var(--red); }
 .live.is-yellow .live-head h1 { color: var(--yellow); }
-.live-main { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 14px; margin-top: 16px; }
-.live-stage { position: relative; height: 470px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; transition: border-color .5s; }
+/* The picture and the day fill the window; what is below them is a scroll away. */
+.live { --tall: clamp(430px, calc(100vh - 350px), 1300px); }
+.live-main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 23vw, 460px); gap: 14px; margin-top: 16px; }
+.live-stage { position: relative; height: var(--tall); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; transition: border-color .5s; }
 .live.is-red .live-stage { border-color: var(--red); }
 .live.is-yellow .live-stage { border-color: var(--yellow); }
 .live-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -525,6 +528,14 @@ button.sort.on { color: var(--ink); }
 .live-key .in { background: var(--in); }
 .live-key .out { background: var(--out); }
 .live-key .files { height: 0; border-radius: 0; border-top: 3px dotted var(--accent); }
+.live-stage.near canvas { cursor: grab; touch-action: none; }
+.live-stage.near canvas:active { cursor: grabbing; }
+.live-stage.tiny .live-node:not(:hover, .on, .red, .yellow) span { opacity: 0; }
+.live-zoom { position: absolute; right: 12px; top: 12px; z-index: 2; display: flex; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); overflow: hidden; }
+.live-zoom button { min-width: 36px; height: 34px; padding: 0 8px; border: 0; background: none; cursor: pointer; font-size: 18px; line-height: 1; }
+.live-zoom .live-percent { font-size: 13px; min-width: 52px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live-zoom button:hover { background: var(--soft); }
+.live-zoom button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .live-shield { position: absolute; left: 0; top: 0; width: 108px; height: 108px; margin: -54px 0 0 -54px; padding: 0; border: 0; background: none; cursor: pointer; perspective: 500px; }
 .live-shield svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .live-shield .s { fill: var(--green); transition: fill .5s; }
@@ -533,7 +544,7 @@ button.sort.on { color: var(--ink); }
 .live-shield .m { fill: none; stroke: var(--panel); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .live-shield .d { fill: var(--panel); }
 .live-shield:focus-visible, .live-node:focus-visible, .live-bars button:focus-visible, .live-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
-.live-node { position: absolute; left: 0; top: 0; width: 108px; margin: -26px 0 0 -54px; padding: 0; border: 0; background: none; cursor: grab; display: grid; justify-items: center; gap: 4px; user-select: none; touch-action: none; transition: opacity .25s; }
+.live-node { position: absolute; left: 0; top: 0; width: 108px; margin: -26px 0 0 -54px; padding: 0; border: 0; background: none; cursor: grab; transform-origin: 54px 26px; display: grid; justify-items: center; gap: 4px; user-select: none; touch-action: none; transition: opacity .25s; }
 .live-node:active { cursor: grabbing; }
 .live-node .face { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--soft); border: 1px solid var(--line); transition: border-color .2s, background .3s, transform .18s; }
 .live-node .face .ico { width: 24px; height: 24px; }
@@ -545,7 +556,7 @@ button.sort.on { color: var(--ink); }
 .live-node.red .face { border-color: var(--red); background: var(--red-soft); color: var(--red); }
 .live-node.cut .face { border-style: dashed; opacity: .6; }
 .live.past .live-node:not(.ghost) { opacity: .18; pointer-events: none; }
-.live-side { height: 470px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px 18px; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+.live-side { height: var(--tall); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px 18px; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
 .live-side h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
 .live-side .tag { align-self: flex-start; margin-bottom: 8px; }
 .live-side p { margin: 8px 0 0; }
@@ -580,5 +591,11 @@ button.sort.on { color: var(--ink); }
 @media (max-width: 1080px) {
   .live-main { grid-template-columns: 1fr; }
   .live-side { height: auto; max-height: 420px; }
+}
+/* On a wide window the report and the last signals stand side by side. */
+@media (min-width: 1500px) {
+  .status-rest { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
+  .status-rest > :not(.report, .recent) { grid-column: 1 / -1; }
+  .status-rest .cards { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-width: 620px) { .live-bars button:nth-child(odd) .live-h { visibility: hidden; } }

@@ -35,7 +35,7 @@ internal static class Picture
         var all = etw.Dots(blocks);
         return new
         {
-            Programs = all.Take(14).Concat(all.Skip(14).Where(d => d.Blocked != null).Take(4)),
+            Programs = all.Take(40).Concat(all.Skip(40).Where(d => d.Blocked != null).Take(4)),
             Total = all.Count,
             LastId = store.LastSignalId(),
             Alerts = full ? Alerts(etw, store) : null,

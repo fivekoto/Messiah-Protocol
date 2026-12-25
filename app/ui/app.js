@@ -207,6 +207,7 @@ function show(name, opts) {
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === name));
   const box = document.getElementById("view");
   box.replaceChildren();
+  box.className = "v-" + name;
   box.scrollTop = 0;
   return views[name](box, opts || {}).catch(fail);
 }
@@ -267,9 +268,8 @@ async function statusRest(place) {
   box.append(report);
   showReport(report);
 
-  box.append(el("h2", { text: t("status.recent") }));
   const list = await call("signals", { limit: 6, min: 1 });
-  box.append(list.length ? signalList(list) : el("p", { class: "muted", text: t("status.none") }));
+  box.append(el("section", { class: "recent" }, el("h2", { text: t("status.recent") }), list.length ? signalList(list) : el("p", { class: "muted", text: t("status.none") })));
   place.className = "status-rest";
   place.replaceChildren(box);
 }
@@ -1341,6 +1341,9 @@ const Check = {
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
     await this.go("status program", () => document.querySelector(".live-node")?.click());
     need("no facts of the program", document.querySelector(".live-facts"));
+    await this.go("status zoom", () => { const b = document.querySelectorAll(".live-zoom button"); b[2].click(); b[0].click(); b[0].click(); });
+    need("the zoom does nothing", document.querySelector(".live-percent").textContent === "80%");
+    document.querySelector(".live-percent").click();
     await this.go("status everyone", () => document.querySelector(".live-shield").click());
     need("no list of programs", document.querySelector(".live-feed.all li"));
     const hour = [...document.querySelectorAll(".live-bars button:not([disabled])")].slice(0, -1).pop();
@@ -1450,7 +1453,8 @@ const Demo = {
           received: 4e6 + i * K * at, sent: 9e5 + o * K * at, personal: personal || 0, secrets: 0, ai: null, blocked: null, ...more });
         return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40), P("chat", "chat.exe", 60, 50), P("music", "music.exe", 160, 2),
           P("py", "python.exe", 3, 700, 42 + Math.floor(at / 2), { image: s[0].image, secrets: 1, ai: "Cursor.exe", pid: 9120 }), P("cloud", "cloud.exe", 4, 120, 6 + Math.floor(at / 5)),
-          P("mail", "mail.exe", 9, 2), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5)],
+          P("mail", "mail.exe", 9, 2), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5),
+          ...["notes", "photos", "backup", "calendar", "games", "store", "office", "printer", "radio", "maps", "editor", "news", "clock", "scanner"].slice(0, +(new URLSearchParams(location.search).get("more") || 0)).map((n, i) => P(n, n + ".exe", 20 / (i + 1), 6 / (i + 1)))],
           alerts: a.full ? s.filter(x => x.severity > 0 && !x.acked && !x.learned).sort((x, y) => y.severity - x.severity).slice(0, 3).map(x => ({ ...x, running: x.pid > 0 })) : null,
           hours: a.full ? Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })) : null };
       },
