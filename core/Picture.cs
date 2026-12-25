@@ -11,6 +11,8 @@ internal static class Picture
     {
         public string Id { get; init; } = "";
         public string Name { get; init; } = "";
+        /// <summary>Only when another program here has the same file name.</summary>
+        public string? Label { get; set; }
         public string Image { get; set; } = "";
         public string Start { get; set; } = "";
         public string? Ai { get; set; }

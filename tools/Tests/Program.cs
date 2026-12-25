@@ -95,6 +95,45 @@ try
         Check("three files make it red", count("leak", Severity.Red) == 1);
     });
 
+    // --- One signal for a program and the one that started it; two programs with one file name ---
+    With((e, count) =>
+    {
+        const string host = @"C:\Apps\Host\bot.exe", code = @"C:\Users\Public\code\bot.exe";
+        signedBy[host] = signedBy[code] = "Maker";
+        var names = Labels.DescriptionOf;
+        Labels.DescriptionOf = path => path == host ? "Bot" : "Bot Code";
+        var app = Start(e, 0, host);
+        var agent = Start(e, app, code);
+        void Run(int app0, int agent0) { e.Read(Start(e, agent, @"C:\Apps\reader.exe"), @"C:\work\.env"); e.OnSend(agent, Out1, 443, agent0); e.OnSend(app, Out1, 443, app0); }
+        Run(40_000, 80_000);
+        Check("over the limit together: the signal names the nearest one", count("leak", Severity.Red) == 1 && (string)last!["image"]! == code);
+        var told = Lang.Pick((string)last!["what"]!, "en");
+        Check("and says who started it and what that one sent", told.StartsWith("Bot Code (bot.exe)") && told.Contains("Bot (bot.exe) → Bot Code (bot.exe)") && told.Contains("sent another 39 KB"));
+        Run(0, 200_000);
+        Run(200_000, 60_000);
+        Check("the same again within the hour is not told by one after the other", count("leak", Severity.Red) == 1 && e.Find(agent)!.TreeRead == 2);
+        var fresh = Start(e, agent, @"C:\Apps\new.exe");
+        e.Read(fresh, @"C:\work\.env");
+        e.OnSend(fresh, Out1, 443, 200_000);
+        Check("a newly started program that does it alone is told", count("leak", Severity.Red) == 2 && (string)last!["process"]! == "new.exe");
+        var dots = e.Dots(new Dictionary<string, long>());
+        Check("signed programs with one file name go by their own names", dots.Any(d => d.Label == "Bot") && dots.Any(d => d.Label == "Bot Code") && dots.Single(d => d.Name == "new.exe").Label == null);
+        const string fake = @"C:\Users\Public\fake\bot.exe";
+        Labels.DescriptionOf = _ => "Bot";
+        var labels = Labels.Apart(new[] { host, fake });
+        Check("an unsigned one cannot take the name", labels[host] == "Bot" && labels[fake] == "bot.exe · fake");
+        signedBy[fake] = "Other";
+        Labels.DescriptionOf = names;
+    });
+    With((e, count) =>
+    {
+        var top = Start(e, 0, @"C:\Apps\top.exe");
+        var child = Start(e, top, @"C:\Apps\child.exe");
+        e.Read(child, @"C:\work\.env");
+        e.OnSend(top, Out1, 443, 200_000);
+        Check("the one above that sent it itself is still named", count("leak", Severity.Red) == 1 && (string)last!["process"]! == "top.exe");
+    });
+
     // --- Leaks: watched again after the first signal ---
     With((e, count) =>
     {

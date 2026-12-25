@@ -169,6 +169,18 @@ internal sealed class Proc
                     from.Remove(key);
     }
 
+    /// <summary>
+    /// The program nearest to what happened: the lowest one below this that holds everything read and most of what was
+    /// sent. A program that only started it is not the one to name.
+    /// </summary>
+    public Proc Nearest()
+    {
+        var at = this;
+        while (at.Children.FirstOrDefault(c => c.TreeRead > 0 && c.TreeRead >= at.TreeRead && c.SentAfter * 2 > at.SentAfter && !c.IsReader) is { } next)
+            at = next;
+        return at;
+    }
+
     /// <summary>What a red signal has told is done: only new reads count from here on.</summary>
     public void CloseIncident()
     {
@@ -224,11 +236,13 @@ internal sealed class Proc
                 yield return t;
     }
 
-    public string Chain()
+    public string Chain() => Chain(p => p.Name);
+
+    public string Chain(Func<Proc, string> called)
     {
         var names = new List<string>();
         for (var cur = this; cur != null && names.Count < 5; cur = cur.Parent)
-            names.Add(cur.Name);
+            names.Add(called(cur));
         names.Reverse();
         return string.Join(" → ", names);
     }

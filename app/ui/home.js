@@ -103,10 +103,19 @@ const Home = {
       });
     }
 
+    // Two different programs may have the same file name; then the guard says how to tell them apart.
+    function name(n) {
+      const text = n.p.label || n.p.name.replace(/\.exe$/i, ""), span = n.el.querySelector("span");
+      if (span.textContent === text) return;
+      span.textContent = text;
+      n.el.setAttribute("aria-label", t("live.show", { name: n.p.label || n.p.name }));
+    }
+
     function add(p, ghost) {
       const n = { id: p.id, p, ghost, ring: 0, slot: 0, size: .4, seed: Math.random() * 9, vx: 0, vy: 0, in: 0, out: 0, files: 0, debt: {} };
       const picture = el("div", { class: "face" }, icon(p.id === "windows" ? "app" : "terminal"));
-      n.el = el("button", { class: "live-node", "aria-label": t("live.show", { name: p.name }) }, picture, el("span", { text: p.name.replace(/\.exe$/i, ""), title: p.name }));
+      n.el = el("button", { class: "live-node", title: p.image || p.name }, picture, el("span"));
+      name(n);
       if (p.id !== "windows") Home.icon(p.image).then(src => { if (src) picture.replaceChildren(el("img", { src, alt: "", draggable: "false" })); });
       const e = n.el;
       e.addEventListener("pointerenter", () => { hover = n; });
@@ -254,6 +263,7 @@ const Home = {
         n.newIn = (n.newIn || 0) + Math.max(0, got); n.newOut = (n.newOut || 0) + Math.max(0, sent); n.newFiles = (n.newFiles || 0) + Math.max(0, files);
         if (p.blocked != null && n.p.blocked == null) { const f = outside(n); burst((n.x + f.x) / 2, (n.y + f.y) / 2, ink["out"], 26); }
         n.p = p;
+        name(n);
         n.el.classList.toggle("cut", p.blocked != null);
       }
       // The quietest gives way only to one that is really busier, and never one you are looking at.
@@ -337,7 +347,7 @@ const Home = {
         if (n.newOut > 1024) parts.push(t("live.sent", { s: kb(n.newOut) }));
         if (n.newFiles) parts.push(t("live.opened", { n: n.newFiles }));
         if (parts.length) {
-          feed = [{ at: new Date(), who: n.p.name, text: parts.join(", ") + "." }, ...feed.filter(f => f.id || f.who !== n.p.name)].slice(0, 14);
+          feed = [{ at: new Date(), who: n.p.label || n.p.name, text: parts.join(", ") + "." }, ...feed.filter(f => f.id || f.who !== (n.p.label || n.p.name))].slice(0, 14);
           wave(ink.accent, n, .28);
         }
       }
@@ -383,7 +393,7 @@ const Home = {
       panel = "program";
       const p = n.p, got = el("dd", { text: "…" }), sent = el("dd", { text: "…" });
       const real = p.image && p.image.includes("\\") && p.id !== "windows";
-      put(el("h2", { text: p.name }), el("p", { class: "muted small mono", text: p.id === "windows" ? t("live.windows") : p.image }),
+      put(el("h2", { text: p.label || p.name }), el("p", { class: "muted small mono", text: p.id === "windows" ? t("live.windows") : p.image }),
         el("dl", { class: "live-facts" },
           el("dt", { text: t("live.gotToday") }), got, el("dt", { text: t("live.sentToday") }), sent,
           el("dt", { text: t("live.files") }), el("dd", { text: p.personal ? t("live.files.n", { n: p.personal }) : t("live.files.none") }),
@@ -407,7 +417,7 @@ const Home = {
       wave(ink[state === "ok" ? "green" : state]);
       chosen = null; panel = "everyone";
       put(el("h2", { text: t("live.everyone") }), el("ul", { class: "live-feed all" }, nodes.map(n => el("li", null,
-        el("button", { class: "live-link", onclick: () => choose(n) }, el("strong", { text: n.p.name }), el("br"),
+        el("button", { class: "live-link", onclick: () => choose(n) }, el("strong", { text: n.p.label || n.p.name }), el("br"),
           el("span", { class: "muted small", text: n.p.blocked != null ? t("live.net.off") : t("live.since", { a: kb(n.p.received), b: kb(n.p.sent) }) }))))),
         el("div", { class: "live-acts" }, btn("quiet", "list", t("live.programs"), () => show("programs")), btn("quiet", "check", t("act.close"), () => choose(null))));
     }

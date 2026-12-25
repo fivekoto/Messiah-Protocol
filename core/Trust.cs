@@ -69,7 +69,7 @@ internal static class Trust
     public static bool Knows(string name) => WindowsNames.Contains(name) || Makers.ContainsKey(name);
 
     /// <summary>Kept per file until the file changes. Offline: no network.</summary>
-    private static string? Signer(string image)
+    internal static string? Signer(string image)
     {
         try
         {

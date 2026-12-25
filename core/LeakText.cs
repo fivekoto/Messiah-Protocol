@@ -54,24 +54,27 @@ internal static class LeakText
         file.Size is not { } size || size <= (Packed.Contains(Path.GetExtension(file.Path)) ? sent : sent * 20);
 
     public static string What(string name, string chain, IReadOnlyList<Item> files, long sent, IReadOnlyList<string> to,
-        IReadOnlyList<Part> who, string? ai, IReadOnlyCollection<string>? carried = null, bool served = false)
+        IReadOnlyList<Part> who, string? ai, IReadOnlyCollection<string>? carried = null, bool served = false, string? called = null, long above = 0)
     {
         var kb = Rules.Kb(sent);
         // The program named is the one that started it all; the ones it started may have done the work.
         var others = who.Any(w => !w.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        called ??= name;
         var text = new StringBuilder(carried is { Count: > 0 }
             ? files.Count > 1
-                ? T($"{name} изпрати {kb} в интернет, след като получи съдържание от {files.Count} твои файла през друга програма.")
-                : T($"{name} изпрати {kb} в интернет, след като получи съдържание от твой файл през друга програма.")
+                ? T($"{called} изпрати {kb} в интернет, след като получи съдържание от {files.Count} твои файла през друга програма.")
+                : T($"{called} изпрати {kb} в интернет, след като получи съдържание от твой файл през друга програма.")
             : others
             ? files.Count > 1
-                ? T($"{name} и програмите, пуснати от него, отвориха {files.Count} твои файла и след това изпратиха {kb} в интернет.")
-                : T($"{name} и програмите, пуснати от него, отвориха твой файл и след това изпратиха {kb} в интернет.")
+                ? T($"{called} и програмите, пуснати от него, отвориха {files.Count} твои файла и след това изпратиха {kb} в интернет.")
+                : T($"{called} и програмите, пуснати от него, отвориха твой файл и след това изпратиха {kb} в интернет.")
             : files.Count > 1
-            ? T($"{name} отвори {files.Count} твои файла и след това изпрати {kb} в интернет.")
-            : T($"{name} отвори твой файл и след това изпрати {kb} в интернет."));
+            ? T($"{called} отвори {files.Count} твои файла и след това изпрати {kb} в интернет.")
+            : T($"{called} отвори твой файл и след това изпрати {kb} в интернет."));
         if (ai != null)
             text.Append(T($" Пуснат е от ИИ инструмента {ai}."));
+        if (above > 0)
+            text.Append(T($" Програмите, които са го пуснали, изпратиха още {Rules.Kb(above)} след това."));
         if (others)
         {
             text.Append(T("\n\nКой какво направи:"));
@@ -112,7 +115,7 @@ internal static class LeakText
         text.Append(T("\n\nИзпратено най-много към:"));
         foreach (var where in to)
             text.Append("\n• ").Append(where);
-        if (chain != name)
+        if (chain != called)
             text.Append(T("\n\nКой го е пуснал: ")).Append(chain);
         return text.ToString();
     }

@@ -904,9 +904,11 @@ internal sealed partial class EtwMonitor : IDisposable
         var limit = config().LeakKilobytes * 1024L;
         var redFiles = Math.Max(1, config().LeakFiles);
         var chain = p.SelfAndAncestors().ToList();
-        var at = chain.FirstOrDefault(a => a.TreeRead > 0 && a.SentAfter >= limit && !a.IsReader);
-        if (at == null)
+        var over = chain.FirstOrDefault(a => a.TreeRead > 0 && a.SentAfter >= limit && !a.IsReader);
+        if (over == null)
             return;
+        // Together with what started it, it went over the limit; the signal names the one that did it.
+        var at = over.Nearest();
 
         var tree = at.Tree().ToList();
         var opened = tree.SelectMany(t => t.Fresh).ToList();
@@ -920,11 +922,18 @@ internal sealed partial class EtwMonitor : IDisposable
         // Nobody at the computer: whatever reads your files and sends them out is not you.
         var away = Idle() is { } idle && idle >= Away;
         var severity = away || secrets.Count > 0 || files >= redFiles ? Severity.Red : Severity.Yellow;
-        var since = DateTime.Now - at.LeakAt;
-        if (severity == Severity.Red
-                ? at.LeakRaised == Severity.Red && since <= Again && secrets.All(at.LeakSecrets.Contains)
-                : at.LeakRaised == Severity.Yellow || (at.LeakRaised == Severity.Red && since <= TimeSpan.FromHours(24)))
+        bool Told(Proc a)
+        {
+            var since = DateTime.Now - a.LeakAt;
+            return severity == Severity.Red
+                ? a.LeakRaised == Severity.Red && since <= Again && secrets.All(a.LeakSecrets.Contains)
+                : a.LeakRaised == Severity.Yellow || (a.LeakRaised == Severity.Red && since <= TimeSpan.FromHours(24));
+        }
+        if (Told(over) || Told(at))
             return;
+        var above = over.SentAfter - at.SentAfter;
+        var labels = Labels.Apart(over.SelfAndAncestors().Concat(tree).Select(t => t.Image));
+        string Called(Proc a) => labels.TryGetValue(a.Image, out var l) ? l.StartsWith(a.Name, StringComparison.OrdinalIgnoreCase) ? l : $"{l} ({a.Name})" : a.Name;
 
         var sentAfter = at.SentAfter;
         var carried = tree.SelectMany(t => t.Carried).Distinct().ToList();
@@ -934,9 +943,15 @@ internal sealed partial class EtwMonitor : IDisposable
         var who = LeakText.Who(opened.Select(kv => (kv.Key, kv.Value.By)), at.SentAfterBy);
         if (severity == Severity.Red)
         {
-            at.LeakRaised = Severity.Red;
-            at.LeakAt = DateTime.Now;
-            at.LeakSecrets.UnionWith(secrets);
+            // One signal for the program and the ones that started it: they do not repeat it one after another.
+            foreach (var a in at.SelfAndAncestors())
+            {
+                a.LeakRaised = Severity.Red;
+                a.LeakAt = DateTime.Now;
+                a.LeakSecrets.UnionWith(secrets);
+                if (a == over)
+                    break;
+            }
             at.CloseIncident();
         }
         else
@@ -950,9 +965,9 @@ internal sealed partial class EtwMonitor : IDisposable
         bus.Raise(new Signal
         {
             Kind = "leak", Severity = severity, Learnable = false,
-            Title = (severity == Severity.Red ? T($"{at.Name} изнася данни") : T($"{at.Name} изпрати данни след четене на твой файл")) +
+            Title = (severity == Severity.Red ? T($"{Called(at)} изнася данни") : T($"{Called(at)} изпрати данни след четене на твой файл")) +
                     (away ? T(", докато те нямаше") : ""),
-            What = LeakText.What(at.Name, at.Chain(), LeakText.Measure(fresh), sentAfter, dest, who, at.Ai?.Name, carried, served),
+            What = LeakText.What(at.Name, at.Chain(Called), LeakText.Measure(fresh), sentAfter, dest, who, at.Ai is { } ai ? Called(ai) : null, carried, served, Called(at), above),
             Why = browser
                 ? T("Браузърите редовно пращат малко данни и сами. Но може и да е качен твой файл: от теб (прикачен файл, облак) или от нещо друго.")
                 : at.Ai != null
@@ -1060,8 +1075,12 @@ internal sealed partial class EtwMonitor : IDisposable
                 }
             }
         }
-        return dots.Values.Where(d => d.Sent + d.Received + d.Personal + d.Secrets > 0 || d.Blocked != null)
+        var shown = dots.Values.Where(d => d.Sent + d.Received + d.Personal + d.Secrets > 0 || d.Blocked != null)
             .OrderByDescending(d => d.Busy).ThenByDescending(d => d.Sent + d.Received).ToList();
+        var labels = Labels.Apart(shown.Where(d => d.Id != "windows").Select(d => d.Image));
+        foreach (var d in shown)
+            d.Label = labels.GetValueOrDefault(d.Image);
+        return shown;
     }
 
     public List<Dictionary<string, object?>> Programs()

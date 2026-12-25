@@ -1341,6 +1341,7 @@ const Check = {
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
     await this.go("status program", () => document.querySelector(".live-node")?.click());
     need("no facts of the program", document.querySelector(".live-facts"));
+    need("two programs with one file name look the same", [...document.querySelectorAll(".live-node span")].filter(s => /^python\.exe · /.test(s.textContent)).length === 2);
     // The wheel over the picture scrolls the page, and every program is inside the picture.
     const stage = document.querySelector(".live-stage"), all = stage.getBoundingClientRect();
     const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
@@ -1454,7 +1455,7 @@ const Demo = {
       live: () => {
         const at = (Date.now() - this.now) / 1000, K = 1024, P = (id, name, i, o, personal, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, keys: [], pid: 100, start: this.ago(60), running: 1,
           received: 4e6 + i * K * at, sent: 9e5 + o * K * at, personal: personal || 0, secrets: 0, ai: null, blocked: null, ...more });
-        return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40), P("chat", "chat.exe", 60, 50), P("music", "music.exe", 160, 2),
+        return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40), P("chat", "chat.exe", 60, 50, 0, { label: "Chat Studio" }), P("music", "music.exe", 160, 2),
           P("py", "python.exe", 3, 700, 42 + Math.floor(at / 2), { image: s[0].image, secrets: 1, ai: "Cursor.exe", pid: 9120 }), P("cloud", "cloud.exe", 4, 120, 6 + Math.floor(at / 5)),
           P("mail", "mail.exe", 9, 2), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5),
           ...["notes", "photos", "backup", "calendar", "games", "store", "office", "printer", "radio", "maps", "editor", "news", "clock", "scanner"].slice(0, +(new URLSearchParams(location.search).get("more") || 0)).map((n, i) => P(n, n + ".exe", 20 / (i + 1), 6 / (i + 1)))],
