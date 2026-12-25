@@ -51,6 +51,8 @@ internal sealed class Proc
     public DateTime SweepAt, ChangeAt;
     public readonly Dictionary<string, DateTime> SecretAt = new();
     public bool Killed;
+    /// <summary>What was dangerous in its command, if anything.</summary>
+    public string? Danger;
     /// <summary>Which of Windows' own activities this is ("" for none, null until worked out).</summary>
     public string? Activity;
     public readonly Dictionary<string, DateTime> GuardAt = new(StringComparer.OrdinalIgnoreCase);

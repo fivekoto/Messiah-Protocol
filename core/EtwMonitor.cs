@@ -129,6 +129,10 @@ internal sealed class EtwMonitor : IDisposable
         Started(d.ProcessID, d.ParentID, d.ImageFileName, d.CommandLine ?? "", d.TimeStamp, isNew: d.Opcode == TraceEventOpcode.Start);
     }
 
+    private const int LongCommand = 200;
+    /// <summary>Asks the process for its whole command line (the tests put their own here).</summary>
+    internal Func<int, string> FullCommand = Native.CommandLine;
+
     internal void Started(int pid, int parentPid, string image, string commandLine, DateTime at, bool isNew)
     {
         lock (gate)
@@ -146,11 +150,15 @@ internal sealed class EtwMonitor : IDisposable
                 }
                 if (full.Length > 0) image = full;
             }
+            // Windows cuts long command lines in the event; the process itself still has the whole one.
+            if (isNew && commandLine.Length >= LongCommand && FullCommand(pid) is { } line && line.Length > commandLine.Length &&
+                line.StartsWith(commandLine.TrimEnd(), StringComparison.Ordinal))
+                commandLine = line;
             if (live.TryGetValue(pid, out var old))
             {
                 // The list of running processes Windows sends when the event stream is started again: what is
                 // already known about them stays.
-                if (!isNew && old.CommandLine == commandLine && old.CommandLine.Length > 0)
+                if (!isNew && commandLine.Length > 0 && old.CommandLine.StartsWith(commandLine.TrimEnd(), StringComparison.Ordinal))
                     return;
                 Ended(old, at); // its end was missed
             }
@@ -211,7 +219,11 @@ internal sealed class EtwMonitor : IDisposable
         }
         else if (Rules.DangerousCommand(p.CommandLine) is { } danger)
         {
-            bus.Raise(new Signal
+            p.Danger = danger.Text;
+            // bash starts itself twice more with the same command: one signal, not three.
+            var told = parent != null && parent.Danger == p.Danger && parent.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase) &&
+                       Rules.SameCommand(parent.CommandLine, p.CommandLine);
+            if (!told) bus.Raise(new Signal
             {
                 Kind = "command", Severity = danger.Sev,
                 Title = T($"{p.Name} изпълни опасна команда"),

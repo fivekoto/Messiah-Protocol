@@ -133,12 +133,38 @@ internal static class Rules
         if (!m.Success)
             return null;
         string? text = null;
-        try { text = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(m.Groups[1].Value)); }
+        // Windows cuts long command lines in its events. Then what did arrive is read, not nothing.
+        var code = m.Groups[1].Value.TrimEnd('=');
+        var whole = code.Length % 4 != 1 && m.Index + m.Length < commandLine.Length || m.Groups[1].Value.Length % 4 == 0;
+        code = code[..(code.Length - (code.Length % 4 == 1 ? 1 : 0))];
+        try
+        {
+            var bytes = Convert.FromBase64String(code.PadRight((code.Length + 3) / 4 * 4, '='));
+            text = System.Text.Encoding.Unicode.GetString(bytes, 0, bytes.Length / 2 * 2) + (whole ? "" : " …");
+        }
         catch (FormatException) { }
         if (PowerShellName.IsMatch(commandLine))
             return text ?? T("(не може да бъде разчетена)");
         // Under another name it counts only when it really is hidden text: "grep -e LongWord" is not.
         return text != null && text.Count(c => c is >= ' ' and <= '~' or '\r' or '\n' or '\t') >= text.Length * 0.8 ? text : null;
+    }
+
+    /// <summary>The same command under another path of the program: bash starts itself again to run what it was given.</summary>
+    public static bool SameCommand(string a, string b)
+    {
+        a = AfterProgram(a);
+        b = AfterProgram(b);
+        if (a.Length > b.Length)
+            (a, b) = (b, a);
+        // Cut lines end at different places.
+        return a.Length > 0 && (a.Length == b.Length || a.Length >= 200) && b.StartsWith(a, StringComparison.Ordinal);
+    }
+
+    private static string AfterProgram(string line)
+    {
+        line = line.Trim();
+        var end = line.StartsWith('"') ? line.IndexOf('"', 1) + 1 : line.IndexOf(' ');
+        return end <= 0 ? "" : line[end..].Trim();
     }
 
     // git commit -m "...", gh release create --notes "...": the text is a message to people, not a command.

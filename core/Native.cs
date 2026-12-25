@@ -34,6 +34,38 @@ internal static class Native
         finally { CloseHandle(h); }
     }
 
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, out int needed);
+
+    /// <summary>The whole command line, from the process itself; "" when it is gone or may not be asked.</summary>
+    public static string CommandLine(int pid)
+    {
+        const int commandLineInformation = 60;
+        var h = OpenProcess(ProcessQueryLimited, false, pid);
+        if (h == IntPtr.Zero)
+            return "";
+        var buffer = IntPtr.Zero;
+        try
+        {
+            NtQueryInformationProcess(h, commandLineInformation, IntPtr.Zero, 0, out var size);
+            if (size is <= 16 or > 200_000)
+                return "";
+            buffer = Marshal.AllocHGlobal(size);
+            if (NtQueryInformationProcess(h, commandLineInformation, buffer, size, out _) != 0)
+                return "";
+            // UNICODE_STRING: the length in bytes, then (on 64-bit) at 8 the address of the text, inside this buffer.
+            var bytes = (ushort)Marshal.ReadInt16(buffer);
+            var text = Marshal.ReadIntPtr(buffer, 8);
+            return text == IntPtr.Zero ? "" : Marshal.PtrToStringUni(text, bytes / 2);
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero)
+                Marshal.FreeHGlobal(buffer);
+            CloseHandle(h);
+        }
+    }
+
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)]
