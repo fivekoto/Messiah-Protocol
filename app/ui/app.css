@@ -470,3 +470,29 @@ ul.startup { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid va
 .strip .bar { display: block; background: var(--accent); border-radius: 2px 2px 0 0; opacity: 0.85; }
 .strip .bar.none { height: 2px; background: var(--line); opacity: 1; }
 .strip-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+
+/* Traffic. The two colours are checked for colour-blind readers on both backgrounds. */
+:root { --in: #2a78d6; --out: #eb6834; }
+.traffic-bar { margin-bottom: 14px; flex-wrap: wrap; }
+.traffic-one h2 { margin: 0; }
+.traffic-chart { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 10px; margin: 18px 0; }
+.traffic-chart .legend { display: flex; gap: 16px; font-size: 13px; margin-bottom: 12px; }
+.traffic-chart .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.traffic-chart i.in, .share .in, .col .in { background: var(--in); }
+.traffic-chart i.out, .share .out, .col .out { background: var(--out); }
+.plot { position: relative; }
+.cols { display: grid; height: 150px; border-bottom: 1px solid var(--line); }
+.col { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; height: 150px; border-radius: 4px 4px 0 0; }
+.col:hover, .col:focus-visible { background: var(--soft); outline: none; }
+.col span { display: block; width: 62%; max-width: 34px; min-height: 2px; flex: 0 1 auto; }
+.col span:first-child { border-radius: 4px 4px 0 0; }
+.cols-names { display: grid; font-size: 11.5px; color: var(--muted); margin-top: 5px; text-align: center; }
+.cols-names span { white-space: nowrap; display: flex; justify-content: center; }
+.tip { position: absolute; top: -58px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 8px 12px; font-size: 13px; pointer-events: none; white-space: nowrap; z-index: 2; }
+.tip i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
+.share { display: flex; gap: 2px; height: 6px; margin-top: 6px; max-width: 420px; }
+.share span { display: block; border-radius: 2px; min-width: 0; }
+.grid td.wide { width: 60%; max-width: 0; }
+.grid tr.picked { background: var(--soft); }
+button.sort { color: inherit; font-weight: 600; }
+button.sort.on { color: var(--ink); }

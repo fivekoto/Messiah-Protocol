@@ -11,6 +11,9 @@ internal sealed class Proc
     /// <summary>The path came from the command line (the process was gone already), which its starter can write as it likes.</summary>
     public bool ImageGuessed;
     public string CommandLine = "";
+    /// <summary>What its traffic is counted under (see Traffic), and the path that was worked out from.</summary>
+    public string TrafficKey = "";
+    public string? TrafficImage;
     public DateTime Start;
     public DateTime? End;
     public Proc? Parent;

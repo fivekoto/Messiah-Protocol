@@ -425,6 +425,85 @@ try
         Check("a running process is told apart from none", Native.Running(Environment.ProcessId) && !Native.Running(gone));
     });
 
+    // --- Traffic and cleaning up ---
+    using (var store = new Store(Path.Combine(temp, "traffic.db")))
+    {
+        long Sum(DateTime from, string program, string column) => (long)(store.TrafficPrograms(from).SingleOrDefault(p => (string)p["program"]! == program)?[column] ?? 0L);
+        With((e, _) =>
+        {
+            var today = DateTime.Today;
+            var one = Start(e, 0, @"C:\Apps\app-1.2.3\talk.exe");
+            var two = Start(e, 0, @"C:\Apps\app-1.2.4\talk.exe");
+            var key = Rules.Stable(@"C:\Apps\app-1.2.3\talk.exe");
+            System.Net.IPAddress Ip(string s) => System.Net.IPAddress.Parse(s);
+            e.OnReceive(one, Ip(Out1), null, 1000);
+            e.OnReceive(two, Ip(Out2), null, 500);
+            e.OnSend(one, Out1, 443, 70);
+            e.OnSend(one, "192.168.1.9", 445, 9);
+            e.OnReceive(one, Ip("192.168.1.9"), null, 8);
+            e.OnReceive(one, Ip("127.0.0.1"), null, 99_999);
+            e.OnSend(one, "127.0.0.1", 80, 99_999);
+            e.OnReceive(one, Ip("192.168.1.5"), Ip(Out1), 25); // UDP with the ends the other way round
+            e.Traffic.Save(store, now: true);
+            Check("received data is counted, two versions as one program", Sum(today, key, "received") == 1525);
+            Check("sent data is counted, talk inside this computer is not", Sum(today, key, "sent") == 70);
+            Check("the network at home is apart", Sum(today, key, "homeSent") == 9 && Sum(today, key, "homeReceived") == 8);
+            e.OnUdp(two, Ip(Out1), 443, 100);
+            e.OnUdp(two, Ip(Out1), 443, 100);
+            e.FlushUdp();
+            e.Traffic.Save(store, now: true);
+            Check("a second save adds up, UDP too", Sum(today, key, "sent") == 270 && Sum(today, key, "received") == 1525);
+            e.OnSend(Environment.ProcessId, Out1, 443, 5);
+            e.OnReceive(one, Ip(Out1), null, 3);
+            e.Traffic.Save(store, today: today.AddDays(1));
+            Check("at midnight the count goes to the day it was made", Sum(today.AddDays(1), key, "received") == 0 && Sum(today, key, "received") == 1528);
+            Check("Messiah's own traffic is not hidden", Sum(today, Rules.Stable(Environment.ProcessPath!), "sent") == 5);
+            store.AddTraffic(today.AddDays(-40), new[] { (key, "old", 1L, 1L, 0L, 0L) });
+            Check("a period leaves out what is before it", Sum(today.AddDays(-6), key, "sent") == 270 && Sum(today.AddDays(-60), key, "sent") == 271);
+            Check("a year goes by month", store.TrafficDays(today.AddDays(-60), true, key).All(d => ((string)d["day"]!).Length == 7));
+        });
+        Check("addresses at home are told the same way everywhere", new[] { "10.1.2.3", "172.16.0.1", "172.32.0.1", "192.168.1.1", "192.169.1.1", "169.254.1.1", "8.8.8.8",
+            "224.0.0.251", "239.1.1.1", "240.0.0.1", "255.255.255.255", "0.0.0.0", "127.0.0.1", "::1", "::", "fe80::1", "fd00::1", "fc00::1", "ff02::fb", "2001:db8::1", "::ffff:192.168.1.1", "::ffff:8.8.8.8" }
+            .All(a => Traffic.IsHome(System.Net.IPAddress.Parse(a)) == Rules.IsLocalAddress(a)));
+
+        var now = DateTime.Now;
+        void Old(string kind, Severity sev, int days, bool learned, string k) =>
+            store.AddSignal(new Signal { Time = now.AddDays(-days), Kind = kind, Severity = sev, Title = k, What = "", Why = "", Todo = "", Key = k }, learned);
+        Old("leak", Severity.Red, 100, false, "red-new");
+        Old("leak", Severity.Red, 400, false, "red-old");
+        Old("first-net", Severity.Gray, 80, false, "gray-new");
+        Old("first-net", Severity.Gray, 100, false, "gray-old");
+        Old("dns", Severity.Yellow, 100, true, "learned-old");
+        Old("dns", Severity.Yellow, 400, false, "normal-old");
+        Old("autorun", Severity.Yellow, 400, false, "autorun-old");
+        store.MarkNormal("normal-old", "user");
+        store.AddTraffic(now.AddMonths(-14), new[] { ("gone", "gone", 1L, 1L, 0L, 0L) });
+        store.AddTraffic(now.AddMonths(-12), new[] { ("stays", "stays", 1L, 1L, 0L, 0L) });
+        store.AddStory(1, "x", "today");
+        Check("the first day nothing is cleaned", Cleaning.Tick(store, now) == null);
+        Check("a clock that jumps ahead cleans nothing", Cleaning.Tick(store, now.AddYears(5)) == null);
+        Check("nor when it comes back", Cleaning.Tick(store, now) == null && store.Signals(0, 0, 500, 0, true).Count == 7);
+        Directory.CreateDirectory(Path.Combine(temp, "logs"));
+        string Log(string name, int days) { var f = Path.Combine(temp, "logs", name); File.WriteAllText(f, "x"); File.SetLastWriteTime(f, now.AddDays(-days)); return f; }
+        var oldLog = Log("core-20200101.log", 31); var newLog = Log("core-20200102.log", 29); var other = Log("mine.txt", 400);
+        store.SetState("cleaned", now.AddDays(-1).ToString("O"));
+        var gone = Cleaning.Tick(store, now);
+        var left = store.Signals(0, 0, 500, 0, true).Select(s => (string)s["key"]!).Order();
+        Check("old signals go, new, normal and start-up ones stay", left.SequenceEqual(new[] { "autorun-old", "gray-new", "normal-old", "red-new" }));
+        Check("old traffic goes, a year stays, today's story stays", gone is { Signals: 3, Stories: 0, Traffic: 1 } && Sum(now.AddYears(-2), "stays", "sent") == 1);
+        Check("old logs go, nothing else in the folder", !File.Exists(oldLog) && File.Exists(newLog) && File.Exists(other) && gone.Value.Logs == 1);
+        Check("only once a day", Cleaning.Tick(store, now) == null);
+    }
+    With((e, _) =>
+    {
+        var p = Start(e, 0, @"C:\Apps\fast.exe");
+        var ip = System.Net.IPAddress.Parse(Out1);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 1_000_000; i++) e.OnReceive(p, ip, null, 1400);
+        output.WriteLine($"      a million received packets: {clock.ElapsedMilliseconds} ms");
+        Check("counting received data is cheap", clock.ElapsedMilliseconds < 3000);
+    });
+
     // --- The two languages ---
     static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
     Texts.Run(Check, Here());

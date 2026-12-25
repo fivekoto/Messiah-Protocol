@@ -36,6 +36,7 @@ internal sealed class EtwMonitor : IDisposable
     private readonly Inspector inspector;
     /// <summary>What Windows does on its own, by the hour (for the window's "In the background").</summary>
     public readonly WindowsActivity Activity;
+    public readonly Traffic Traffic = new();
     private readonly AgentFiles agentFiles;
 
     /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
@@ -85,6 +86,10 @@ internal sealed class EtwMonitor : IDisposable
         k.TcpIpSendIPV6 += d => OnSend(d.ProcessID, d.daddr.ToString(), d.dport, d.size);
         k.UdpIpSend += d => OnUdp(d.ProcessID, d.daddr, d.dport, d.size);
         k.UdpIpSendIPV6 += d => OnUdp(d.ProcessID, d.daddr, d.dport, d.size);
+        k.TcpIpRecv += d => OnReceive(d.ProcessID, d.daddr, null, d.size);
+        k.TcpIpRecvIPV6 += d => OnReceive(d.ProcessID, d.daddr, null, d.size);
+        k.UdpIpRecv += d => OnReceive(d.ProcessID, d.daddr, d.saddr, d.size);
+        k.UdpIpRecvIPV6 += d => OnReceive(d.ProcessID, d.daddr, d.saddr, d.size);
         k.TcpIpAccept += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
         k.TcpIpAcceptIPV6 += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
         try { session.Source.Process(); }
@@ -691,9 +696,33 @@ internal sealed class EtwMonitor : IDisposable
         }
     }
 
+    /// <summary>Received data is only counted (see Traffic). For UDP Windows may give either end first, so both are looked at.</summary>
+    internal void OnReceive(int pid, System.Net.IPAddress addr, System.Net.IPAddress? other, int size)
+    {
+        Interlocked.Increment(ref NetEvents);
+        if (pid <= 0 || size <= 0 || Traffic.IsThisComputer(addr))
+            return;
+        var home = Traffic.IsHome(addr) && (other == null || Traffic.IsHome(other));
+        lock (gate)
+            Traffic.Add(Named(pid), size, sent: false, home);
+    }
+
+    /// <summary>The process, with its full path if Windows still gives one.</summary>
+    private Proc Named(int pid)
+    {
+        var p = Get(pid);
+        if (pid != 4 && !p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
+            p.Image = full;
+        return p;
+    }
+
     internal void OnSend(int pid, string addr, int port, int size)
     {
         Interlocked.Increment(ref NetEvents);
+        // Messiah's own traffic counts here too: it hides nothing about itself.
+        if (pid > 0 && size > 0 && !Traffic.IsThisComputer(addr))
+            lock (gate)
+                Traffic.Add(Named(pid), size, sent: true, home: Rules.IsLocalAddress(addr));
         if (pid <= 0 || pid == ownPid || size <= 0)
             return;
         if (!config().CountLocal && Rules.IsLocalAddress(addr))
@@ -706,10 +735,8 @@ internal sealed class EtwMonitor : IDisposable
         }
         lock (gate)
         {
-            var p = Get(pid);
+            var p = Named(pid);
             Activity.Sent(p, addr, size, home: Rules.IsLocalAddress(addr));
-            if (!p.Image.Contains('\\') && Native.ImagePath(pid) is { Length: > 0 } full)
-                p.Image = full;
             // It did nothing worth keeping until this late packet: now it did.
             if (p is { End: not null, Kept: false })
             {

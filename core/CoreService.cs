@@ -107,6 +107,16 @@ internal sealed class CoreService : BackgroundService
             updater.Tick();
             BadList.Tick(config);
             etw.Activity.Save(store);
+            try
+            {
+                etw.Traffic.Save(store);
+                if (Cleaning.Tick(store, DateTime.Now) is { } gone && gone != default)
+                    bus.Info(T($"Почистено старо: сигнали {gone.Signals}, истории {gone.Stories}, трафик {gone.Traffic}, дневници {gone.Logs}"));
+            }
+            catch (Exception ex)
+            {
+                bus.Info(T("Записите не бяха почистени или запазени: ") + ex.Message);
+            }
             if (lastStats.Elapsed > TimeSpan.FromMinutes(5))
             {
                 var now = Process.GetCurrentProcess().TotalProcessorTime;
@@ -127,6 +137,7 @@ internal sealed class CoreService : BackgroundService
         await serving.ContinueWith(_ => { });
         etw.SaveOpenStories();
         etw.Activity.Save(store, now: true);
+        etw.Traffic.Save(store, now: true);
         store.SetState("cleanStop", "1");
         bus.Info(T("Messiah.Core спря нормално."));
     }

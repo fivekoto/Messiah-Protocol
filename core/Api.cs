@@ -70,6 +70,7 @@ internal sealed class Api
                 return true;
             },
             ["programs"] = _ => etw.Programs(),
+            ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
             ["devices"] = _ => Devices(),
             ["nameDevice"] = a =>

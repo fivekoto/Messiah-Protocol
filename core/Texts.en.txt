@@ -1453,6 +1453,12 @@ Look through the list for a program you do not know. Each entry is also on its o
 Грешен адрес на устройство.
 Wrong device address.
 
+Почистено старо: сигнали {0}, истории {1}, трафик {2}, дневници {3}
+Old records removed: signals {0}, stories {1}, traffic {2}, logs {3}
+
+Записите не бяха почистени или запазени: 
+The records were not cleaned or saved: 
+
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка
 folder

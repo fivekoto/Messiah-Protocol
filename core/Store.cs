@@ -44,6 +44,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS filechecks(
               sha TEXT PRIMARY KEY, checked TEXT NOT NULL, known INTEGER NOT NULL, bad INTEGER NOT NULL, odd INTEGER NOT NULL,
               engines INTEGER NOT NULL, name TEXT);
+            CREATE TABLE IF NOT EXISTS traffic(
+              day TEXT NOT NULL, program TEXT NOT NULL, image TEXT NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL,
+              homeSent INTEGER NOT NULL, homeReceived INTEGER NOT NULL, PRIMARY KEY(day, program)) WITHOUT ROWID;
             """);
         // Added after the first release: whether you have looked at the signal.
         try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
@@ -217,6 +220,64 @@ internal sealed class Store : IDisposable
             rows.Reverse();
             return rows;
         }
+    }
+
+    // --- Traffic -----------------------------------------------------------------------------------
+
+    public void AddTraffic(DateTime day, IEnumerable<(string Program, string Image, long Sent, long Received, long HomeSent, long HomeReceived)> rows)
+    {
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+                Exec("INSERT INTO traffic(day, program, image, sent, received, homeSent, homeReceived) VALUES($d, $p, $i, $s, $r, $hs, $hr) " +
+                     "ON CONFLICT(day, program) DO UPDATE SET image=excluded.image, sent=sent+excluded.sent, received=received+excluded.received, " +
+                     "homeSent=homeSent+excluded.homeSent, homeReceived=homeReceived+excluded.homeReceived",
+                    ("$d", day.ToString("yyyy-MM-dd")), ("$p", r.Program), ("$i", r.Image), ("$s", r.Sent), ("$r", r.Received), ("$hs", r.HomeSent), ("$hr", r.HomeReceived));
+            tx.Commit();
+        }
+    }
+
+    private const string TrafficSums = "SUM(sent) AS sent, SUM(received) AS received, SUM(homeSent) AS homeSent, SUM(homeReceived) AS homeReceived";
+
+    public string? TrafficFirst() => Scalar<string>("SELECT MIN(day) FROM traffic");
+
+    /// <summary>The newest path stands for the program (its version folder changes with updates).</summary>
+    public List<Dictionary<string, object?>> TrafficPrograms(DateTime from)
+    {
+        var rows = Rows($"SELECT program, image, MAX(day) AS last, {TrafficSums} FROM traffic WHERE day >= $f GROUP BY program " +
+                        "ORDER BY SUM(sent + received + homeSent + homeReceived) DESC LIMIT 500", ("$f", from.ToString("yyyy-MM-dd")));
+        return rows;
+    }
+
+    public List<Dictionary<string, object?>> TrafficDays(DateTime from, bool byMonth, string? program) =>
+        Rows($"SELECT substr(day, 1, $n) AS day, {TrafficSums} FROM traffic WHERE day >= $f AND ($p IS NULL OR program = $p) GROUP BY 1 ORDER BY 1",
+            ("$n", byMonth ? 7 : 10), ("$f", from.ToString("yyyy-MM-dd")), ("$p", program));
+
+    // --- Cleaning up -------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Old records go, so the database stops growing: stories, gray and learned signals after 90 days, yellow and red
+    /// after a year, traffic after 13 months. What you marked normal and when a start-up entry first came stay.
+    /// </summary>
+    public (int Signals, int Stories, int Traffic) Clean(DateTime now)
+    {
+        const string kept = " AND kind <> 'autorun' AND NOT EXISTS (SELECT 1 FROM normal n WHERE n.key = signals.key)";
+        lock (gate)
+        {
+            var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
+                          Delete("DELETE FROM signals WHERE ts < $t" + kept, now.AddYears(-1).ToString("O"));
+            return (signals, Delete("DELETE FROM stories WHERE ts < $t", now.AddDays(-90).ToString("O")),
+                Delete("DELETE FROM traffic WHERE day < $t", now.AddMonths(-Traffic.KeepMonths).ToString("yyyy-MM-dd")));
+        }
+    }
+
+    private int Delete(string sql, string before)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("$t", before);
+        return cmd.ExecuteNonQuery();
     }
 
     // --- For the window ----------------------------------------------------------------------------

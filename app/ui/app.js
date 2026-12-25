@@ -102,6 +102,7 @@ function btn(cls, ico, label, onclick) {
 
 function kb(bytes) {
   if (!bytes) return "0 KB";
+  if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + " GB";
   if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
   return Math.max(1, Math.round(bytes / 1024)) + " KB";
 }
@@ -192,7 +193,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 // --- Navigation -------------------------------------------------------------------------------------------
 
-const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch };
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, traffic: viewTraffic, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch };
 
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button[data-view]");
@@ -492,6 +493,97 @@ async function markNormal(id, key) {
 }
 
 // --- Programs and connections ------------------------------------------------------------------------------
+
+// --- Traffic: how much each program sent and received over a longer time -----------------------------------------
+
+const trafficOpts = { days: 7, home: false, order: "total", program: null };
+
+async function viewTraffic(box) {
+  const o = trafficOpts;
+  const change = c => { Object.assign(o, c); show("traffic"); };
+  const d = await call("traffic", o.program ? { days: o.days, program: o.program } : { days: o.days });
+  const sent = x => (o.home ? x.homeSent : x.sent) || 0, got = x => (o.home ? x.homeReceived : x.received) || 0;
+  const value = { total: x => sent(x) + got(x), sent, received: got }[o.order];
+  const chip = (on, text, onclick) => el("button", { class: "chip" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", text, onclick });
+  box.append(el("p", { class: "help", text: t("traffic.help") }),
+    el("div", { class: "toolbar traffic-bar" },
+      [1, 7, 30, 365].map(n => chip(o.days === n, t("traffic.d" + n), () => change({ days: n }))),
+      el("span", { class: "grow" }),
+      chip(!o.home, t("traffic.internet"), () => change({ home: false })), chip(o.home, t("traffic.home"), () => change({ home: true }))));
+  if (d.first && d.first > d.from) box.append(el("p", { class: "muted small", text: t("traffic.first", { d: day(d.first + "T12:00:00") }) }));
+
+  const rows = d.programs.filter(p => sent(p) + got(p) > 0).sort((a, b) => value(b) - value(a));
+  const one = o.program && d.programs.find(p => p.program === o.program);
+  if (o.program && !one) return change({ program: null });
+  if (one) box.append(el("div", { class: "row traffic-one" }, el("h2", { text: one.name }), btn("quiet", "list", t("traffic.all"), () => change({ program: null }))),
+    el("p", { class: "muted small mono", text: one.image }));
+  const sum = f => d.days.reduce((s, x) => s + f(x), 0);
+  box.append(el("div", { class: "cards" }, card("download", t("traffic.received"), kb(sum(got))), card("upload", t("traffic.sent"), kb(sum(sent)))));
+  if (!rows.length) { box.append(el("p", { class: "muted", text: t("traffic.empty") })); return; }
+  if (o.days > 1) box.append(trafficChart(d, sent, got));
+
+  const head = (key, text) => el("th", { class: "num", "aria-sort": o.order === key ? "descending" : null },
+    el("button", { class: "link sort" + (o.order === key ? " on" : ""), text: text + (o.order === key ? " ↓" : ""), onclick: () => change({ order: key }) }));
+  const most = Math.max(1, ...rows.map(p => sent(p) + got(p)));
+  const pick = p => change({ program: o.program === p.program ? null : p.program });
+  box.append(el("table", { class: "grid" },
+    el("thead", null, el("tr", null, el("th", { text: t("programs.col.program") }), head("received", t("traffic.received")), head("sent", t("traffic.sent")), head("total", t("traffic.total")))),
+    el("tbody", null, rows.slice(0, 100).map(p => {
+      const a = el("span", { class: "in" }), b = el("span", { class: "out" });
+      a.style.width = 100 * got(p) / most + "%";
+      b.style.width = 100 * sent(p) / most + "%";
+      const known = { "svchost.exe": "traffic.svchost", "system": "traffic.system" }[p.name.toLowerCase()];
+      return el("tr", { tabindex: 0, class: p.program === o.program ? "picked" : null, onclick: () => pick(p), onkeydown: e => { if (e.key === "Enter") pick(p); } },
+        el("td", { class: "wide" }, el("div", { class: "p-name", text: p.name }),
+          el("div", { class: "muted small cut", title: p.image, text: known ? t(known) : p.image }),
+          el("div", { class: "share", "aria-hidden": "true" }, a, b)),
+        el("td", { class: "num", text: kb(got(p)) }), el("td", { class: "num", text: kb(sent(p)) }), el("td", { class: "num", text: kb(sent(p) + got(p)) }));
+    }))));
+  if (rows.length > 100) box.append(el("p", { class: "muted small", text: t("traffic.more", { n: rows.length - 100, s: kb(rows.slice(100).reduce((s, p) => s + sent(p) + got(p), 0)) }) }));
+}
+
+/** One column a day (a month, over a year): received below, sent above it. Days without data stay empty. */
+function trafficChart(d, sent, got) {
+  const known = Object.fromEntries(d.days.map(x => [x.day, x]));
+  const slots = [];
+  const two = n => String(n).padStart(2, "0"), at = new Date(d.from + "T12:00:00"), end = new Date();
+  end.setHours(13, 0, 0, 0);
+  while (at <= end && slots.length < 400) {
+    slots.push({ key: at.getFullYear() + "-" + two(at.getMonth() + 1) + (d.months ? "" : "-" + two(at.getDate())), date: new Date(at) });
+    if (d.months) at.setMonth(at.getMonth() + 1); else at.setDate(at.getDate() + 1);
+  }
+  const locale = lang === "en" ? "en-GB" : "bg-BG";
+  const total = s => known[s.key] ? sent(known[s.key]) + got(known[s.key]) : 0;
+  const top = Math.max(1, ...slots.map(total));
+  const tip = el("div", { class: "tip", hidden: true });
+  const cols = slots.map((s, i) => {
+    const x = known[s.key], label = s.date.toLocaleDateString(locale, d.months ? { month: "long", year: "numeric" } : { weekday: "long", day: "numeric", month: "long" });
+    const a = x ? got(x) : 0, b = x ? sent(x) : 0;
+    const inn = el("span", { class: "in" }), out = el("span", { class: "out" });
+    inn.style.height = 100 * a / top + "%";
+    out.style.height = 100 * b / top + "%";
+    const col = el("div", { class: "col", tabindex: 0, role: "img", "aria-label": label + ": " + t("traffic.received") + " " + kb(a) + ", " + t("traffic.sent") + " " + kb(b) }, b > 0 && out, a > 0 && inn);
+    const on = () => {
+      tip.replaceChildren(el("div", { class: "muted small", text: label }),
+        el("div", null, el("i", { class: "in" }), el("strong", { text: kb(a) }), " " + t("traffic.received")),
+        el("div", null, el("i", { class: "out" }), el("strong", { text: kb(b) }), " " + t("traffic.sent")));
+      tip.hidden = false;
+      tip.style.left = Math.min(88, Math.max(12, 100 * (i + 0.5) / slots.length)) + "%";
+    };
+    const off = () => { tip.hidden = true; };
+    for (const e of ["pointerenter", "focus"]) col.addEventListener(e, on);
+    for (const e of ["pointerleave", "blur"]) col.addEventListener(e, off);
+    return col;
+  });
+  const every = slots.length > 12 ? 5 : 1;
+  const names = slots.map((s, i) => el("span", { text: (slots.length - 1 - i) % every ? "" : s.date.toLocaleDateString(locale, d.months ? { month: "short" } : slots.length > 7 ? { day: "numeric", month: "numeric" } : { weekday: "short", day: "numeric" }) }));
+  const chart = el("div", { class: "cols" }, cols), under = el("div", { class: "cols-names" }, names);
+  chart.style.gridTemplateColumns = under.style.gridTemplateColumns = "repeat(" + slots.length + ", minmax(0, 1fr))";
+  return el("div", { class: "traffic-chart" },
+    el("div", { class: "legend" }, el("span", null, el("i", { class: "in" }), t("traffic.received")), el("span", null, el("i", { class: "out" }), t("traffic.sent")),
+      el("span", { class: "grow" }), el("span", { class: "muted", text: t(d.months ? "traffic.topMonth" : "traffic.topDay", { s: kb(top) }) })),
+    el("div", { class: "plot" }, chart, tip), under);
+}
 
 async function viewPrograms(box) {
   box.append(el("p", { class: "help", text: t("programs.help") }));
@@ -1141,13 +1233,14 @@ async function tabAbout(box) {
   box.append(el("p", { class: "about", text: t("about.text") }));
   box.append(el("dl", { class: "facts" },
     el("dt", { text: t("about.version") }), el("dd", { text: status ? status.version : "?" }),
-    el("dt", { text: t("about.data") }), el("dd", { class: "mono", text: "C:\\ProgramData\\Messiah" })));
+    el("dt", { text: t("about.data") }), el("dd", { class: "mono", text: "C:\\ProgramData\\Messiah" }),
+    el("dt", { text: t("about.kept") }), el("dd", { text: t("about.keptText") })));
 }
 
 // --- Start ------------------------------------------------------------------------------------------------------
 
 function decorateNav() {
-  const pics = { status: "status", signals: "bell", programs: "app", devices: "network", startup: "power", settings: "sliders" };
+  const pics = { status: "status", signals: "bell", programs: "app", traffic: "swap", devices: "network", startup: "power", settings: "sliders" };
   document.querySelectorAll("#nav button").forEach(b => b.prepend(icon(pics[b.dataset.view])));
 }
 
@@ -1207,6 +1300,10 @@ const Check = {
       if (first.pid) { await this.go("story", () => openStory(first.pid, null, first.image)); closeDrawer(); }
     } else this.errors.push("signals: an empty list in spite of the sample signals");
     await this.go("programs", () => show("programs"));
+    for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
+    if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
+    await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
+    await this.go("traffic home", () => { Object.assign(trafficOpts, { home: true, program: null }); return show("traffic"); });
     await this.go("devices", () => show("devices"));
     await this.go("startup", () => show("startup"));
     await this.go("startup item", () => document.querySelector("#view .start-item")?.click());
@@ -1269,6 +1366,24 @@ const Demo = {
         { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "first-net", process: "steamwebhelper.exe", count: 3, severity: 1, id: 9006, first: "2026-12-16T07:02:25", last: "2026-12-16T09:07:04", title: "steamwebhelper.exe излезе в интернет за първи път" }] }),
       ack: () => { s.forEach(x => { if (!a.id || x.id === a.id) x.acked = 1; }); return true; },
       normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
+      traffic: () => {
+        const n = a.days, two = x => String(x).padStart(2, "0"), days = [], G = 1073741824;
+        const list = [["C:\\Program Files\\Browser\\browser.exe", 0.62, 0.05], ["C:\\Program Files\\Games\\launcher.exe", 0.24, 0.004], ["C:\\Windows\\System32\\svchost.exe", 0.06, 0.012],
+          ["C:\\Users\\Ivan\\AppData\\Local\\Cloud\\cloud.exe", 0.05, 0.11], ["C:\\Program Files\\Chat\\chat.exe", 0.02, 0.018], ["System", 0.0002, 0.0001]];
+        const f = a.program ? list.filter(x => x[0].toLowerCase() === a.program) : list, sumIn = f.reduce((s, x) => s + x[1], 0), sumOut = f.reduce((s, x) => s + x[2], 0);
+        const start = new Date(); start.setHours(12, 0, 0, 0);
+        if (n > 31) { start.setDate(1); start.setMonth(start.getMonth() - 11); } else start.setDate(start.getDate() - n + 1);
+        const from = start.getFullYear() + "-" + two(start.getMonth() + 1) + "-" + two(start.getDate());
+        let all = 0;
+        for (let i = 0, x = new Date(start); x <= new Date(Date.now() + 43200000) && i < n; i++) {
+          const k = (2 + 1.6 * Math.sin(i * 1.7) + (i % 7 > 4 ? 2.5 : 0)) * (n > 31 ? 28 : 1);
+          all += k;
+          days.push({ day: x.getFullYear() + "-" + two(x.getMonth() + 1) + (n > 31 ? "" : "-" + two(x.getDate())), sent: k * sumOut * G, received: k * sumIn * G, homeSent: k * sumOut * G / 9, homeReceived: k * sumIn * G / 20 });
+          if (n > 31) x.setMonth(x.getMonth() + 1); else x.setDate(x.getDate() + 1);
+        }
+        return { first: from, from, months: n > 31, days, programs: list.map(([image, i, o]) => ({ program: image.toLowerCase(), image, name: image.split("\\").pop(),
+          received: all * i * G, sent: all * o * G, homeReceived: all * i * G / 20, homeSent: all * o * G / 9 })) };
+      },
       programs: () => [
         { pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", sent: 2516582, places: 2, personal: 41, secrets: 1, changed: 0, deleted: 0 },
         { pid: 3312, name: "brave.exe", image: "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe", start: this.ago(200), end: null, parent: "explorer.exe", ai: null, sent: 18400000, places: 37, personal: 0, secrets: 0, changed: 0, deleted: 0 },

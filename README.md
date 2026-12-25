@@ -101,6 +101,10 @@ Messiah does not read the content of your traffic and sends nothing about you an
 
 Keys are stored encrypted for your Windows user (DPAPI).
 
+The **Traffic** page counts how much each program sent and received, never what. All records stay on this PC and old ones
+are removed once a day: logs after 30 days, program stories and minor signals after 90 days, yellow and red signals after
+a year, traffic after 13 months.
+
 <a id="install"></a>
 
 ## 📦 Install

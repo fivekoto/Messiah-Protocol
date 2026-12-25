@@ -56,7 +56,8 @@ internal sealed class SignalBus
     private readonly Func<Config> config;
     private readonly Dictionary<string, DateTime> recent = new();
     private readonly object gate = new();
-    private readonly StreamWriter? log;
+    private StreamWriter? log;
+    private DateTime logDay;
 
     public Store Store => store;
     public Upgrade Upgrade { get; }
@@ -67,7 +68,6 @@ internal sealed class SignalBus
         this.store = store;
         this.config = config;
         Upgrade = new Upgrade(store);
-        try { log = new StreamWriter(Paths.LogFile, append: true, new UTF8Encoding(false)) { AutoFlush = true }; } catch { }
         if (store.GetState("installedAt") == null)
             store.SetState("installedAt", DateTime.Now.ToString("O"));
     }
@@ -130,7 +130,19 @@ internal sealed class SignalBus
         text = Pick(text, Lang.Default);
         lock (gate)
         {
-            try { log?.WriteLine(text); } catch { }
+            try
+            {
+                // A new file every day: a guard that runs for months must not write one endless log.
+                if (logDay != DateTime.Today)
+                {
+                    logDay = DateTime.Today;
+                    log?.Dispose();
+                    log = null;
+                    log = new StreamWriter(Paths.LogFile, append: true, new UTF8Encoding(false)) { AutoFlush = true };
+                }
+                log?.WriteLine(text);
+            }
+            catch { }
             if (!Environment.UserInteractive)
                 return;
             var old = Console.ForegroundColor;

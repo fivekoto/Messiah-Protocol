@@ -70,6 +70,12 @@ internal static class UiCheck
             S("first-net", Severity.Gray, T($"{N("curl.exe")} излезе в интернет за първи път"), "curl.exe", 3000),
         })
             core.Bus.Raise(s);
+        for (var ago = 0; ago < 60; ago += 3)
+            core.Store.AddTraffic(DateTime.Today.AddDays(-ago), new[]
+            {
+                (@"c:\test\python.exe", @"C:\Test\python.exe", 40_000_000L + ago, 900_000_000L, 1_000L, 2_000L),
+                ("system", "System", 5_000L, 7_000L, 3_000_000L, 9_000_000L), ("", "", 100L, 0L, 0L, 0L),
+            });
         core.Store.AddStory(1003, @"C:\Test\python.exe", T($"── История: {N("python.exe")} ({N("1003")}) {T("приключи")} ──") + "\n" + T($"   Изпрати:   {N("1 KB")} към {N("github.com")}"));
     }
 
