@@ -95,6 +95,26 @@ try
         Check("three files make it red", count("leak", Severity.Red) == 1);
     });
 
+    // --- What a program did with your files, for its panel ---
+    With((e, _) =>
+    {
+        var host = Start(e, 0, @"C:\Apps\launcher.exe");
+        var web = Start(e, host, @"C:\Apps\Web\msedgewebview2.exe");
+        var part = Start(e, web, @"C:\Apps\Web\msedgewebview2.exe");
+        foreach (var p in new[] { web, part }) { e.OnSend(p, Out1, 443, 10); e.Read(p, docs + "same.txt"); }
+        e.Read(part, @"C:\work\.env");
+        e.OnGuard(e.Find(part)!, @"D:\Work\a.txt", new GuardFolder { Path = @"D:\Work", Kill = false }, false);
+        var id = e.Dots(new Dictionary<string, long>()).Single(d => d.Name == "msedgewebview2.exe").Id;
+        var did = e.Touched(id);
+        Check("panel: one file opened by two of its processes is one, secrets apart", did is { Personal: 1, Secrets: 1, Uncounted: false } && did.Since != null);
+        Check("panel: a shared part says which program uses it", did.Users.SequenceEqual(new[] { "launcher.exe" }));
+        Check("panel: a guarded folder it entered is remembered", e.Find(part)!.Entered.Contains(@"D:\Work"));
+        Check("panel: a folder no longer guarded is not listed", did.Guards == 0 && did.Entered.Count == 0);
+        var search = Start(e, 0, windows + @"\System32\SearchIndexer.exe");
+        e.OnSend(search, Out1, 443, 10);
+        Check("panel: for one that reads for a living it says so", e.Touched(e.Dots(new Dictionary<string, long>()).Single(d => d.Name == "SearchIndexer.exe").Id).Uncounted);
+    });
+
     // --- One signal for a program and the one that started it; two programs with one file name ---
     With((e, count) =>
     {

@@ -74,6 +74,8 @@ internal sealed class Proc
     /// <summary>Which of Windows' own activities this is ("" for none, null until worked out).</summary>
     public string? Activity;
     public readonly Dictionary<string, DateTime> GuardAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Guarded folders in which it opened something, allowed or not.</summary>
+    public readonly HashSet<string> Entered = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Ended, but still shown for half an hour.</summary>
     public bool Kept;
 

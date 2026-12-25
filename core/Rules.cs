@@ -20,6 +20,9 @@ internal static class Rules
         "MsMpEng.exe", "MpDefenderCoreService.exe", "NisSrv.exe", "OneDrive.exe", "Dropbox.exe", "GoogleDriveFS.exe",
         "Messiah.Core.exe", "dllhost.exe", "SearchHost.exe", "StartMenuExperienceHost.exe", "backgroundTaskHost.exe");
 
+    /// <summary>Parts that many programs share: alone they do not say who is behind them.</summary>
+    public static readonly HashSet<string> Shared = Set("msedgewebview2.exe");
+
     /// <summary>Processes that sit at the top of everyone's tree. A story stops before them.</summary>
     public static readonly HashSet<string> Roots = Set(
         "System", "Idle", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "svchost.exe",

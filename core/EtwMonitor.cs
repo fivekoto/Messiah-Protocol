@@ -983,12 +983,13 @@ internal sealed partial class EtwMonitor : IDisposable
 
     // --- Guard folders -----------------------------------------------------------------------------
 
-    private void OnGuard(Proc p, string path, GuardFolder folder, bool bait)
+    internal void OnGuard(Proc p, string path, GuardFolder folder, bool bait)
     {
         // System (pid 4) is Windows itself reading for others (the disk cache, Defender, indexing): it says nothing
         // about which program wanted the file, and it cannot be stopped.
         if (p.Pid == 4)
             return;
+        p.Entered.Add(folder.Path);
         if (p.Killed || guard.Allowed(p) || folder.Allows(p.Image))
             return;
         var once = folder.Path + (bait ? "|bait" : "");
@@ -1030,7 +1031,67 @@ internal sealed partial class EtwMonitor : IDisposable
 
     // --- For the window ------------------------------------------------------------------------------
 
-    /// <summary>Programs that sent something or touched your files in the last half hour, the busiest first.</summary>
+    /// <summary>Windows itself is one circle: its kernel and its many services.</summary>
+    private static bool IsWindowsItself(Proc p) =>
+        p.Pid == 4 || p.Name.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase) && Rules.IsWindows(p.Image);
+
+    private readonly DateTime watchingSince = DateTime.Now;
+
+    /// <summary>
+    /// What one circle of the start page did with your files, asked when it is pressed. Only its processes that run
+    /// now, and only since the guard sees them: the answer says since when.
+    /// </summary>
+    internal Picture.Touched Touched(string id)
+    {
+        var personal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var secrets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var entered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var users = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        DateTime? since = null;
+        var uncounted = false;
+        lock (gate)
+            foreach (var p in live.Values)
+            {
+                if (p.Pid == ownPid || p.Pid != 4 && p.Image.Length == 0 || (IsWindowsItself(p) ? "windows" : Traffic.KeyOf(p)) != id)
+                    continue;
+                personal.UnionWith(p.Personal);
+                secrets.UnionWith(p.Secrets.Keys);
+                entered.UnionWith(p.Entered);
+                uncounted |= p.IsReader;
+                var from = p.Start > watchingSince ? p.Start : watchingSince;
+                if (since == null || from < since)
+                    since = from;
+                if (Rules.Shared.Contains(p.Name) && UserOf(p) is { } user)
+                    users.Add(user);
+            }
+        var guards = config().Guards.Where(g => g.Path.Length >= 3).ToList();
+        return new Picture.Touched
+        {
+            Personal = personal.Count, Secrets = secrets.Count, Uncounted = uncounted, Since = since?.ToString("O"),
+            Entered = entered.Where(e => guards.Any(g => g.Path.Equals(e, StringComparison.OrdinalIgnoreCase))).Order().ToList(),
+            Guards = guards.Count, Paused = guards.Count(g => g.Paused),
+            Users = users.Select(Labels.Of).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList(),
+        };
+    }
+
+    /// <summary>The program that a shared part works for: the first one above it that is something else.</summary>
+    private string? UserOf(Proc p)
+    {
+        var cur = p;
+        for (var depth = 0; depth < 12; depth++)
+        {
+            // One that was running before the guard may be listed before the one that started it. A number that now
+            // belongs to a younger process is not its parent.
+            var up = cur.Parent ?? (live.TryGetValue(cur.ParentPid, out var older) && older.Start <= cur.Start ? older : null);
+            if (up == null || up == cur || up.Image.Length == 0)
+                return null;
+            if (!Rules.Shared.Contains(up.Name))
+                return up.IsRoot ? null : up.Image;
+            cur = up;
+        }
+        return null;
+    }
+
     /// <summary>The running programs that did something, the busiest first, for the start page.</summary>
     internal List<Picture.Dot> Dots(IReadOnlyDictionary<string, long> blocks)
     {
@@ -1046,8 +1107,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 if (!blocked && !p.Acted && p.TrafficKey.Length == 0)
                     continue;
                 var key = Traffic.KeyOf(p);
-                // Windows itself is one circle: its kernel and its many services.
-                var windows = p.Pid == 4 || p.Name.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase) && Rules.IsWindows(p.Image);
+                var windows = IsWindowsItself(p);
                 var name = windows ? "windows" : key;
                 if (!dots.TryGetValue(name, out var d))
                     dots[name] = d = new Picture.Dot { Id = name, Name = windows ? "Windows" : p.Name };

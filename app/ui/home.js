@@ -392,20 +392,29 @@ const Home = {
       if (!n) { panel = ""; shownAlert = 0; feedPanel(); return; }
       panel = "program";
       const p = n.p, got = el("dd", { text: "…" }), sent = el("dd", { text: "…" });
+      const files = el("dd", { text: "…" }), secrets = el("dd", { text: "…" }), guards = el("dd", { text: "…" }), note = el("p", { class: "muted small live-note" });
       const real = p.image && p.image.includes("\\") && p.id !== "windows";
       put(el("h2", { text: p.label || p.name }), el("p", { class: "muted small mono", text: p.id === "windows" ? t("live.windows") : p.image }),
         el("dl", { class: "live-facts" },
           el("dt", { text: t("live.gotToday") }), got, el("dt", { text: t("live.sentToday") }), sent,
-          el("dt", { text: t("live.files") }), el("dd", { text: p.personal ? t("live.files.n", { n: p.personal }) : t("live.files.none") }),
-          p.secrets > 0 && [el("dt", { text: t("live.secrets") }), el("dd", { class: "bad", text: p.secrets })],
+          el("dt", { text: t("live.files") }), files, el("dt", { text: t("live.secrets") }), secrets, el("dt", { text: t("live.guards") }), guards,
           p.ai && [el("dt", { text: t("story.ai") }), el("dd", { text: p.ai })],
-          el("dt", { text: t("live.net") }), el("dd", { text: p.blocked != null ? t("live.net.off") : p.sent + p.received > 0 ? t("live.net.on") : t("live.net.none") })),
+          el("dt", { text: t("live.net") }), el("dd", { text: p.blocked != null ? t("live.net.off") : p.sent + p.received > 0 ? t("live.net.on") : t("live.net.none") })), note,
         el("div", { class: "live-acts" },
           btn("", "history", t("act.story"), () => openStory(p.pid, p.start, p.image)),
           real && (p.blocked != null
             ? btn("", "globe", t("live.unblock"), async () => { try { await call("unblock", { id: p.blocked }); } catch (e) { fail(e); } await poll(true); if (chosen === n) choose(n); })
             : btn("", "ban", t("act.block"), async () => { await blockProgram(p.image, p.name); await poll(true); if (chosen === n) choose(n); })),
           btn("quiet", "check", t("act.close"), () => choose(null))));
+      call("touched", { id: p.id }).then(d => {
+        const some = (n, dd) => { dd.textContent = n ? t("live.files.n", { n }) : t(d.uncounted ? "live.files.reader" : "live.files.none"); };
+        some(d.personal, files); some(d.secrets, secrets);
+        secrets.classList.toggle("bad", d.secrets > 0);
+        guards.textContent = !d.guards ? t("live.guards.no") : d.entered.length ? t("live.guards.in", { list: d.entered.join(", ") })
+          : d.paused === d.guards ? t("live.guards.paused") : p.id === "windows" ? t("live.files.reader") : t("live.guards.none") + (d.paused ? " " + t("live.guards.some", { n: d.paused }) : "");
+        note.textContent = t("live.files.note", { when: when(d.since) });
+        if (d.users.length) guards.parentNode.append(el("dt", { text: t("live.users") }), el("dd", { text: d.users.join(", ") }));
+      }).catch(() => { files.textContent = secrets.textContent = guards.textContent = "–"; });
       try {
         const d = await call("traffic", { days: 1 }), mine = d.programs.filter(x => p.keys.includes(x.program));
         got.textContent = kb(mine.reduce((s, x) => s + (x.received || 0), 0)); sent.textContent = kb(mine.reduce((s, x) => s + (x.sent || 0), 0));

@@ -1341,6 +1341,8 @@ const Check = {
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
     await this.go("status program", () => document.querySelector(".live-node")?.click());
     need("no facts of the program", document.querySelector(".live-facts"));
+    for (let i = 0; i < 40 && !document.querySelector(".live-note")?.textContent; i++) await new Promise(r => setTimeout(r, 50));
+    need("what it did with your files is not said", document.querySelector(".live-note")?.textContent && ![...document.querySelectorAll(".live-facts dd")].some(d => /^[…–]?$/.test(d.textContent)));
     need("two programs with one file name look the same", [...document.querySelectorAll(".live-node span")].filter(s => /^python\.exe · /.test(s.textContent)).length === 2);
     // The wheel over the picture scrolls the page, and every program is inside the picture.
     const stage = document.querySelector(".live-stage"), all = stage.getBoundingClientRect();
@@ -1462,6 +1464,8 @@ const Demo = {
           alerts: a.full ? s.filter(x => x.severity > 0 && !x.acked && !x.learned).sort((x, y) => y.severity - x.severity).slice(0, 3).map(x => ({ ...x, running: x.pid > 0 })) : null,
           hours: a.full ? Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })) : null };
       },
+      touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
+        entered: a.id === "py" ? ["D:\\Work"] : [], users: a.id === "browser" ? ["Messiah", "Game Launcher"] : [] }),
       hour: () => a.hour === 8 || a.hour === 5 ? s.slice(a.hour === 8 ? 0 : 1).map(x => ({ ...x, ts: new Date(new Date().setHours(a.hour, 20, 0, 0)).toISOString() })) : [],
       programs: () => [
         { pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", sent: 2516582, places: 2, personal: 41, secrets: 1, changed: 0, deleted: 0 },

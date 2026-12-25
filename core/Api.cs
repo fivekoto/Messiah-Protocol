@@ -77,6 +77,7 @@ internal sealed class Api
             },
             ["programs"] = _ => etw.Programs(),
             ["live"] = a => Picture.Now(etw, store, Bool(a, "full")),
+            ["touched"] = a => etw.Touched(Str(a, "id") ?? ""),
             ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),

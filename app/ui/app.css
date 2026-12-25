@@ -562,6 +562,7 @@ button.sort.on { color: var(--ink); }
 .live-link { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .live-link:hover { text-decoration: underline; }
 .live-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; margin: 14px 0; font-size: 14px; }
+.live-note { max-width: 60ch; margin: 0 0 14px; }
 .live-facts dt { color: var(--muted); }
 .live-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .live-acts { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding-top: 14px; }

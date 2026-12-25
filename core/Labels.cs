@@ -30,6 +30,9 @@ internal static class Labels
         return labels;
     }
 
+    /// <summary>What to call one program: its own name when signed, otherwise its file.</summary>
+    public static string Of(string image) => OwnName(image) ?? Path.GetFileName(image);
+
     /// <summary>The nearest folder in which it differs from the others.</summary>
     private static string FolderOf(string image, IEnumerable<string> same)
     {

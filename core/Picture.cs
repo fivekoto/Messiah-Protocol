@@ -28,6 +28,20 @@ internal static class Picture
         internal long Weight = -1;
     }
 
+    /// <summary>What a program did with your files, for its panel.</summary>
+    internal sealed class Touched
+    {
+        public int Personal { get; init; }
+        public int Secrets { get; init; }
+        /// <summary>It reads files for a living (search, antivirus, sync), so they are not counted.</summary>
+        public bool Uncounted { get; init; }
+        public string? Since { get; init; }
+        public List<string> Entered { get; init; } = new();
+        public int Guards { get; init; }
+        public int Paused { get; init; }
+        public List<string> Users { get; init; } = new();
+    }
+
     public static object Now(EtwMonitor etw, Store store, bool full)
     {
         var blocks = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
