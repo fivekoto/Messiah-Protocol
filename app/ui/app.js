@@ -1339,6 +1339,15 @@ const Check = {
     const need = (what, ok) => { if (!ok) this.errors.push(this.step + ": " + what); };
     need("no programs in the picture", document.querySelector(".live-node"));
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
+    need("nothing said about today", document.querySelector(".live-today .day-line.calm"));
+    const did = document.querySelector(".day-row"); // none just after midnight
+    if (did) {
+      await this.go("status today", () => did.click());
+      for (let i = 0; i < 40 && !document.querySelector(".day-more li"); i++) await new Promise(r => setTimeout(r, 50));
+      need("the signals of today's program are not shown", document.querySelector(".day-more li .live-link"));
+      document.querySelector(".day-row[aria-expanded=true]")?.click();
+      need("today's list does not close", !document.querySelector(".day-more li"));
+    }
     await this.go("status program", () => document.querySelector(".live-node")?.click());
     need("no facts of the program", document.querySelector(".live-facts"));
     for (let i = 0; i < 40 && !document.querySelector(".live-note")?.textContent; i++) await new Promise(r => setTimeout(r, 50));
@@ -1473,8 +1482,12 @@ const Demo = {
           ...["notes", "photos", "backup", "calendar", "games", "store", "office", "printer", "radio", "maps", "editor", "news", "clock", "scanner"].slice(0, +(new URLSearchParams(location.search).get("more") || 0)).map((n, i) => P(n, n + ".exe", 20 / (i + 1), 6 / (i + 1)))],
           alerts: a.full ? s.filter(x => x.severity > 0 && !x.acked && !x.learned).sort((x, y) => y.severity - x.severity).slice(0, 3).map(x => ({ ...x, running: x.pid > 0 })) : null,
           waits: a.full ? (w => w.length ? { "python.exe": { red: w.length, yellow: 0, ...w[0] } } : {})(s.filter(x => x.process === "python.exe" && !x.acked)) : null,
+          day: a.full ? { newOnline: 2, groups: [s.find(x => x.kind === "leak"), s.find(x => x.kind === "autorun")].filter(Boolean).map(x => ({ key: x.process || "kind|" + x.kind, name: x.process, label: null, image: x.image, kind: x.kind,
+            title: x.title, same: 1, others: 0, severity: x.severity, count: 1, new: x.acked ? 0 : 1, id: x.id, ts: x.ts })).sort((x, y) => y.new - x.new || y.severity - x.severity) } : null,
           hours: a.full ? Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })) : null };
       },
+      dayOf: () => s.filter(x => (x.process || "kind|" + x.kind) === a.key && x.severity > 0),
+      ackDay: () => { s.forEach(x => { if ((x.process || "kind|" + x.kind) === a.key && x.id <= a.upTo) x.acked = 1; }); return 1; },
       waiting: () => s.filter(x => a.keys.includes(x.process) && !x.acked && x.severity > 0),
       ackProgram: () => { s.forEach(x => { if (a.keys.includes(x.process) && x.id <= a.upTo) x.acked = 1; }); return 1; },
       touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,

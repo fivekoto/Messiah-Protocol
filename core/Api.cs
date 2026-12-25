@@ -79,6 +79,8 @@ internal sealed class Api
             ["live"] = a => Picture.Now(etw, store, Bool(a, "full")),
             ["waiting"] = a => store.WaitingFor(Keys(a)),
             ["ackProgram"] = a => store.AckFor(Keys(a), Long(a, "upTo")),
+            ["dayOf"] = a => Picture.DayOf(store, DateTime.Today, Str(a, "key")),
+            ["ackDay"] = a => Picture.AckDay(store, DateTime.Today, Str(a, "key"), Long(a, "upTo")),
             ["touched"] = a => etw.Touched(Str(a, "id") ?? ""),
             ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),

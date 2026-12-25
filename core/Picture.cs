@@ -56,8 +56,66 @@ internal static class Picture
             LastId = store.LastSignalId(),
             Alerts = full ? Alerts(etw, store) : null,
             Waits = full ? Waits(store) : null,
+            Day = full ? Day(store, DateTime.Today) : null,
             Hours = full ? Hours(etw, store, DateTime.Now) : null,
         };
+    }
+
+    /// <summary>What one program did today that is worth a look; without a program, one kind of signal.</summary>
+    internal sealed class DayGroup
+    {
+        public string Key { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string? Label { get; set; }
+        public string Image { get; init; } = "";
+        public string? Kind { get; init; }
+        public string? Title { get; init; }
+        /// <summary>How many had that same title, and how many other titles there were.</summary>
+        public int Same { get; init; }
+        public int Others { get; init; }
+        public long Severity { get; init; }
+        public int Count { get; init; }
+        /// <summary>Not looked at yet.</summary>
+        public int New { get; init; }
+        public long Id { get; init; }
+        public string? Ts { get; init; }
+    }
+
+    private static string DayKey(Dictionary<string, object?> signal) =>
+        signal["image"] is string { Length: > 0 } image ? Rules.Stable(image) : "kind|" + signal["kind"];
+
+    /// <summary>Today by programs: first those with something you have not looked at, the red before the yellow.</summary>
+    internal static object Day(Store store, DateTime day)
+    {
+        var all = store.SignalsOfDay(day);
+        var groups = all.Where(r => (long)r["severity"]! > 0).GroupBy(DayKey).Select(g =>
+        {
+            // The newest of the strongest, and of the unseen before the seen.
+            var top = g.OrderBy(r => (long)r["acked"]!).ThenByDescending(r => (long)r["severity"]!).ThenByDescending(r => (long)r["id"]!).First();
+            var image = top["image"] as string ?? "";
+            return new DayGroup
+            {
+                Key = g.Key, Image = image, Name = image.Length > 0 ? Path.GetFileName(image) : "", Kind = top["kind"] as string, Title = top["title"] as string,
+                Same = g.Count(r => Equals(r["title"], top["title"])), Others = g.Select(r => r["title"]).Distinct().Count() - 1,
+                Severity = g.Max(r => (long)r["severity"]!), Count = g.Count(), New = g.Count(r => (long)r["acked"]! == 0),
+                Id = g.Max(r => (long)r["id"]!), Ts = g.MaxBy(r => (long)r["id"]!)!["ts"] as string,
+            };
+        }).OrderBy(d => d.New == 0).ThenByDescending(d => d.Severity).ThenByDescending(d => d.Id).ToList();
+        var labels = Labels.Apart(groups.Select(d => d.Image));
+        foreach (var d in groups)
+            d.Label = labels.GetValueOrDefault(d.Image);
+        return new { Groups = groups, NewOnline = all.Where(r => (string?)r["kind"] == "first-net").Select(DayKey).Distinct().Count() };
+    }
+
+    internal static List<Dictionary<string, object?>> DayOf(Store store, DateTime day, string key) =>
+        store.SignalsOfDay(day).Where(r => (long)r["severity"]! > 0 && DayKey(r) == key).ToList();
+
+    /// <summary>Seen, but only up to the newest one that was shown.</summary>
+    internal static int AckDay(Store store, DateTime day, string key, long upTo)
+    {
+        var ids = DayOf(store, day, key).Where(r => (long)r["acked"]! == 0 && (long)r["id"]! <= upTo).Select(r => (long)r["id"]!).ToList();
+        store.AckAll(ids);
+        return ids.Count;
     }
 
     /// <summary>What you have not looked at yet, for one program.</summary>

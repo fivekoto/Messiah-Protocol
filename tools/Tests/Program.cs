@@ -802,6 +802,23 @@ try
                 Check("start page: seen counts only for what was shown", w.AckFor(new HashSet<string> { busy }, shownUpTo) == 18 && Picture.Waits(w)[busy] is { Red: 1, Yellow: 0 });
                 Check("start page: and only for that program", Picture.Waits(w).Count == 2 && w.WaitingFor(new HashSet<string> { Rules.Stable(@"C:\Apps\calm.exe") }).Single()["id"] is long id && id == calm);
             }
+            {
+                using var w = new Store(Path.Combine(temp, "day.db"));
+                var noon = DateTime.Today.AddHours(12);
+                long One(string image, string kind, Severity sev, string title, int hoursAgo = 0, bool learned = false) { w.AddSignal(new Signal { Time = noon.AddHours(-hoursAgo), Kind = kind, Severity = sev, Title = title, What = "", Why = "", Todo = "", Key = "k", Image = image }, learned); return w.LastSignalId(); }
+                List<Picture.DayGroup> Groups() => (List<Picture.DayGroup>)((dynamic)Picture.Day(w, DateTime.Today)).Groups;
+                One(@"C:\Apps\busy.exe", "leak", Severity.Red, "a"); One(@"C:\Apps\busy.exe", "leak", Severity.Red, "a"); var last = One(@"C:\Apps\busy.exe", "hidden", Severity.Yellow, "b");
+                One(@"C:\Apps\old.exe", "leak", Severity.Red, "a", 24); One(@"C:\Apps\known.exe", "leak", Severity.Red, "a", 0, true);
+                One("", "dns", Severity.Yellow, "d");
+                One(@"C:\Apps\new.exe", "first-net", Severity.Gray, "n", 0, true); One(@"C:\Apps\new.exe", "first-net", Severity.Gray, "n");
+                var groups = Groups();
+                Check("today: one line per program, the red first, only from today", groups.Count == 2 && groups[0] is { Name: "busy.exe", Title: "a", Same: 2, Others: 1, Count: 3, New: 3, Severity: 2 } && groups[1] is { Key: "kind|dns", Name: "", New: 1 });
+                Check("today: a program first seen on the internet counts once", (int)((dynamic)Picture.Day(w, DateTime.Today)).NewOnline == 1);
+                One(@"C:\Apps\busy.exe", "leak", Severity.Red, "a");
+                Check("today: seen counts only for what was shown", Picture.AckDay(w, DateTime.Today, groups[0].Key, last) == 3 && Groups()[0] is { Name: "busy.exe", New: 1, Count: 4 });
+                Picture.AckDay(w, DateTime.Today, groups[0].Key, long.MaxValue);
+                Check("today: what you have not looked at goes before what you have", Groups()[0].Key == "kind|dns" && Groups()[1] is { New: 0, Severity: 2 });
+            }
             var hours = s.SignalHours(DateTime.Today);
             Check("signals by hour: only this day, without the learned", hours.Count == 2 && hours[(3, 1)] == 1 && hours[(3, 2)] == 1);
             Check("one hour's records, the strongest first", s.SignalsOfHour(hour) is { Count: 3 } list && (long)list[0]["severity"]! == 2 && (long)list[0]["learned"]! == 0);

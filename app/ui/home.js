@@ -31,16 +31,16 @@ const Home = {
       el("div", { class: "live-key" }, key("files", t("live.key.files")), key("in", t("live.key.in")), key("out", t("live.key.out")), key("hot", t("live.key.hot"))));
     const side = el("aside", { class: "live-side" });
     const title = el("h1", { "aria-live": "polite" }), sub = el("p", { class: "muted" }), learn = el("p", { class: "muted small" });
-    const bars = el("div", { class: "live-bars" }), hoursNote = el("span", { class: "muted small", text: t("live.day.help") });
+    const bars = el("div", { class: "live-bars" }), today = el("div", { class: "live-today" });
     const root = el("div", { class: "live move-" + move },
       el("div", { class: "live-head" }, title, sub, learn),
       el("div", { class: "live-main" }, stage, side),
-      el("section", { class: "live-day" }, el("header", null, el("h2", { text: t("live.day") }), hoursNote), bars));
+      el("section", { class: "live-day" }, el("h2", { text: t("live.day") }), today, el("p", { class: "muted small live-hours", text: t("live.day.help") }), bars));
     box.append(root);
 
     let W = 0, H = 0, C = { x: 0, y: 0 }, mouse = null, time = 0, ink = {};
     let nodes = [], dots = [], waves = [], sparks = [], tilt = { x: 0, y: 0 };
-    let hover = null, chosen = null, panel = "feed", past = null, alerts = [], waits = {}, hours = [], total = 0, lastId = 0, feed = [], hushed = 0;
+    let hover = null, chosen = null, panel = "feed", past = null, alerts = [], waits = {}, dayData = null, hours = [], total = 0, lastId = 0, feed = [], hushed = 0;
     let state = "ok", alarmAt = -99, polls = 0, polledAt = 0, closed = false;
 
     // --- The picture ---
@@ -375,9 +375,9 @@ const Home = {
         polledAt = now;
         if (closed) return;
         const fresh = d.lastId !== lastId;
-        if (d.alerts) { alerts = d.alerts; hours = d.hours; waits = d.waits || {}; }
+        if (d.alerts) { alerts = d.alerts; hours = d.hours; waits = d.waits || {}; dayData = d.day; }
         take(d, seconds);
-        if (d.alerts) { headline(); drawHours(); if (panel === "program" && chosen) waiting(chosen); }
+        if (d.alerts) { headline(); drawHours(); drawDay(); if (panel === "program" && chosen) waiting(chosen); }
         if (fresh) {
           const known = lastId;
           lastId = d.lastId;
@@ -515,6 +515,56 @@ const Home = {
     }
 
     // --- The day ---
+    // --- What happened today, by program ---
+    let dayKey = "", dayOpen = null, dayAll = false;
+    const FEW = 5;
+    // "python.exe" is already said in front, so the title goes on without it.
+    function said(g) {
+      const name = g.label || g.name;
+      for (const start of [name && `${name} (${g.name}) `, name && name + " ", g.name && g.name + " "]) if (start && g.title.startsWith(start)) return g.title.slice(start.length);
+      return g.title;
+    }
+    function drawDay() {
+      if (!dayData) return;
+      const waiting = status ? status.red + status.yellow : 0, fresh = dayData.groups.reduce((s, g) => s + g.new, 0), older = Math.max(0, waiting - fresh);
+      const k = JSON.stringify([dayData, dayAll, dayOpen, older, new Date().getHours(), Math.floor(new Date().getMinutes() / 5)]);
+      if (k === dayKey) return;
+      dayKey = k;
+      const had = today.contains(document.activeElement) ? document.activeElement.dataset.k : null, groups = dayData.groups;
+      const shown = dayAll ? groups : groups.filter((g, i) => i < FEW || g.key === dayOpen);
+      const line = (cls, name, ...what) => el("div", { class: "day-line muted " + cls }, icon(name), el("span", null, ...what));
+      today.replaceChildren(...[
+        shown.length > 0 && el("ul", null, shown.map(g => {
+          const open = g.key === dayOpen, more = el("div", { class: "day-more" });
+          if (open) fillDay(g, more);
+          return el("li", { class: (g.severity === 2 ? "red" : "yellow") + (g.new ? " new" : "") },
+            el("button", { class: "day-row", "data-k": g.key, "aria-expanded": open ? "true" : "false", onclick: () => { dayOpen = open ? null : g.key; drawDay(); } },
+              kindIcon(g.kind),
+              el("span", { class: "day-text" }, g.name && el("strong", { text: g.label || g.name }), " " + said(g) + (g.same > 1 ? " ×" + g.same : ""),
+                g.others > 0 && el("span", { class: "muted", text: " " + t(g.others === 1 ? "live.day.other1" : "live.day.others", { n: g.others }) })),
+              el("span", { class: "day-when muted small", text: when(g.ts) }),
+              el("span", { class: "day-state small", text: g.new ? t("live.day.new", { n: g.new }) : t("live.day.seen") })),
+            more);
+        })),
+        groups.length > FEW && btn("quiet", "list", dayAll ? t("live.day.less") : t("live.day.all", { n: groups.length }), () => { dayAll = !dayAll; drawDay(); }),
+        dayData.newOnline > 0 && line("", "globe", t("live.day.online", { n: dayData.newOnline })),
+        older > 0 && line("", "history", t("live.day.older", { n: older }) + " ", el("button", { class: "live-link", text: t("live.day.show"), onclick: () => { signalOpts = { filter: "important" }; show("signals", signalOpts); } })),
+        line("calm", "check", t(groups.length ? "live.day.rest" : "live.day.calm"))].filter(Boolean));
+      if (had != null) [...today.querySelectorAll("[data-k]")].find(b => b.dataset.k === had)?.focus();
+    }
+    async function fillDay(g, box) {
+      let all;
+      try { all = await call("dayOf", { key: g.key }); } catch (e) { return fail(e); }
+      const upTo = Math.max(0, ...all.map(s => s.id)), unseen = all.filter(s => !s.acked).length;
+      box.replaceChildren(...[
+        el("ul", { class: "live-feed all" }, all.slice(0, 12).map(s => el("li", { class: sevClass(s) + (s.acked ? " seen" : "") },
+          el("button", { class: "live-link", onclick: () => openSignal(s.id) }, s.title, el("span", { class: "muted small", text: " · " + when(s.ts) }))))),
+        all.length > 12 && el("p", { class: "muted small", text: t("live.day.moreOf", { n: all.length - 12 }) }),
+        unseen > 0 && btn("", "check", t("live.wait.seen", { n: unseen }), async () => {
+          try { await call("ackDay", { key: g.key, upTo }); await loadStatus(); await poll(true); } catch (e) { fail(e); }
+        })].filter(Boolean));
+    }
+
     let hoursKey = "";
     function drawHours() {
       const h0 = new Date().getHours(), k = JSON.stringify(hours) + h0 + (past ? past.h : "");

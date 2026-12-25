@@ -372,6 +372,17 @@ internal sealed class Store : IDisposable
     public List<Dictionary<string, object?>> Waiting(int limit) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE acked=0 AND learned=0 AND severity>0 ORDER BY severity DESC, id DESC LIMIT $n", ("$n", limit));
 
+    /// <summary>The yellow and red signals of one day, and the programs first seen on the internet then; the newest first.</summary>
+    public List<Dictionary<string, object?>> SignalsOfDay(DateTime day) =>
+        Rows("SELECT id, ts, kind, severity, acked, process, image, title FROM signals WHERE ts >= $d AND ts < $e AND ((severity > 0 AND learned = 0) OR kind = 'first-net') ORDER BY id DESC",
+            ("$d", day.ToString("yyyy-MM-dd")), ("$e", day.AddDays(1).ToString("yyyy-MM-dd")));
+
+    public void AckAll(IEnumerable<long> ids)
+    {
+        foreach (var some in ids.Chunk(500))
+            Exec($"UPDATE signals SET acked=1 WHERE id IN ({string.Join(",", some)})");
+    }
+
     /// <summary>What still waits, per program file and severity, with the newest of each (SQLite takes the other columns from the MAX row).</summary>
     public List<Dictionary<string, object?>> WaitingBy() =>
         Rows("SELECT image, severity, COUNT(*) AS n, MAX(id) AS id, title, kind, ts FROM signals WHERE acked=0 AND learned=0 AND severity>0 AND image<>'' GROUP BY image, severity");
@@ -385,8 +396,7 @@ internal sealed class Store : IDisposable
     public int AckFor(IReadOnlySet<string> programs, long upTo)
     {
         var ids = WaitingFor(programs).Select(r => (long)r["id"]!).Where(id => id <= upTo).ToList();
-        foreach (var some in ids.Chunk(500))
-            Exec($"UPDATE signals SET acked=1 WHERE id IN ({string.Join(",", some)})");
+        AckAll(ids);
         return ids.Count;
     }
 
