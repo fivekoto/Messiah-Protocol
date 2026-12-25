@@ -117,6 +117,8 @@ internal sealed class LanWatcher : Watcher
         foreach (var net in Networks.Current())
             foreach (var n in neighbours.Where(n => n.Index == net.Index && Rules.IsLocalAddress(n.Ip) && n.Ip != net.Gateway))
                 look[$"{net.Name}|{n.Mac}"] = n.Ip;
+        // A phone answers only while it is awake: ask now and then, not only while you look at the page.
+        DeviceNames.Refresh(look.Select(kv => (kv.Key[(kv.Key.LastIndexOf('|') + 1)..], kv.Value)));
         return look;
     }
 

@@ -305,7 +305,7 @@ pre.story { white-space: pre-wrap; word-break: break-all; background: var(--soft
 /* --- Devices -------------------------------------------------------------------------------------- */
 
 .devices { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.device { display: grid; grid-template-columns: minmax(180px, 1.4fr) 130px 170px 1.2fr; gap: 12px; padding: 10px 16px; align-items: baseline; }
+.device { display: grid; grid-template-columns: minmax(180px, 1.6fr) 130px 170px 1.2fr 130px; gap: 12px; padding: 10px 16px; align-items: baseline; }
 .device + .device { border-top: 1px solid var(--line); }
 .device.router strong { color: var(--accent); }
 .device.away { opacity: .6; }
@@ -349,6 +349,7 @@ pre.story { white-space: pre-wrap; word-break: break-all; background: var(--soft
 .modal-scrim { position: fixed; inset: 0; background: rgba(10, 12, 8, .35); display: grid; place-items: center; z-index: 10; }
 .modal { background: var(--panel); border-radius: 12px; padding: 22px 24px; width: min(440px, 90vw); box-shadow: 0 12px 40px rgba(0,0,0,.25); }
 .modal p { margin: 0 0 18px; }
+.modal input[type=text] { width: 100%; box-sizing: border-box; margin: 0 0 18px; }
 
 @media (max-width: 900px) {
   body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }

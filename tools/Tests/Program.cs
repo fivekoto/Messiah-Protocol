@@ -347,6 +347,50 @@ try
         Check("other files of a browser are no secret", Rules.Secret(chrome + @"Default\History", "a.exe") == null && Rules.Secret(chrome + "Local State", "chrome.exe") == null);
     });
 
+    // --- What devices say about themselves ---
+    {
+        var ip = System.Net.IPAddress.Parse("192.168.1.8");
+        byte[] Label(string name) => name.Split('/').SelectMany(l => { var b = System.Text.Encoding.UTF8.GetBytes(l); return b.Prepend((byte)b.Length); }).Append((byte)0).ToArray();
+        byte[] Record(string owner, byte type, byte[] data) =>
+            Label(owner).Concat(new byte[] { 0, type, 0, 1, 0, 0, 0, 9, (byte)(data.Length >> 8), (byte)data.Length }).Concat(data).ToArray();
+        byte[] Answer(params byte[][] records) => new byte[] { 0, 0, 0x84, 0, 0, 0, 0, (byte)records.Length, 0, 0, 0, 0 }.Concat(records.SelectMany(r => r)).ToArray();
+        byte[] Text(params string[] kv) => kv.SelectMany(x => { var b = System.Text.Encoding.UTF8.GetBytes(x); return b.Prepend((byte)b.Length); }).ToArray();
+
+        var mac = new DeviceNames.Said();
+        DeviceNames.Mdns(mac, Answer(Record("8/1/168/192/in-addr/arpa", 12, Label("My-Mac/local")),
+            Record("_airplay/_tcp/local", 12, Label("My Mac. Upstairs/_airplay/_tcp/local")), Record("x/_airplay/_tcp/local", 16, Text("model=Mac16,10", "md=0,1,2"))), ip);
+        Check("a device's name, people's name and model are read", mac.Host == "My-Mac.local" && mac.Friendly == "My Mac. Upstairs" && mac.Model == "Mac16,10");
+        var other = new DeviceNames.Said();
+        DeviceNames.Mdns(other, Answer(Record("9/1/168/192/in-addr/arpa", 12, Label("Someone-else/local"))), ip);
+        Check("what it says of another address is not its name", other.Host == null);
+        var whole = Answer(Record("8/1/168/192/in-addr/arpa", 12, Label("My-Mac/local")), Record("a/local", 16, Text("model=x1")));
+        for (var cut = 0; cut < whole.Length; cut++)
+            DeviceNames.Mdns(new DeviceNames.Said(), whole[..cut], ip);
+        DeviceNames.Mdns(new DeviceNames.Said(), new byte[] { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 12 }, ip);
+        Check("a cut or looping answer does no harm", true);
+        var tv = new DeviceNames.Said();
+        DeviceNames.Page(tv, "HTTP/1.1 200 OK\r\nLOCATION: http://203.0.113.5/a.xml\r\n\r\n", ip);
+        DeviceNames.Page(tv, "HTTP/1.1 200 OK\r\nLOCATION: file:///c:/x\r\n\r\n", ip);
+        Check("a device cannot send us to another address", tv.Pages.Count == 0);
+        DeviceNames.Page(tv, "HTTP/1.1 200 OK\r\nLocation: http://192.168.1.8:9197/dmr\r\n\r\n", ip);
+        DeviceNames.Describe(tv, "<root><friendlyName>Tom &amp; Ana TV</friendlyName><modelName>UE43BU8072</modelName></root>");
+        Check("its own description is read", tv.Pages.Count == 1 && tv.Friendly == "Tom & Ana TV" && tv.Model == "UE43BU8072");
+        var none = new HashSet<string>();
+        Check("the kind is guessed from the words", DeviceNames.KindOf("iPhone-na-Ana", none, "mdns", null) == "phone" && DeviceNames.KindOf("Watch", none, "mdns", null) == "watch" &&
+            DeviceNames.KindOf("My-Mac Mac mini (2024)", none, "mdns", null) == "computer" && DeviceNames.KindOf("BRAVIA 4K UR3 KD-55AB1234", none, "mdns", null) == "tv" && DeviceNames.KindOf("x", none, "mdns", null) == null);
+        Check("marks that hide text are taken out", DeviceNames.Clean("An\u202Ea\u200B.local") == "Ana");
+        var store = new Store(Path.Combine(temp, "names.db"));
+        store.SetState("deviceNames", """{"02-00-00-00-00-01":{"Name":"Old","How":"mdns","At":"2026-12-25T00:00:00Z"}}""");
+        DeviceNames.Load(store);
+        DeviceNames.Give("02-00-00-00-00-01", "Ana's phone");
+        DeviceNames.Load(store);
+        var kept = DeviceNames.Get("02-00-00-00-00-01");
+        Check("your name is kept next to its own", kept.Given == "Ana's phone" && kept.Name == "Old");
+        DeviceNames.Give("02-00-00-00-00-01", " ");
+        Check("and can be taken back", DeviceNames.Get("02-00-00-00-00-01") is { Given: null, Name: "Old" });
+        store.Dispose();
+    }
+
     // --- DNS ---
     {
         string Dns(params string[] a) => DnsWatcher.Servers(a.Select(System.Net.IPAddress.Parse));

@@ -1450,6 +1450,9 @@ Look through the list for a program you do not know. Each entry is also on its o
 „Това е нормално“ вече важи за отделен скрипт: махнати са {0} стари записа за всички скриптове на една програма.
 “This is normal” now holds for one script: {0} old marks that covered every script of a program were removed.
 
+Грешен адрес на устройство.
+Wrong device address.
+
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка
 folder
