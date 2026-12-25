@@ -114,24 +114,25 @@ const Home = {
     function add(p, ghost) {
       const n = { id: p.id, p, ghost, ring: 0, slot: 0, size: .4, seed: Math.random() * 9, vx: 0, vy: 0, in: 0, out: 0, files: 0, debt: {} };
       const picture = el("div", { class: "face" }, icon(p.id === "windows" ? "app" : "terminal"));
-      n.el = el("button", { class: "live-node", title: p.image || p.name }, picture, el("span"));
+      n.el = el("button", { class: "live-node", "aria-describedby": "live-tip" }, picture, el("span"));
       name(n);
       if (p.id !== "windows") Home.icon(p.image).then(src => { if (src) picture.replaceChildren(el("img", { src, alt: "", draggable: "false" })); });
       const e = n.el;
-      e.addEventListener("pointerenter", () => { hover = n; });
-      e.addEventListener("pointerleave", () => { if (hover === n) hover = null; });
-      e.addEventListener("focus", () => { hover = n; });
-      e.addEventListener("blur", () => { if (hover === n) hover = null; });
+      e.addEventListener("pointerenter", () => { hover = n; showTip(n); });
+      e.addEventListener("pointerleave", () => { if (hover === n) hover = null; hideTip(n); });
+      e.addEventListener("focus", () => { hover = n; showTip(n); });
+      e.addEventListener("blur", () => { if (hover === n) hover = null; hideTip(n); });
+      e.addEventListener("keydown", ev => { if (ev.key === "Escape") hideTip(n); });
       e.addEventListener("pointerdown", ev => { n.grab = { x: ev.clientX, y: ev.clientY, moved: false }; e.setPointerCapture(ev.pointerId); });
       e.addEventListener("pointermove", ev => {
         if (!n.grab) return;
-        if (Math.hypot(ev.clientX - n.grab.x, ev.clientY - n.grab.y) > 5) n.grab.moved = true;
+        if (Math.hypot(ev.clientX - n.grab.x, ev.clientY - n.grab.y) > 5) { n.grab.moved = true; hideTip(n); }
         if (n.grab.moved) { const r = stage.getBoundingClientRect(); n.pull = { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
       });
       const drop = () => { n.dragged = !!(n.grab && n.grab.moved); n.grab = n.pull = null; };
       e.addEventListener("pointerup", drop);
       e.addEventListener("pointercancel", drop);
-      e.addEventListener("click", () => { if (n.dragged) { n.dragged = false; return; } choose(chosen === n ? null : n); });
+      e.addEventListener("click", () => { if (n.dragged) { n.dragged = false; return; } hideTip(n); choose(chosen === n ? null : n); });
       nodes.push(n);
       arrange();
       Object.assign(n, W && move !== "none" ? outside(n) : homeOf(n));
@@ -142,8 +143,53 @@ const Home = {
       nodes = nodes.filter(x => x !== n);
       n.el.remove();
       if (hover === n) hover = null;
+      hideTip(n);
       if (chosen === n) { chosen = null; if (panel === "program") feedPanel(); }
       arrange();
+    }
+
+    // --- The card next to the program you point at ---
+    // The panel on the right stays as it is: its buttons must not go away while the mouse is on its way to them.
+    const tip = el("div", { class: "live-tip", id: "live-tip", role: "tooltip", hidden: "" });
+    stage.append(tip);
+    let tipOf = null, tipTimer = 0;
+    function placeTip() {
+      const w = tip.offsetWidth, h = tip.offsetHeight, side = 40 * tipOf.size + 10;
+      const x = tipOf.x + side + w <= W - 8 ? tipOf.x + side : tipOf.x - side - w;
+      tip.style.transform = `translate(${Math.round(Math.max(8, Math.min(W - w - 8, x)))}px,${Math.round(Math.max(8, Math.min(H - h - 8, tipOf.y - h / 2)))}px)`;
+    }
+    function hideTip(n) {
+      if (tipOf !== n) return;
+      clearTimeout(tipTimer);
+      tipOf = null; tip.hidden = true;
+    }
+    function showTip(n) {
+      if (tipOf) hideTip(tipOf);
+      if (past || chosen === n) return; // the panel shows that one already
+      tipOf = n;
+      tipTimer = setTimeout(async () => { // not for every program the mouse passes over
+        const p = n.p, hit = alertOf(n), row = (name, value, cls) => value != null && [el("dt", { text: name }), el("dd", { class: cls, text: value })];
+        const fill = (did, today) => {
+          const some = k => !did ? "…" : did[k] ? t("live.files.n", { n: did[k] }) : t(did.uncounted ? "live.files.reader" : "live.files.none");
+          tip.replaceChildren(...[
+            hit && el("div", { class: "tag " + sevClass(hit) }, kindIcon(hit.kind), sevLabel(hit) + " · " + when(hit.ts)),
+            el("strong", { text: p.label || p.name }), hit && el("p", { text: hit.title }),
+            el("dl", { class: "live-facts" },
+              row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"),
+              row(t("live.files"), some("personal")), row(t("live.secrets"), some("secrets"), did && did.secrets ? "bad" : null),
+              did && did.entered.length > 0 && row(t("live.guards"), t("live.guards.in", { list: did.entered.join(", ") })),
+              p.blocked != null && row(t("live.net"), t("live.net.off"))),
+            el("p", { class: "muted small", text: t("live.tip") })].filter(Boolean));
+          tip.hidden = false;
+          placeTip();
+        };
+        fill();
+        try {
+          const [did, d] = await Promise.all([call("touched", { id: p.id }), call("traffic", { days: 1 })]);
+          const mine = d.programs.filter(x => p.keys.includes(x.program));
+          if (tipOf === n) fill(did, [mine.reduce((s, x) => s + (x.received || 0), 0), mine.reduce((s, x) => s + (x.sent || 0), 0)]);
+        } catch (e) { if (Check.on) fail(e); else hideTip(n); }
+      }, 130);
     }
 
     function line(a, b, c, alpha, w, dash) {
@@ -223,6 +269,7 @@ const Home = {
       sparks = sparks.filter(s => (s.t += dt * 1.3) < 1);
       for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= .96; s.vy *= .96; cx.globalAlpha = 1 - s.t; cx.fillStyle = s.c; cx.fillRect(s.x - 1.8, s.y - 1.8, 3.6, 3.6); }
       cx.globalAlpha = 1;
+      if (tipOf && !tip.hidden) placeTip();
       if (move === "none") return;
       // The shield turns towards the danger, otherwise towards the mouse.
       const look = nodes.find(n => n.level === "red") || mouse || C, soon = Math.min(1, dt * 7);
@@ -281,10 +328,11 @@ const Home = {
     }
 
     // The programs of the signals still waiting are marked; one that is gone is not drawn.
+    const alertOf = n => alerts.find(s => s.running && s.image && n.p.image && s.image.toLowerCase() === n.p.image.toLowerCase());
     function level() {
       if (past) return;
       for (const n of nodes) {
-        const hit = alerts.find(s => s.running && s.image && n.p.image && s.image.toLowerCase() === n.p.image.toLowerCase());
+        const hit = alertOf(n);
         n.level = hit ? (hit.severity === 2 ? "red" : "yellow") : null;
         n.el.classList.toggle("red", n.level === "red"); n.el.classList.toggle("yellow", n.level === "yellow");
       }

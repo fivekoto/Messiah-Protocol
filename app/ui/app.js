@@ -1344,6 +1344,14 @@ const Check = {
     for (let i = 0; i < 40 && !document.querySelector(".live-note")?.textContent; i++) await new Promise(r => setTimeout(r, 50));
     need("what it did with your files is not said", document.querySelector(".live-note")?.textContent && ![...document.querySelectorAll(".live-facts dd")].some(d => /^[…–]?$/.test(d.textContent)));
     need("two programs with one file name look the same", [...document.querySelectorAll(".live-node span")].filter(s => /^python\.exe · /.test(s.textContent)).length === 2);
+    const other = [...document.querySelectorAll(".live-node:not(.on)")].pop(), card = document.querySelector(".live-tip");
+    other.dispatchEvent(new PointerEvent("pointerenter"));
+    for (let i = 0; i < 60 && (card.hidden || /…/.test(card.textContent)); i++) await new Promise(r => setTimeout(r, 50));
+    const inPicture = document.querySelector(".live-stage").getBoundingClientRect(), c = card.getBoundingClientRect();
+    need("no card for the program under the mouse", !card.hidden && card.querySelectorAll("dd").length >= 4 && !/…/.test(card.textContent));
+    need("the card is outside the picture", c.left >= inPicture.left && c.right <= inPicture.right && c.top >= inPicture.top && c.bottom <= inPicture.bottom);
+    other.dispatchEvent(new PointerEvent("pointerleave"));
+    need("the card stays after the mouse is gone", card.hidden);
     // The wheel over the picture scrolls the page, and every program is inside the picture.
     const stage = document.querySelector(".live-stage"), all = stage.getBoundingClientRect();
     const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });

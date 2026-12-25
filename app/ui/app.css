@@ -543,6 +543,12 @@ button.sort.on { color: var(--ink); }
 .live-node img { width: 30px; height: 30px; object-fit: contain; }
 .live-node span { font-size: 13px; line-height: 1.25; padding: 1px 6px; border-radius: 6px; background: var(--panel); max-width: 108px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-node:hover .face, .live-node.on .face { border-color: var(--accent); transform: scale(1.1); }
+.live-tip { position: absolute; left: 0; top: 0; z-index: 3; width: max-content; max-width: min(330px, calc(100% - 16px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px rgba(0, 0, 0, .28); pointer-events: none; overflow-wrap: anywhere; }
+.live-tip[hidden] { display: none; }
+.live-tip .tag { width: fit-content; margin-bottom: 6px; }
+.live-tip strong { display: block; font-size: 15px; }
+.live-tip p { margin: 4px 0 0; font-size: 14px; }
+.live-tip .live-facts { margin: 8px 0; gap: 4px 12px; }
 .live-node.dim { opacity: .3; }
 .live-node.yellow .face { border-color: var(--yellow); background: var(--yellow-soft); color: var(--yellow); }
 .live-node.red .face { border-color: var(--red); background: var(--red-soft); color: var(--red); }
