@@ -50,7 +50,7 @@ itself (peer-to-peer), or copied to a USB disk.
 > hidden in a renamed or unusual archive before another program sends them; copying to a phone or to another computer at
 > home. A program with administrator rights can stop any guard, Messiah too; it tells you when it was stopped.
 
-Every rule can be turned off. For the first days Messiah only **learns what is normal** on your computer and writes new
+You choose what pops up: only red signals, a balance, or everything. The rest is still recorded. Every rule can also be turned off. For the first days Messiah only **learns what is normal** on your computer and writes new
 things down quietly; after that it raises only what is different.
 
 ## 🖼️ See it

@@ -32,7 +32,7 @@ internal sealed class Api
     public Api(CoreService core, Store store, SignalBus bus, EtwMonitor etw, IReadOnlyList<Watcher> watchers, Updater updater)
     {
         this.updater = updater;
-        confirm = new Confirm(store);
+        confirm = new Confirm(store, () => core.Config);
         this.core = core;
         this.store = store;
         this.bus = bus;
@@ -42,7 +42,13 @@ internal sealed class Api
         ops = new()
         {
             ["status"] = Status,
-            ["signals"] = a => Shown(store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Opt(a, "until"))),
+            ["signals"] = a =>
+            {
+                var found = store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Opt(a, "until"));
+                foreach (var s in found)
+                    s["popup"] = Notify.When(core.Config, s["kind"] as string ?? "", (long)s["severity"]!);
+                return Shown(found);
+            },
             ["search"] = a =>
             {
                 var q = Str(a, "q").Trim();
@@ -87,6 +93,14 @@ internal sealed class Api
             ["windows.day"] = _ => etw.Activity.Day(store),
             ["rules"] = _ => Catalog.All.Select(r => new { r.Kind, r.Group, r.Name, r.Meaning, r.CanTurnOff, On = !core.Config.IsOff(r.Kind) }),
             ["setRule"] = SetRule,
+            ["notify"] = _ => new
+            {
+                Mode = Notify.Mode(core.Config),
+                Week = Notify.Count(core.Config, store.ForNotify(DateTime.Now.AddDays(-7))),
+                Rules = Catalog.All.Select(r => new { r.Kind, r.Group, r.Name, r.Meaning, On = !core.Config.IsOff(r.Kind), Choice = Notify.Choice(core.Config, r.Kind), Locked = Notify.Locked(r.Kind) }),
+            },
+            ["setNotify"] = a => SetNotify("setNotify", Str(a, "value"), "", Notify.Modes),
+            ["setNotifyRule"] = a => SetNotify("setNotifyRule", Str(a, "value"), Str(a, "kind"), new[] { "template", "always", "never" }),
             ["guards"] = _ => core.Config.Guards,
             ["addGuard"] = AddGuard,
             ["removeGuard"] = RemoveGuard,
@@ -146,6 +160,7 @@ internal sealed class Api
             GuardsPaused = core.Config.Guards.Count(g => g.Paused),
             Since = core.StartedAt.ToString("O"),
             Update = updater.Available,
+            Notify = Notify.Mode(core.Config),
             FileCheck = FileCheck.HasKey && !core.Config.IsOff("known-bad-file"),
         };
     }
@@ -189,6 +204,27 @@ internal sealed class Api
             c.RulesOff.RemoveAll(k => k == kind);
             if (!on) c.RulesOff.Add(kind);
         });
+        return true;
+    }
+
+    private object SetNotify(string op, string value, string kind, string[] allowed)
+    {
+        if (!allowed.Contains(value))
+            throw new ArgumentException(T("Няма такъв избор за известията."));
+        if (op == "setNotifyRule" && (Catalog.Find(kind) == null || Notify.Locked(kind)))
+            throw new InvalidOperationException(T("Известията за това правило не могат да се променят."));
+        var weaker = Notify.Weaker(core.Config, op, value, kind);
+        core.ChangeConfig(c => Notify.Change(c, op, value, kind));
+        if (weaker)
+            bus.Raise(new Signal
+            {
+                Kind = "rule-off", Severity = Severity.Gray, Learnable = false,
+                Title = T("Известията са намалени"),
+                What = kind.Length > 0 ? T($"За правилото „{Catalog.Find(kind)!.Name}“ вече ще изскачат по-малко известия.") : T("Избран е шаблон, при който изскачат по-малко известия."),
+                Why = T("Сигналите продължават да се записват, само не изскачат на екрана. Промяната е потвърдена с права на администратор."),
+                Todo = T("Ако ти си го направил, всичко е наред. Ако не — върни известията от настройките."),
+                Key = $"rule-off|notify|{DateTime.Now:O}",
+            });
         return true;
     }
 

@@ -25,8 +25,13 @@ internal sealed class Confirm
     private static readonly TimeSpan Waits = TimeSpan.FromMinutes(3);
     private readonly Dictionary<string, Pending> pending = new();
     private readonly Store store;
+    private readonly Func<Config> config;
 
-    public Confirm(Store store) => this.store = store;
+    public Confirm(Store store, Func<Config> config)
+    {
+        this.store = store;
+        this.config = config;
+    }
 
     public bool Needed(string op, JsonObject a)
     {
@@ -35,6 +40,7 @@ internal sealed class Confirm
         return op switch
         {
             "setRule" => !On("on"),
+            "setNotify" or "setNotifyRule" => Notify.Weaker(config(), op, a["value"]?.ToString() ?? "", a["kind"]?.ToString() ?? ""),
             "removeGuard" or "allowGuard" or "unblock" => true,
             "pauseGuard" => Number("minutes") >= 0,
             "setGuardKill" => !On("kill"),

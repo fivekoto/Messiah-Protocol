@@ -243,7 +243,37 @@ try
         Check($"{op} waits", Send(op, with)["ticket"] != null);
     Check("resuming and stopping programs do not", Ok(Send("pauseGuard", new { path = folder, minutes = -1 })) && Ok(Send("setGuardKill", new { path = folder, kill = true })));
     Check("your own start-up entry does not", Send("startup.off", new { key = @"run|S-1-5-21-1-2-3-1001\Software\x|none" })["ticket"] == null);
+
+    // --- What pops up ---
+    string Pop(string kind, Severity s) => Notify.When(Config.Load(), kind, (long)s);
+    Check("balanced to begin with", Pop("secret", Severity.Red) == "now" && Pop("listen", Severity.Yellow) == "later" && Pop("listen", Severity.Gray) == "no");
+    Check("more notifications need nobody", Ok(Send("setNotify", new { value = "all" })) && Pop("listen", Severity.Yellow) == "now");
+    var less = (string?)Send("setNotify", new { value = "red" })["ticket"];
+    Check("fewer wait for Windows to ask", less != null && Pop("listen", Severity.Yellow) == "now");
+    Check("confirmed, only red ones pop up", Ok(Send("confirm", new { ticket = less }, true)) && Pop("listen", Severity.Yellow) == "no" && Pop("listen", Severity.Red) == "now");
+    Check("the rule itself stays on", !Config.Load().IsOff("listen"));
+    Check("one rule can always pop up", Ok(Send("setNotifyRule", new { kind = "lan-device", value = "always" })) && Pop("lan-device", Severity.Yellow) == "now" && Pop("listen", Severity.Yellow) == "no");
+    Check("silencing one waits, and so does taking that back", Send("setNotifyRule", new { kind = "secret", value = "never" })["ticket"] != null && Send("setNotifyRule", new { kind = "lan-device", value = "template" })["ticket"] != null);
+    Check("that Messiah was stopped always pops up", !Ok(Send("setNotifyRule", new { kind = "messiah-stopped", value = "never" })) && Pop("messiah-stopped", Severity.Yellow) == "now" &&
+        Notify.When(new Config { Notify = "red", NotifyRules = new() { ["messiah-stopped"] = "never" } }, "messiah-stopped", 1) == "now");
+    Check("a wrong choice is refused", !Ok(Send("setNotify", new { value = "none" })) && !Ok(Send("setNotifyRule", new { kind = "nothing", value = "always" })) && Notify.Mode(new Config { Notify = "none" }) == "balanced");
+    var noon = new DateTime(2026, 12, 25, 12, 0, 0);
+    var week = Notify.Count(new Config(), new[] { (noon, "listen", 1L), (noon.AddMinutes(5), "dns", 1L), (noon.AddHours(2), "dns", 1L), (noon, "secret", 2L) });
+    Check("the numbers under the templates", week["red"] == 1 && week["balanced"] == 3 && week["all"] == 4);
     core.Dispose();
+    {
+        var popups = new Popups();
+        const long Min = 60_000;
+        Popups.Item[] Of(params (long Id, long Severity, string When)[] a) => a.Select(x => new Popups.Item(x.Id, x.Severity, x.When, "t" + x.Id, "")).ToArray();
+        Check("the first yellow one pops up at once", popups.Next(Of((1, 1, "later")), 0)?.Top.Id == 1);
+        Check("the next ones wait", popups.Next(Of((2, 1, "later")), 5 * Min) == null && popups.Next(Of((3, 1, "later")), 30 * Min) == null);
+        Check("a red one does not", popups.Next(Of((4, 1, "later"), (5, 2, "now")), 59 * Min + 30_000) is { Count: 1, Top.Id: 5 });
+        Check("nor is it covered a moment later", popups.Next(Of(), 60 * Min + 5_000) == null);
+        Check("after the hour they come together", popups.Next(Of(), 61 * Min) is { Count: 3, Top.Id: 4 } && popups.Next(Of(), 200 * Min) == null);
+        Check("not chosen: nothing", popups.Next(Of((6, 1, "no")), 300 * Min) == null);
+        popups.Next(Of((7, 1, "later")), 400 * Min); popups.Next(Of((8, 1, "later")), 401 * Min); popups.Clear();
+        Check("what you have seen in the window does not pop up later", popups.Next(Of(), 500 * Min) == null);
+    }
 
     // --- "This is normal" for programs that run scripts ---
     string Id(string command, string image = @"C:\Py\python.exe") => ScriptId.Key(image, command, 1, default);

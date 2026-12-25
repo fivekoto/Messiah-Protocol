@@ -985,18 +985,43 @@ function openSetting(x) {
 // --- Settings -------------------------------------------------------------------------------------------------
 
 async function viewSettings(box, opts) {
-  const tab = opts.tab || "rules";
-  const tabs = ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"];
-  const pics = { rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", files: "fileText", update: "download", language: "globe", about: "info" };
+  const tab = opts.tab || "notify";
+  const tabs = ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"];
+  const pics = { notify: "bell", rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", files: "fileText", update: "download", language: "globe", about: "info" };
   box.append(el("div", { class: "tabs" }, tabs.map(x =>
     el("button", { class: "chip" + (x === tab ? " on" : ""), onclick: () => show("settings", { tab: x }) }, icon(pics[x]), t("settings." + x)))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
-  await ({ rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
+  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
 }
 
+async function tabNotify(box) {
+  box.append(el("p", { class: "help", text: t("notify.help") }));
+  const d = await call("notify");
+  const again = () => { const top = document.getElementById("view").scrollTop; show("settings", { tab: "notify" }).then(() => { document.getElementById("view").scrollTop = top; }); };
+  const set = async (op, args) => { try { await call(op, args); } catch (e) { fail(e); } again(); };
+  box.append(el("div", { class: "modes", role: "radiogroup", "aria-label": t("settings.notify") }, ["red", "balanced", "all"].map(m =>
+    el("button", { class: "mode " + m + (d.mode === m ? " on" : ""), role: "radio", "aria-checked": d.mode === m ? "true" : "false", onclick: () => { if (d.mode !== m) set("setNotify", { value: m }); } },
+      el("strong", null, el("i", { class: "dot" }), t("notify." + m)),
+      el("span", { text: t("notify." + m + ".what") }),
+      el("span", { class: "muted small", text: t("notify.week", { n: d.week[m] }) }),
+      d.mode === m ? el("span", { class: "chosen small", text: "✓ " + t("notify.chosen") }) : null))));
+  box.append(el("p", { class: "help", text: t("notify.ask") }));
+  box.append(el("h2", { text: t("notify.each") }), el("p", { class: "help", text: t("notify.eachHelp") }));
+  for (const g of ["files", "commands", "net", "system", "devices", "messiah"]) {
+    const rs = d.rules.filter(r => (r.group || "messiah") === g);
+    if (!rs.length) continue;
+    box.append(el("h3", { class: "rule-group", text: t("rules.g." + g) }));
+    box.append(el("ul", { class: "rules" }, rs.map(r => el("li", null,
+      el("span", { class: "rule-ico" }, kindIcon(r.kind)),
+      el("div", null, el("strong", { text: r.name }), el("span", { class: "muted", text: r.on ? r.meaning : t("notify.ruleOff") })),
+      r.locked ? el("span", { class: "muted small", text: t("notify.always") })
+        : el("select", { class: "pick", "aria-label": r.name, disabled: !r.on, onchange: e => set("setNotifyRule", { kind: r.kind, value: e.target.value }) },
+          ["template", "always", "never"].map(c => el("option", { value: c, selected: r.choice === c, text: t("notify." + c) })))))));
+  }
+}
 async function tabRules(box) {
-  box.append(el("p", { class: "help", text: t("rules.help") }));
+  box.append(el("p", { class: "help" }, t("rules.help") + " ", el("button", { class: "btn quiet small", text: t("rules.toNotify"), onclick: () => show("settings", { tab: "notify" }) })));
   const rules = await call("rules");
   const order = ["files", "commands", "net", "system", "devices", "messiah"];
   const groups = order.map(g => [g, rules.filter(r => (r.group || "messiah") === g)]).filter(([, rs]) => rs.length);
@@ -1329,7 +1354,7 @@ const Check = {
     await this.go("background item", () => document.querySelector("#view .win-item")?.click());
     closeDrawer();
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
-    for (const tab of ["rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
+    for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
   },
 };
 
@@ -1379,7 +1404,7 @@ const Demo = {
         { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "ai-script", process: "claude.exe", count: 14, severity: 0, id: 9005, first: "2026-12-16T03:02:58", last: "2026-12-16T10:12:50", title: "claude.exe пусна powershell.exe" },
         { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "first-net", process: "steamwebhelper.exe", count: 3, severity: 1, id: 9006, first: "2026-12-16T07:02:25", last: "2026-12-16T09:07:04", title: "steamwebhelper.exe излезе в интернет за първи път" }] }),
       ack: () => { s.forEach(x => { if (!a.id || x.id === a.id) x.acked = 1; }); return true; },
-      normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
+      normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, setNotify: a => { this.mode = a.value; return true; }, setNotifyRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
       traffic: () => {
         const n = a.days, two = x => String(x).padStart(2, "0"), days = [], G = 1073741824;
         const list = [["C:\\Program Files\\Browser\\browser.exe", 0.62, 0.05], ["C:\\Program Files\\Games\\launcher.exe", 0.24, 0.004], ["C:\\Windows\\System32\\svchost.exe", 0.06, 0.012],
@@ -1468,6 +1493,7 @@ const Demo = {
           act("maintenance", () => []), act("store", () => []),
         ] };
       },
+      notify: async () => ({ mode: this.mode || "balanced", week: { red: 7, balanced: 19, all: 41 }, rules: (await this.call("rules", {})).map(x => ({ ...x, choice: x.kind === "ai-script" ? "never" : "template", locked: x.kind === "messiah-stopped" })) }),
       rules: () => [
         { kind: "leak", group: "files", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
         { kind: "ai-script", group: "commands", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },

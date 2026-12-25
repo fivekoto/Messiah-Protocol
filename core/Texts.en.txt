@@ -1525,6 +1525,27 @@ A known device was plugged in: {0}
 Нищо, ако ти си го включил. Ако не си, виж кой е бил на компютъра.
 Nothing, if you plugged it in. If not, find out who was at the computer.
 
+Няма такъв избор за известията.
+There is no such choice for notifications.
+
+Известията за това правило не могат да се променят.
+The notifications for this rule cannot be changed.
+
+Известията са намалени
+Fewer notifications
+
+За правилото „{0}“ вече ще изскачат по-малко известия.
+Fewer notifications will pop up for the rule "{0}".
+
+Избран е шаблон, при който изскачат по-малко известия.
+A template with fewer notifications was chosen.
+
+Сигналите продължават да се записват, само не изскачат на екрана. Промяната е потвърдена с права на администратор.
+Signals are still recorded, they only do not pop up on the screen. The change was confirmed with administrator rights.
+
+Ако ти си го направил, всичко е наред. Ако не — върни известията от настройките.
+If you did it, all is well. If not, bring the notifications back in the settings.
+
 # --- Values: labels that are remembered or compared in Bulgarian, and shown in the chosen language
 папка
 folder

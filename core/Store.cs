@@ -321,6 +321,11 @@ internal sealed class Store : IDisposable
         return rows;
     }
 
+    /// <summary>Yellow and red signals since a moment, without the learned ones: only what decides if they pop up.</summary>
+    public List<(DateTime Time, string Kind, long Severity)> ForNotify(DateTime since) =>
+        Rows("SELECT ts, kind, severity FROM signals WHERE ts >= $t AND learned = 0 AND severity > 0", ("$t", since.ToString("O")))
+            .Select(r => (DateTime.Parse((string)r["ts"]!), (string)r["kind"]!, (long)r["severity"]!)).ToList();
+
     /// <summary>For the start-up view: when signals with keys under a prefix were first and last raised.</summary>
     public List<Dictionary<string, object?>> KeyHistory(string prefix) =>
         Rows("SELECT key, MIN(ts) AS first, MAX(ts) AS last, MAX(id) AS id FROM signals WHERE key LIKE $p ESCAPE '!' GROUP BY key",

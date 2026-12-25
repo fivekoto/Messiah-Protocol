@@ -27,6 +27,8 @@ internal sealed class MainForm : Form
     private JsonObject settings = new();
     private long lastSeenId = -1;
     private long balloonSignal;
+    private readonly Popups popups = new();
+    private string? notifyMode;
     private bool balloonUpdate;
     private string? updateShown;
     private DateTime ownFileStamp;
@@ -123,6 +125,7 @@ internal sealed class MainForm : Form
             WindowState = FormWindowState.Maximized;
         Show();
         Activate();
+        popups.Clear();
         await OpenScreens();
     }
 
@@ -345,26 +348,34 @@ internal sealed class MainForm : Form
             red + yellow == 0 ? T("Messiah: всичко е наред", "Messiah: all is well")
                               : T($"Messiah: {red + yellow} неща искат внимание", $"Messiah: {red + yellow} things need attention"));
 
+        if (s["notify"]?.GetValue<string>() is var mode && mode != notifyMode)
+        {
+            notifyMode = mode;
+            popups.Clear();
+        }
         if (lastSeenId < 0)
         {
             lastSeenId = lastId; // no flood of old signals when the window starts
             return;
         }
-        if (lastId <= lastSeenId)
+        var items = new List<Popups.Item>();
+        if (lastId > lastSeenId)
+        {
+            var fresh = await core.Call("signals", new JsonObject { ["after"] = lastSeenId, ["limit"] = 200, ["min"] = 1 });
+            lastSeenId = lastId;
+            Push(new JsonObject { ["type"] = "changed" });
+            foreach (var x in fresh["data"] as JsonArray ?? new JsonArray())
+                items.Add(new(x!["id"]!.GetValue<long>(), x["severity"]!.GetValue<long>(), x["popup"]?.GetValue<string>() ?? "now",
+                    x["title"]!.GetValue<string>(), x["what"]?.GetValue<string>() ?? ""));
+        }
+        if (popups.Next(items, Environment.TickCount64) is not { } popup)
             return;
-        var fresh = await core.Call("signals", new JsonObject { ["after"] = lastSeenId, ["limit"] = 20, ["min"] = 1 });
-        lastSeenId = lastId;
-        Push(new JsonObject { ["type"] = "changed" });
-        if (fresh["data"] is not JsonArray list || list.Count == 0)
-            return;
-        var top = list.OrderByDescending(x => x!["severity"]!.GetValue<long>()).First()!;
-        balloonSignal = top["id"]!.GetValue<long>();
+        balloonSignal = popup.Top.Id;
         balloonUpdate = false;
-        var isRed = top["severity"]!.GetValue<long>() == 2;
         tray.ShowBalloonTip(10000,
-            list.Count == 1 ? top["title"]!.GetValue<string>() : T($"{list.Count} нови сигнала", $"{list.Count} new signals"),
-            Cut(top["what"]?.GetValue<string>() ?? "", 220),
-            isRed ? ToolTipIcon.Error : ToolTipIcon.Warning);
+            popup.Count == 1 ? popup.Top.Title : T($"{popup.Count} нови сигнала", $"{popup.Count} new signals"),
+            Cut(popup.Count == 1 ? popup.Top.What : popup.Top.Title + "\n" + popup.Top.What, 220),
+            popup.Top.Severity == 2 ? ToolTipIcon.Error : ToolTipIcon.Warning);
     }
 
     /// <summary>

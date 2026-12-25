@@ -46,6 +46,13 @@ internal sealed class Config
     public List<string> RulesOff { get; set; } = new();
 
     public bool IsOff(string kind) => RulesOff.Contains(kind) && Catalog.Find(kind)?.CanTurnOff != false;
+
+    /// <summary>What pops up on the screen: red, balanced or all (see Notify).</summary>
+    public string Notify { get; set; } = "balanced";
+
+    /// <summary>Rules that do not go by it: kind → always or never.</summary>
+    public Dictionary<string, string> NotifyRules { get; set; } = new();
+
     public int WatchSeconds { get; set; } = 10;
 
     /// <summary>Ask GitHub once a day whether there is a new signed release. Installing always waits for you.</summary>
@@ -69,7 +76,8 @@ internal sealed class Config
                 var text = File.ReadAllText(Paths.ConfigFile);
                 var loaded = JsonSerializer.Deserialize<Config>(text, Json) ?? new Config();
                 // Settings added in a newer version are written in, so the file always shows every option.
-                if (!text.Contains("\"rulesOff\""))
+                loaded.NotifyRules ??= new();
+                if (!text.Contains("\"rulesOff\"") || !text.Contains("\"notifyRules\""))
                     try { File.WriteAllText(Paths.ConfigFile, JsonSerializer.Serialize(loaded, Json)); } catch { }
                 return loaded;
             }
