@@ -1344,6 +1344,8 @@ const Check = {
     for (let i = 0; i < 40 && !document.querySelector(".live-note")?.textContent; i++) await new Promise(r => setTimeout(r, 50));
     need("what it did with your files is not said", document.querySelector(".live-note")?.textContent && ![...document.querySelectorAll(".live-facts dd")].some(d => /^[…–]?$/.test(d.textContent)));
     need("two programs with one file name look the same", [...document.querySelectorAll(".live-node span")].filter(s => /^python\.exe · /.test(s.textContent)).length === 2);
+    const waits = () => document.querySelector(".live-node.wait .count:not([hidden])");
+    need("a program with signals not looked at is not marked", waits());
     const other = [...document.querySelectorAll(".live-node:not(.on)")].pop(), card = document.querySelector(".live-tip");
     other.dispatchEvent(new PointerEvent("pointerenter"));
     for (let i = 0; i < 60 && (card.hidden || /…/.test(card.textContent)); i++) await new Promise(r => setTimeout(r, 50));
@@ -1463,15 +1465,18 @@ const Demo = {
           received: all * i * G, sent: all * o * G, homeReceived: all * i * G / 20, homeSent: all * o * G / 9 })) };
       },
       live: () => {
-        const at = (Date.now() - this.now) / 1000, K = 1024, P = (id, name, i, o, personal, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, keys: [], pid: 100, start: this.ago(60), running: 1,
+        const at = (Date.now() - this.now) / 1000, K = 1024, P = (id, name, i, o, personal, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, keys: [name], pid: 100, start: this.ago(60), running: 1,
           received: 4e6 + i * K * at, sent: 9e5 + o * K * at, personal: personal || 0, secrets: 0, ai: null, blocked: null, ...more });
         return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40), P("chat", "chat.exe", 60, 50, 0, { label: "Chat Studio" }), P("music", "music.exe", 160, 2),
           P("py", "python.exe", 3, 700, 42 + Math.floor(at / 2), { image: s[0].image, secrets: 1, ai: "Cursor.exe", pid: 9120 }), P("cloud", "cloud.exe", 4, 120, 6 + Math.floor(at / 5)),
           P("mail", "mail.exe", 9, 2), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5),
           ...["notes", "photos", "backup", "calendar", "games", "store", "office", "printer", "radio", "maps", "editor", "news", "clock", "scanner"].slice(0, +(new URLSearchParams(location.search).get("more") || 0)).map((n, i) => P(n, n + ".exe", 20 / (i + 1), 6 / (i + 1)))],
           alerts: a.full ? s.filter(x => x.severity > 0 && !x.acked && !x.learned).sort((x, y) => y.severity - x.severity).slice(0, 3).map(x => ({ ...x, running: x.pid > 0 })) : null,
+          waits: a.full ? (w => w.length ? { "python.exe": { red: w.length, yellow: 0, ...w[0] } } : {})(s.filter(x => x.process === "python.exe" && !x.acked)) : null,
           hours: a.full ? Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })) : null };
       },
+      waiting: () => s.filter(x => a.keys.includes(x.process) && !x.acked && x.severity > 0),
+      ackProgram: () => { s.forEach(x => { if (a.keys.includes(x.process) && x.id <= a.upTo) x.acked = 1; }); return 1; },
       touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
         entered: a.id === "py" ? ["D:\\Work"] : [], users: a.id === "browser" ? ["Messiah", "Game Launcher"] : [] }),
       hour: () => a.hour === 8 || a.hour === 5 ? s.slice(a.hour === 8 ? 0 : 1).map(x => ({ ...x, ts: new Date(new Date().setHours(a.hour, 20, 0, 0)).toISOString() })) : [],

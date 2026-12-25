@@ -28,7 +28,7 @@ const Home = {
     const face = shield("ok"), centre = el("button", { class: "live-shield", "aria-label": t("live.shield"), onclick: () => everyone() }, face);
     const key = (cls, text) => el("div", null, el("i", { class: cls }), text);
     const stage = el("div", { class: "live-stage" }, canvas, centre,
-      el("div", { class: "live-key" }, key("files", t("live.key.files")), key("in", t("live.key.in")), key("out", t("live.key.out"))));
+      el("div", { class: "live-key" }, key("files", t("live.key.files")), key("in", t("live.key.in")), key("out", t("live.key.out")), key("hot", t("live.key.hot"))));
     const side = el("aside", { class: "live-side" });
     const title = el("h1", { "aria-live": "polite" }), sub = el("p", { class: "muted" }), learn = el("p", { class: "muted small" });
     const bars = el("div", { class: "live-bars" }), hoursNote = el("span", { class: "muted small", text: t("live.day.help") });
@@ -40,7 +40,7 @@ const Home = {
 
     let W = 0, H = 0, C = { x: 0, y: 0 }, mouse = null, time = 0, ink = {};
     let nodes = [], dots = [], waves = [], sparks = [], tilt = { x: 0, y: 0 };
-    let hover = null, chosen = null, panel = "feed", past = null, alerts = [], hours = [], total = 0, lastId = 0, feed = [], hushed = 0;
+    let hover = null, chosen = null, panel = "feed", past = null, alerts = [], waits = {}, hours = [], total = 0, lastId = 0, feed = [], hushed = 0;
     let state = "ok", alarmAt = -99, polls = 0, polledAt = 0, closed = false;
 
     // --- The picture ---
@@ -108,13 +108,12 @@ const Home = {
       const text = n.p.label || n.p.name.replace(/\.exe$/i, ""), span = n.el.querySelector("span");
       if (span.textContent === text) return;
       span.textContent = text;
-      n.el.setAttribute("aria-label", t("live.show", { name: n.p.label || n.p.name }));
     }
 
     function add(p, ghost) {
       const n = { id: p.id, p, ghost, ring: 0, slot: 0, size: .4, seed: Math.random() * 9, vx: 0, vy: 0, in: 0, out: 0, files: 0, debt: {} };
       const picture = el("div", { class: "face" }, icon(p.id === "windows" ? "app" : "terminal"));
-      n.el = el("button", { class: "live-node", "aria-describedby": "live-tip" }, picture, el("span"));
+      n.el = el("button", { class: "live-node", "aria-describedby": "live-tip" }, picture, el("span"), el("b", { class: "count", hidden: "" }));
       name(n);
       if (p.id !== "windows") Home.icon(p.image).then(src => { if (src) picture.replaceChildren(el("img", { src, alt: "", draggable: "false" })); });
       const e = n.el;
@@ -168,12 +167,12 @@ const Home = {
       if (past || chosen === n) return; // the panel shows that one already
       tipOf = n;
       tipTimer = setTimeout(async () => { // not for every program the mouse passes over
-        const p = n.p, hit = alertOf(n), row = (name, value, cls) => value != null && [el("dt", { text: name }), el("dd", { class: cls, text: value })];
+        const p = n.p, hit = n.wait, row = (name, value, cls) => value != null && [el("dt", { text: name }), el("dd", { class: cls, text: value })];
         const fill = (did, today) => {
           const some = k => !did ? "…" : did[k] ? t("live.files.n", { n: did[k] }) : t(did.uncounted ? "live.files.reader" : "live.files.none");
           tip.replaceChildren(...[
             hit && el("div", { class: "tag " + sevClass(hit) }, kindIcon(hit.kind), sevLabel(hit) + " · " + when(hit.ts)),
-            el("strong", { text: p.label || p.name }), hit && el("p", { text: hit.title }),
+            el("strong", { text: p.label || p.name }), hit && el("p", { text: hit.title + (waitCount(hit) > 1 ? " " + t("live.wait.more", { n: waitCount(hit) - 1 }) : "") }),
             el("dl", { class: "live-facts" },
               row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"),
               row(t("live.files"), some("personal")), row(t("live.secrets"), some("secrets"), did && did.secrets ? "bad" : null),
@@ -301,7 +300,7 @@ const Home = {
       const room = W ? planFor(99).room : 8;
       const byId = new Map(d.programs.map(p => [p.id, p]));
       for (const n of [...nodes]) if (!n.ghost && !byId.has(n.id)) remove(n);
-      const wanted = new Set(d.programs.filter((p, i) => i < room || p.blocked != null).map(p => p.id));
+      const wanted = new Set(d.programs.filter((p, i) => i < room || p.blocked != null || waitOf(p)).map(p => p.id));
       for (const n of nodes) {
         const p = byId.get(n.id);
         if (!p) continue;
@@ -327,13 +326,22 @@ const Home = {
       level();
     }
 
-    // The programs of the signals still waiting are marked; one that is gone is not drawn.
-    const alertOf = n => alerts.find(s => s.running && s.image && n.p.image && s.image.toLowerCase() === n.p.image.toLowerCase());
+    // A program is marked while it has signals you have not looked at, however many others wait too.
+    const waitCount = w => w ? w.red + w.yellow : 0;
+    function waitOf(p) {
+      const mine = (p.keys || []).map(k => waits[k]).filter(Boolean);
+      if (!mine.length) return null;
+      const top = mine.reduce((a, b) => b.severity > a.severity || b.severity === a.severity && b.id > a.id ? b : a);
+      return { ...top, red: mine.reduce((s, w) => s + w.red, 0), yellow: mine.reduce((s, w) => s + w.yellow, 0) };
+    }
     function level() {
       if (past) return;
       for (const n of nodes) {
-        const hit = alertOf(n);
+        const hit = n.wait = waitOf(n.p), many = waitCount(hit), badge = n.el.querySelector(".count");
         n.level = hit ? (hit.severity === 2 ? "red" : "yellow") : null;
+        n.el.classList.toggle("wait", !!hit);
+        badge.hidden = !many; badge.textContent = many > 99 ? "99+" : many;
+        n.el.setAttribute("aria-label", t("live.show", { name: n.p.label || n.p.name }) + (many ? ". " + t("live.wait", { n: many }) : ""));
         n.el.classList.toggle("red", n.level === "red"); n.el.classList.toggle("yellow", n.level === "yellow");
       }
     }
@@ -367,9 +375,9 @@ const Home = {
         polledAt = now;
         if (closed) return;
         const fresh = d.lastId !== lastId;
-        if (d.alerts) { alerts = d.alerts; hours = d.hours; }
+        if (d.alerts) { alerts = d.alerts; hours = d.hours; waits = d.waits || {}; }
         take(d, seconds);
-        if (d.alerts) { headline(); drawHours(); }
+        if (d.alerts) { headline(); drawHours(); if (panel === "program" && chosen) waiting(chosen); }
         if (fresh) {
           const known = lastId;
           lastId = d.lastId;
@@ -423,6 +431,7 @@ const Home = {
       if (panel === "alert" && shownAlert === s.id + (s.running ? .5 : 0)) return;
       panel = "alert"; shownAlert = s.id + (s.running ? .5 : 0);
       const name = s.process || (s.image || "").split("\\").pop(), n = status ? status.red + status.yellow : alerts.length;
+      const own = nodes.find(x => x.wait && x.wait.id === s.id);
       const what = (s.what || "").split("\n\n").slice(0, 2).join("\n\n");
       put(el("div", { class: "tag " + sevClass(s) }, kindIcon(s.kind), sevLabel(s) + " · " + when(s.ts)),
         el("h2", { text: s.title }), el("p", { class: "live-what", text: what.length > 330 ? what.slice(0, 320) + "…" : what }),
@@ -430,8 +439,32 @@ const Home = {
           s.running && btn("danger", "stop", t("act.stop"), async () => { await stopProgram(s.pid, name); poll(true); }),
           s.image && s.image.includes("\\") && btn("", "ban", t("act.block"), async () => { await blockProgram(s.image, name); poll(true); }),
           btn(s.running ? "" : "primary", "info", t("live.details"), () => openSignal(s.id)),
+          own && waitCount(own.wait) > 1 && btn("", "list", t("live.wait.same", { name: own.p.label || own.p.name, n: waitCount(own.wait) }), () => choose(own)),
           n > 1 && btn("quiet", "list", t("live.all", { n }), () => { signalOpts = { filter: "important" }; show("signals", signalOpts); }),
           btn("quiet", "check", t("live.later"), () => { hushed = Math.max(...alerts.map(a => a.id)); panel = ""; shownAlert = 0; feedPanel(); })));
+    }
+
+    // In the panel of a program: what waits there, equal ones together, and one button for "I have seen them".
+    let waitBox = null, waitShown = "";
+    async function waiting(n) {
+      const box = waitBox, w = n.wait, now = w ? w.id + ":" + waitCount(w) : "";
+      if (!box || now === waitShown) return;
+      waitShown = now;
+      if (!w) return box.replaceChildren();
+      let all;
+      try { all = await call("waiting", { keys: n.p.keys }); } catch { waitShown = ""; return; }
+      if (waitBox !== box || !all.length) return;
+      const same = new Map();
+      for (const s of all) { const k = s.severity + s.title; if (same.has(k)) same.get(k).n++; else same.set(k, { s, n: 1 }); }
+      const groups = [...same.values()], upTo = Math.max(...all.map(s => s.id));
+      box.replaceChildren(...[
+        el("div", { class: "tag " + sevClass(all[0]) }, icon("bell"), t("live.wait", { n: all.length })),
+        el("ul", { class: "live-feed all" }, groups.slice(0, 4).map(g => el("li", { class: sevClass(g.s) },
+          el("button", { class: "live-link", onclick: () => openSignal(g.s.id) }, g.s.title + (g.n > 1 ? " ×" + g.n : ""), el("br"), el("span", { class: "muted small", text: when(g.s.ts) }))))),
+        groups.length > 4 && el("p", { class: "muted small", text: t("live.wait.kinds", { n: groups.length - 4 }) }),
+        btn("", "check", t("live.wait.seen", { n: all.length }), async () => {
+          try { await call("ackProgram", { keys: n.p.keys, upTo }); await loadStatus(); headline(); await poll(true); } catch (e) { fail(e); }
+        })].filter(Boolean));
     }
 
     async function choose(n) {
@@ -443,6 +476,7 @@ const Home = {
       const files = el("dd", { text: "…" }), secrets = el("dd", { text: "…" }), guards = el("dd", { text: "…" }), note = el("p", { class: "muted small live-note" });
       const real = p.image && p.image.includes("\\") && p.id !== "windows";
       put(el("h2", { text: p.label || p.name }), el("p", { class: "muted small mono", text: p.id === "windows" ? t("live.windows") : p.image }),
+        waitBox = el("div", { class: "live-wait" }),
         el("dl", { class: "live-facts" },
           el("dt", { text: t("live.gotToday") }), got, el("dt", { text: t("live.sentToday") }), sent,
           el("dt", { text: t("live.files") }), files, el("dt", { text: t("live.secrets") }), secrets, el("dt", { text: t("live.guards") }), guards,
@@ -454,6 +488,7 @@ const Home = {
             ? btn("", "globe", t("live.unblock"), async () => { try { await call("unblock", { id: p.blocked }); } catch (e) { fail(e); } await poll(true); if (chosen === n) choose(n); })
             : btn("", "ban", t("act.block"), async () => { await blockProgram(p.image, p.name); await poll(true); if (chosen === n) choose(n); })),
           btn("quiet", "check", t("act.close"), () => choose(null))));
+      waitShown = ""; waiting(n);
       call("touched", { id: p.id }).then(d => {
         const some = (n, dd) => { dd.textContent = n ? t("live.files.n", { n }) : t(d.uncounted ? "live.files.reader" : "live.files.none"); };
         some(d.personal, files); some(d.secrets, secrets);

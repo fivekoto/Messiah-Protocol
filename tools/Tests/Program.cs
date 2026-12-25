@@ -788,6 +788,20 @@ try
             var hour = DateTime.Today.AddHours(3);
             void At(DateTime t, Severity sev, bool learned) => s.AddSignal(new Signal { Time = t, Kind = "leak", Severity = sev, Title = "x", What = "", Why = "", Todo = "", Key = "k" + t.Ticks + sev }, learned);
             At(hour.AddMinutes(1), Severity.Yellow, false); At(hour.AddMinutes(59), Severity.Red, false); At(hour.AddMinutes(5), Severity.Red, true); At(hour.AddHours(1), Severity.Gray, false); At(hour.AddDays(-1), Severity.Red, false);
+            {
+                using var w = new Store(Path.Combine(temp, "waits.db"));
+                long One(string image, Severity sev) { w.AddSignal(new Signal { Time = DateTime.Now, Kind = "leak", Severity = sev, Title = "t" + sev, What = "", Why = "", Todo = "", Key = "k", Image = image }, false); return w.LastSignalId(); }
+                for (var i = 0; i < 17; i++) One(@"C:\Apps\busy.exe", Severity.Red);
+                var calm = One(@"C:\Apps\calm.exe", Severity.Yellow);
+                One(@"C:\Apps\busy.exe", Severity.Yellow);
+                var busy = Rules.Stable(@"C:\Apps\busy.exe");
+                var all = Picture.Waits(w);
+                Check("start page: every program with something to look at is marked, with how much", all[busy] is { Red: 17, Yellow: 1, Severity: 2 } && all[Rules.Stable(@"C:\Apps\calm.exe")] is { Red: 0, Yellow: 1 } && all.Count == 2);
+                var shownUpTo = w.LastSignalId();
+                One(@"C:\Apps\busy.exe", Severity.Red);
+                Check("start page: seen counts only for what was shown", w.AckFor(new HashSet<string> { busy }, shownUpTo) == 18 && Picture.Waits(w)[busy] is { Red: 1, Yellow: 0 });
+                Check("start page: and only for that program", Picture.Waits(w).Count == 2 && w.WaitingFor(new HashSet<string> { Rules.Stable(@"C:\Apps\calm.exe") }).Single()["id"] is long id && id == calm);
+            }
             var hours = s.SignalHours(DateTime.Today);
             Check("signals by hour: only this day, without the learned", hours.Count == 2 && hours[(3, 1)] == 1 && hours[(3, 2)] == 1);
             Check("one hour's records, the strongest first", s.SignalsOfHour(hour) is { Count: 3 } list && (long)list[0]["severity"]! == 2 && (long)list[0]["learned"]! == 0);

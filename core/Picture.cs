@@ -55,8 +55,38 @@ internal static class Picture
             Total = all.Count,
             LastId = store.LastSignalId(),
             Alerts = full ? Alerts(etw, store) : null,
+            Waits = full ? Waits(store) : null,
             Hours = full ? Hours(etw, store, DateTime.Now) : null,
         };
+    }
+
+    /// <summary>What you have not looked at yet, for one program.</summary>
+    internal sealed class Wait
+    {
+        public long Red { get; set; }
+        public long Yellow { get; set; }
+        /// <summary>The newest of the strongest.</summary>
+        public long Id { get; set; }
+        public long Severity { get; set; }
+        public string? Title { get; set; }
+        public string? Kind { get; set; }
+        public string? Ts { get; set; }
+    }
+
+    internal static Dictionary<string, Wait> Waits(Store store)
+    {
+        var waits = new Dictionary<string, Wait>();
+        foreach (var r in store.WaitingBy())
+        {
+            var key = Rules.Stable((string)r["image"]!);
+            if (!waits.TryGetValue(key, out var w))
+                waits[key] = w = new Wait();
+            var (severity, id) = ((long)r["severity"]!, (long)r["id"]!);
+            if (severity == 2) w.Red += (long)r["n"]!; else w.Yellow += (long)r["n"]!;
+            if ((severity, id).CompareTo((w.Severity, w.Id)) > 0)
+                (w.Severity, w.Id, w.Title, w.Kind, w.Ts) = (severity, id, r["title"] as string, r["kind"] as string, r["ts"] as string);
+        }
+        return waits;
     }
 
     /// <summary>What still waits for you, the red first; with whether the program itself is still running.</summary>

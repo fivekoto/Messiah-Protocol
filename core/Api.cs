@@ -77,6 +77,8 @@ internal sealed class Api
             },
             ["programs"] = _ => etw.Programs(),
             ["live"] = a => Picture.Now(etw, store, Bool(a, "full")),
+            ["waiting"] = a => store.WaitingFor(Keys(a)),
+            ["ackProgram"] = a => store.AckFor(Keys(a), Long(a, "upTo")),
             ["touched"] = a => etw.Touched(Str(a, "id") ?? ""),
             ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
@@ -406,6 +408,9 @@ internal sealed class Api
         Lang.AddTo(o, lang); // every text goes out in one language
         return o;
     }
+
+    private static HashSet<string> Keys(JsonObject a) =>
+        (a["keys"] as JsonArray)?.Select(k => k!.GetValue<string>()).ToHashSet() ?? new();
 
     /// <summary>Marks the facts of signals, which are a JSON text, so that they are translated too.</summary>
     internal static List<Dictionary<string, object?>> Shown(List<Dictionary<string, object?>> signals)

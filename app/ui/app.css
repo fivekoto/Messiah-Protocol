@@ -524,10 +524,11 @@ button.sort.on { color: var(--ink); }
 .live-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .live-key { position: absolute; left: 14px; bottom: 10px; font-size: 13px; color: var(--muted); pointer-events: none; }
 .live-key div { display: flex; align-items: center; gap: 7px; }
-.live-key i { width: 16px; height: 3px; border-radius: 2px; }
+.live-key i { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; flex: none; }
 .live-key .in { background: var(--in); }
 .live-key .out { background: var(--out); }
-.live-key .files { height: 0; border-radius: 0; border-top: 3px dotted var(--accent); }
+.live-key .files { background: var(--accent); }
+.live-key .hot { width: 16px; height: 4px; margin: 0; border-radius: 2px; background: var(--red); }
 .live-shield { position: absolute; left: 0; top: 0; width: 108px; height: 108px; margin: -54px 0 0 -54px; padding: 0; border: 0; background: none; cursor: pointer; perspective: 500px; }
 .live-shield svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .live-shield .s { fill: var(--green); transition: fill .5s; }
@@ -549,6 +550,17 @@ button.sort.on { color: var(--ink); }
 .live-tip strong { display: block; font-size: 15px; }
 .live-tip p { margin: 4px 0 0; font-size: 14px; }
 .live-tip .live-facts { margin: 8px 0; gap: 4px 12px; }
+/* Something to look at: its number, and for a red one a slow pulse. Both go once you have looked. */
+.live-node .count { position: absolute; left: 70px; top: -7px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center; font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; background: var(--yellow); color: var(--panel); }
+.live-node .count[hidden] { display: none; }
+.live-node.red .count { background: var(--red); }
+.live-node.wait.red::after { content: ""; position: absolute; left: 28px; top: 0; width: 52px; height: 52px; box-sizing: border-box; border: 2px solid var(--red); border-radius: 16px; pointer-events: none; animation: look 2s ease-out infinite; }
+.live-node.wait.red:hover::after { animation: none; opacity: 0; }
+@keyframes look { from { transform: scale(1); opacity: .9; } 70%, to { transform: scale(1.55); opacity: 0; } }
+.live.move-less .live-node.wait.red::after { animation-duration: 4s; }
+.live.move-none .live-node.wait.red::after { animation: none; opacity: 0; }
+.live-wait:not(:empty) { margin-top: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.live-wait .btn { margin-top: 12px; }
 .live-node.dim { opacity: .3; }
 .live-node.yellow .face { border-color: var(--yellow); background: var(--yellow-soft); color: var(--yellow); }
 .live-node.red .face { border-color: var(--red); background: var(--red-soft); color: var(--red); }
