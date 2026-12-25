@@ -378,6 +378,7 @@ try
         var none = new HashSet<string>();
         Check("the kind is guessed from the words", DeviceNames.KindOf("iPhone-na-Ana", none, "mdns", null) == "phone" && DeviceNames.KindOf("Watch", none, "mdns", null) == "watch" &&
             DeviceNames.KindOf("My-Mac Mac mini (2024)", none, "mdns", null) == "computer" && DeviceNames.KindOf("BRAVIA 4K UR3 KD-55AB1234", none, "mdns", null) == "tv" && DeviceNames.KindOf("x", none, "mdns", null) == null);
+        Check("a board number is not shown as a model", DeviceNames.Models("J737AP") == null && DeviceNames.Models("KD-55AB1234") == "KD-55AB1234");
         Check("marks that hide text are taken out", DeviceNames.Clean("An\u202Ea\u200B.local") == "Ana");
         var store = new Store(Path.Combine(temp, "names.db"));
         store.SetState("deviceNames", """{"02-00-00-00-00-01":{"Name":"Old","How":"mdns","At":"2026-12-25T00:00:00Z"}}""");

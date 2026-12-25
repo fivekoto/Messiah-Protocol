@@ -154,7 +154,7 @@ internal static class DeviceNames
             // A device that did not answer this time keeps what it said before, and is asked again within the hour.
             (_, old) => new Entry(name ?? old.Name, name == null ? old.How : s.How,
                 name == null && old.Name != null ? DateTime.UtcNow - Again + AgainNoName : DateTime.UtcNow,
-                model ?? old.Model, kind ?? old.Kind, old.Given, Form));
+                model ?? Models(old.Model), kind ?? old.Kind, old.Given, Form));
     }
 
     private static void Save()
@@ -179,9 +179,10 @@ internal static class DeviceNames
         return name.Length > 63 ? name[..63] : name;
     }
 
-    private static string? Models(string? model) => model switch
+    internal static string? Models(string? model) => model switch
     {
         null => null,
+        _ when Regex.IsMatch(model, @"^[A-Z]\d{2,4}[a-z]?AP$") => null, // the number of a circuit board: tells people nothing
         "Mac16,10" or "Mac16,11" => "Mac mini (2024)",
         _ when model.StartsWith("AppleTV") => "Apple TV",
         _ when model.StartsWith("AudioAccessory") => "HomePod",
