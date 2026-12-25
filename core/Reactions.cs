@@ -11,7 +11,7 @@ internal static class Reactions
         var name = image.Length > 0 ? Path.GetFileName(image) : "";
         if (image.Length == 0)
             throw new InvalidOperationException("Програмата вече не работи.");
-        if (Rules.Untouchable.Contains(name) || Rules.IsWindows(image) && !Rules.Interpreters.Contains(name))
+        if (Rules.Untouchable.Contains(name) && Trust.Genuine(image) || Rules.IsWindows(image) && !Rules.Interpreters.Contains(name))
             throw new InvalidOperationException("Това е част от Windows или Messiah и не се спира оттук.");
         if (!Native.Kill(pid))
             throw new InvalidOperationException("Windows не позволи програмата да бъде спряна.");
@@ -24,7 +24,7 @@ internal static class Reactions
     {
         if (!Path.IsPathFullyQualified(image) || !File.Exists(image))
             throw new InvalidOperationException("Не намирам файла на програмата.");
-        if (Rules.IsWindows(image) || Rules.Untouchable.Contains(Path.GetFileName(image)))
+        if (Rules.IsWindows(image) || Rules.Untouchable.Contains(Path.GetFileName(image)) && Trust.Genuine(image))
             throw new InvalidOperationException("Интернетът на части от Windows не се спира оттук: това може да спре целия компютър.");
         var active = store.Measures(true).FirstOrDefault(m => (string?)m["kind"] == "block" && string.Equals((string?)m["target"], image, StringComparison.OrdinalIgnoreCase));
         if (active != null)

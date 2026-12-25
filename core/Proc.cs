@@ -8,6 +8,8 @@ internal sealed class Proc
     public int Pid;
     public int ParentPid;
     public string Image = "";
+    /// <summary>The path came from the command line (the process was gone already), which its starter can write as it likes.</summary>
+    public bool ImageGuessed;
     public string CommandLine = "";
     public DateTime Start;
     public DateTime? End;
@@ -28,18 +30,52 @@ internal sealed class Proc
     public readonly Queue<DateTime> RecentPersonal = new();
     public readonly Queue<DateTime> RecentChanges = new();
 
-    /// <summary>Totals for this process and everything it started (kept up to date as events arrive).</summary>
-    public int TreeRead;
+    /// <summary>Sent by this process and everything it started, since it began.</summary>
     public long TreeSent;
 
-    public bool SweepRaised, ChangeRaised;
-    /// <summary>The strongest leak signal already raised for this incident (yellow can still grow into red).</summary>
+    // The incident still open, for this process and everything it started: files read and not yet in a red leak
+    // signal, and what was sent after the first of them. What was sent before a file was read cannot hold it.
+    public int TreeRead;
+    public long SentAfter;
+    public readonly Dictionary<string, long> SentAfterTo = new();
+    /// <summary>The files of the open incident this process read itself (or a child that is forgotten): path → secret, or null.</summary>
+    public readonly Dictionary<string, string?> Fresh = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The strongest leak signal raised, and when (yellow can still grow into red).</summary>
     public Severity? LeakRaised;
-    public readonly HashSet<string> SecretRaised = new();
+    public DateTime LeakAt;
+    /// <summary>Kinds of secrets already in a leak signal: a new kind is raised at once.</summary>
+    public readonly HashSet<string> LeakSecrets = new();
+
+    // When each kind of signal was last raised: a program that runs for days is not silent after the first one.
+    public DateTime SweepAt, ChangeAt;
+    public readonly Dictionary<string, DateTime> SecretAt = new();
     public bool Killed;
     /// <summary>Which of Windows' own activities this is ("" for none, null until worked out).</summary>
     public string? Activity;
-    public readonly HashSet<string> GuardRaised = new(StringComparer.OrdinalIgnoreCase);
+    public readonly Dictionary<string, DateTime> GuardAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Ended, but still shown for half an hour.</summary>
+    public bool Kept;
+
+    private string? trustedFor;
+    private bool trusted;
+    /// <summary>Really the program its name says (see Trust). Worked out when first needed.</summary>
+    public bool Genuine
+    {
+        get
+        {
+            if (trustedFor != Image)
+            {
+                trusted = !ImageGuessed && Trust.Genuine(Image);
+                trustedFor = Image;
+            }
+            return trusted;
+        }
+    }
+
+    /// <summary>Reads personal files for a living (search, antivirus, sync).</summary>
+    public bool IsReader => Pid == 4 || (Rules.Readers.Contains(Name) && Genuine);
+    public bool IsRoot => Pid == 4 || (Rules.Roots.Contains(Name) && Genuine);
 
     // A server: connections it accepted (remote ip:port) and what it sent back on them, which is an answer, not a leak.
     public readonly Dictionary<string, DateTime> Inbound = new();
@@ -65,10 +101,69 @@ internal sealed class Proc
         var depth = 0;
         for (var cur = this; cur != null && depth < 12; cur = cur.Parent, depth++)
         {
-            if (depth > 0 && Rules.Roots.Contains(cur.Name))
+            if (depth > 0 && cur.IsRoot)
                 yield break;
             yield return cur;
         }
+    }
+
+    /// <summary>
+    /// Forgets an ended process: its parent lets go of it, and takes over what it read in an incident still open.
+    /// An ended parent that was only waiting for its children goes with it. Without this a program that runs for
+    /// days would hold every process it ever started.
+    /// </summary>
+    public void Detach()
+    {
+        for (var p = this; p is { End: not null, Kept: false, Children.Count: 0, Parent: { } parent }; p = parent)
+        {
+            if (!parent.Children.Remove(p))
+                return;
+            if (!parent.IsRoot)
+                foreach (var (path, secret) in p.Fresh)
+                    parent.Remember(path, secret);
+        }
+    }
+
+    public void Remember(string path, string? secret)
+    {
+        if (Fresh.Count < 5000 || secret != null)
+            Fresh[path] = secret;
+    }
+
+    /// <summary>What a red signal has told is done: only new reads count from here on.</summary>
+    public void CloseIncident()
+    {
+        var (read, sent) = (TreeRead, SentAfter);
+        foreach (var a in SelfAndAncestors().Skip(1))
+        {
+            a.TreeRead = Math.Max(0, a.TreeRead - read);
+            a.SentAfter = a.TreeRead == 0 ? 0 : Math.Max(0, a.SentAfter - sent);
+            if (a.TreeRead == 0)
+                a.SentAfterTo.Clear();
+        }
+        foreach (var t in Tree())
+        {
+            t.TreeRead = 0;
+            t.SentAfter = 0;
+            t.SentAfterTo.Clear();
+            t.Fresh.Clear();
+        }
+    }
+
+    /// <summary>Keeps the lists of a program that runs for weeks from growing without end.</summary>
+    public void Trim()
+    {
+        const int max = 20_000;
+        foreach (var set in new[] { Personal, Created, Changed, Deleted })
+            if (set.Count > max)
+                set.Clear();
+        if (Secrets.Count > max)
+            Secrets.Clear();
+        if (OwnRenamed.Count > 1000)
+            OwnRenamed.Clear();
+        if (SentTo.Count > 5000)
+            foreach (var where in SentTo.OrderBy(kv => kv.Value).Take(2500).Select(kv => kv.Key).ToList())
+                SentTo.Remove(where);
     }
 
     public IEnumerable<Proc> Tree()

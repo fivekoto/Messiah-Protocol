@@ -26,6 +26,11 @@
     <PackageReference Include="System.Management" Version="9.0.11" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="tests\**" />
+    <InternalsVisibleTo Include="Messiah.Tests" />
+  </ItemGroup>
+
   <!-- dotnet publish -c Release: one self-contained file. Not compressed: a compressed file is unpacked into
        memory at every start (about 40 MB more for a program that runs all day). -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

@@ -23,3 +23,5 @@ tools/Setup/obj/
 tools/Setup/publish/
 tools/Release/obj/
 *.key
+tools/Tests/bin/
+tools/Tests/obj/

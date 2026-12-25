@@ -123,7 +123,8 @@ internal static class Rules
     };
 
     private static readonly Regex Encoded =
-        new(@"\s-(e|en|enc|enco|encod|encode|encoded|encodedcommand)\s+([A-Za-z0-9+/=]{16,})", RegexOptions.IgnoreCase);
+        new(@"\s[-/\u2013\u2014\u2015](?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)[\s:]+[""']?([A-Za-z0-9+/=]{16,})", RegexOptions.IgnoreCase);
+    private static readonly Regex PowerShellName = new(@"\b(powershell|pwsh)(\.exe|\b)", RegexOptions.IgnoreCase);
 
     /// <summary>The text hidden in "powershell -EncodedCommand ...", or null when there is none.</summary>
     public static string? HiddenCommand(string commandLine)
@@ -131,8 +132,13 @@ internal static class Rules
         var m = Encoded.Match(commandLine);
         if (!m.Success)
             return null;
-        try { return System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(m.Groups[2].Value)); }
-        catch { return "(не може да бъде разчетена)"; }
+        string? text = null;
+        try { text = System.Text.Encoding.Unicode.GetString(Convert.FromBase64String(m.Groups[1].Value)); }
+        catch (FormatException) { }
+        if (PowerShellName.IsMatch(commandLine))
+            return text ?? "(не може да бъде разчетена)";
+        // Under another name it counts only when it really is hidden text: "grep -e LongWord" is not.
+        return text != null && text.Count(c => c is >= ' ' and <= '~' or '\r' or '\n' or '\t') >= text.Length * 0.8 ? text : null;
     }
 
     // git commit -m "...", gh release create --notes "...": the text is a message to people, not a command.

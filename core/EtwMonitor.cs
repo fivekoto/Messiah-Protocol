@@ -41,6 +41,8 @@ internal sealed class EtwMonitor : IDisposable
     /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
     public Func<TimeSpan?> Idle { get; set; } = () => null;
     private static readonly TimeSpan Away = TimeSpan.FromMinutes(5);
+    /// <summary>The same kind of signal for the same process: at most once in this time.</summary>
+    private static readonly TimeSpan Again = TimeSpan.FromHours(1);
 
     public EtwMonitor(SignalBus bus, Store store, Guard guard, Func<Config> config)
     {
@@ -113,27 +115,44 @@ internal sealed class EtwMonitor : IDisposable
     private void OnProcessStart(ProcessTraceData d)
     {
         Interlocked.Increment(ref ProcEvents);
+        Started(d.ProcessID, d.ParentID, d.ImageFileName, d.CommandLine ?? "", d.TimeStamp, isNew: d.Opcode == TraceEventOpcode.Start);
+    }
+
+    internal void Started(int pid, int parentPid, string image, string commandLine, DateTime at, bool isNew)
+    {
         lock (gate)
         {
-            var image = d.ImageFileName;
+            var guessed = false;
             // The kernel event has only the file name; the full path comes from the process itself.
             if (!image.Contains('\\'))
             {
-                var full = Native.ImagePath(d.ProcessID);
+                var full = Native.ImagePath(pid);
                 // A process that is gone already (or protected) still names its file in the command line.
                 if (full.Length == 0)
-                    full = Rules.ImageFromCommandLine(d.CommandLine ?? "", image);
+                {
+                    full = Rules.ImageFromCommandLine(commandLine, image);
+                    guessed = full.Length > 0;
+                }
                 if (full.Length > 0) image = full;
+            }
+            if (live.TryGetValue(pid, out var old))
+            {
+                // The list of running processes Windows sends when the event stream is started again: what is
+                // already known about them stays.
+                if (!isNew && old.CommandLine == commandLine && old.CommandLine.Length > 0)
+                    return;
+                Ended(old, at); // its end was missed
             }
             var p = new Proc
             {
-                Pid = d.ProcessID,
-                ParentPid = d.ParentID,
+                Pid = pid,
+                ParentPid = parentPid,
                 Image = image,
-                CommandLine = d.CommandLine ?? "",
-                Start = d.TimeStamp,
+                ImageGuessed = guessed,
+                CommandLine = commandLine,
+                Start = at,
             };
-            if (live.TryGetValue(d.ParentID, out var parent))
+            if (live.TryGetValue(parentPid, out var parent))
             {
                 p.Parent = parent;
                 parent.Children.Add(p);
@@ -142,11 +161,11 @@ internal sealed class EtwMonitor : IDisposable
             // "claude" somewhere in its command is Claude's shell, and the signal should name Claude.
             var inherited = p.Parent?.Ai;
             p.Ai = Rules.IsAiTool(p.Image, p.CommandLine) && (inherited == null || !Rules.Interpreters.Contains(p.Name)) ? p : inherited;
-            live[d.ProcessID] = p;
+            live[pid] = p;
 
             // Already running when Messiah started: remember only.
-            inspector.Started(p, baseline: d.Opcode != TraceEventOpcode.Start);
-            if (d.Opcode != TraceEventOpcode.Start)
+            inspector.Started(p, baseline: !isNew);
+            if (!isNew)
                 return;
             Activity.Started(p);
             OnNewProcess(p);
@@ -268,18 +287,29 @@ internal sealed class EtwMonitor : IDisposable
     private void OnProcessStop(ProcessTraceData d)
     {
         Interlocked.Increment(ref ProcEvents);
+        Stopped(d.ProcessID, d.TimeStamp);
+    }
+
+    internal void Stopped(int pid, DateTime at)
+    {
         lock (gate)
+            if (live.TryGetValue(pid, out var p))
+                Ended(p, at);
+    }
+
+    private void Ended(Proc p, DateTime at)
+    {
+        live.Remove(p.Pid);
+        p.End = at;
+        if (p.Acted || p.Children.Any(c => c.Acted) || (p.Ai != null && Rules.Interpreters.Contains(p.Name)))
         {
-            if (!live.Remove(d.ProcessID, out var p))
-                return;
-            p.End = d.TimeStamp;
-            if (p.Acted || p.Children.Any(c => c.Acted) || (p.Ai != null && Rules.Interpreters.Contains(p.Name)))
-            {
-                dead.Add(p);
-                if (p.Acted)
-                    store.AddStory(p.Pid, p.Image, p.Story("приключи"));
-            }
+            p.Kept = true;
+            dead.Add(p);
+            if (p.Acted)
+                store.AddStory(p.Pid, p.Image, p.Story("приключи"));
         }
+        else
+            p.Detach();
     }
 
     /// <summary>Forget finished processes after 30 minutes.</summary>
@@ -288,13 +318,28 @@ internal sealed class EtwMonitor : IDisposable
         if (DateTime.UtcNow - lastPrune < TimeSpan.FromMinutes(1))
             return;
         lastPrune = DateTime.UtcNow;
-        dead.RemoveAll(p => p.End != null && DateTime.Now - p.End.Value > TimeSpan.FromMinutes(30));
+        Forget(DateTime.Now - TimeSpan.FromMinutes(30));
+        foreach (var p in live.Values)
+            p.Trim();
         if (pendingCreates.Count > 20000)
             pendingCreates.Clear();
         if (pendingOpenIf.Count > 20000)
             pendingOpenIf.Clear();
         foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
             RaiseScan(p);
+    }
+
+    internal void Forget(DateTime endedBefore)
+    {
+        lock (gate)
+        {
+            var old = dead.Where(p => p.End < endedBefore).ToList();
+            foreach (var p in old)
+                p.Kept = false;
+            dead.RemoveAll(p => !p.Kept);
+            foreach (var p in old)
+                p.Detach();
+        }
     }
 
     // --- Files -------------------------------------------------------------------------------------
@@ -342,7 +387,7 @@ internal sealed class EtwMonitor : IDisposable
             var disposition = (int)d.CreateDisposition;
             if (personal && disposition is 0 or 2 or 3 or 4 or 5)
                 pendingCreates[d.IrpPtr] = (p, path);
-            if (Rules.Readers.Contains(p.Name))
+            if (p.IsReader)
                 return;
             // Creating or overwriting a file is writing, not reading (a download, a save).
             if (disposition is 0 or 2 or 4 or 5)
@@ -355,6 +400,12 @@ internal sealed class EtwMonitor : IDisposable
     }
 
     /// <summary>A program opened an existing file to read it.</summary>
+    internal void Read(int pid, string path)
+    {
+        lock (gate)
+            Read(Get(pid), path, Rules.IsPersonalData(path));
+    }
+
     private void Read(Proc p, string path, bool personal)
     {
         // Its own work is not your data: a file it made, or made and renamed (a browser's download.tmp → name.txt).
@@ -363,7 +414,11 @@ internal sealed class EtwMonitor : IDisposable
         // A folder opened by its name alone (no trailing "\", no folder flag) is still a folder.
         if (Path.GetExtension(path).Length == 0 && Directory.Exists(path))
             return;
-        if (Rules.Secret(path, p.Name) is { } secret)
+        // Its own data is no secret to a program, but only if it is that program and not just named like it.
+        var secret = Rules.Secret(path, p.Name);
+        if (secret == null && Rules.MaybeSecret(path) && !p.Genuine)
+            secret = Rules.Secret(path, "");
+        if (secret != null)
         {
             if (p.Serving)
                 Probe(p, path, found: true);
@@ -442,6 +497,7 @@ internal sealed class EtwMonitor : IDisposable
     private void OnPersonalRead(Proc p, string path)
     {
         Activity.Read(p);
+        p.Remember(path, null);
         foreach (var a in p.SelfAndAncestors())
             a.TreeRead++;
         var cfg = config();
@@ -450,9 +506,9 @@ internal sealed class EtwMonitor : IDisposable
         while (p.RecentPersonal.Count > 0 && now - p.RecentPersonal.Peek() > TimeSpan.FromSeconds(cfg.SweepSeconds))
             p.RecentPersonal.Dequeue();
 
-        if (!p.SweepRaised && p.RecentPersonal.Count >= cfg.SweepFiles)
+        if (now - p.SweepAt > Again && p.RecentPersonal.Count >= cfg.SweepFiles)
         {
-            p.SweepRaised = true;
+            p.SweepAt = now;
             var risky = (Rules.Interpreters.Contains(p.Name) && p.Ai != null) || Rules.IsTempOrDownloads(p.Image);
             var label = People.Label(path) ?? "лични";
             bus.Raise(new Signal
@@ -474,10 +530,14 @@ internal sealed class EtwMonitor : IDisposable
     {
         var fresh = p.Secrets.TryAdd(path, what);
         if (fresh)
+        {
+            p.Remember(path, what);
             foreach (var a in p.SelfAndAncestors())
                 a.TreeRead++;
-        if (p.SecretRaised.Add(what))
+        }
+        if (fresh && DateTime.Now - p.SecretAt.GetValueOrDefault(what) > Again)
         {
+            p.SecretAt[what] = DateTime.Now;
             bus.Raise(new Signal
             {
                 Kind = "secret", Severity = Severity.Red,
@@ -494,7 +554,7 @@ internal sealed class EtwMonitor : IDisposable
 
     private void Change(Proc p, string path, string how)
     {
-        if (Rules.Readers.Contains(p.Name))
+        if (p.IsReader)
             return;
         var added = how == "delete" ? p.Deleted.Add(path) : p.Changed.Add(path);
         if (!added)
@@ -504,9 +564,9 @@ internal sealed class EtwMonitor : IDisposable
         p.RecentChanges.Enqueue(now);
         while (p.RecentChanges.Count > 0 && now - p.RecentChanges.Peek() > TimeSpan.FromSeconds(cfg.SweepSeconds))
             p.RecentChanges.Dequeue();
-        if (p.ChangeRaised || p.RecentChanges.Count < cfg.ChangeFiles)
+        if (now - p.ChangeAt <= Again || p.RecentChanges.Count < cfg.ChangeFiles)
             return;
-        p.ChangeRaised = true;
+        p.ChangeAt = now;
         var all = p.Changed.Concat(p.Deleted).ToList();
         bus.Raise(new Signal
         {
@@ -522,7 +582,7 @@ internal sealed class EtwMonitor : IDisposable
 
     // --- Network -----------------------------------------------------------------------------------
 
-    private void OnSend(int pid, string addr, int port, int size)
+    internal void OnSend(int pid, string addr, int port, int size)
     {
         Interlocked.Increment(ref NetEvents);
         if (pid <= 0 || pid == ownPid || size <= 0)
@@ -555,7 +615,14 @@ internal sealed class EtwMonitor : IDisposable
             if (!Rules.IsLocalAddress(addr))
                 inspector.Sent(p, where);
             foreach (var a in p.SelfAndAncestors())
+            {
                 a.TreeSent += size;
+                if (a.TreeRead == 0)
+                    continue; // nothing read yet: this cannot be your files
+                a.SentAfter += size;
+                if (a.SentAfterTo.Count < 200 || a.SentAfterTo.ContainsKey(where))
+                    a.SentAfterTo[where] = a.SentAfterTo.GetValueOrDefault(where) + size;
+            }
             CheckLeak(p);
         }
     }
@@ -654,35 +721,53 @@ internal sealed class EtwMonitor : IDisposable
     }
 
     /// <summary>
-    /// Read personal files or secrets, then sent a lot: the shape of data theft. Raised once per incident,
-    /// on the nearest process whose tree did both; its ancestors are marked so they do not repeat it.
+    /// Read personal files or secrets, then sent a lot: the shape of data theft. Raised on the nearest process whose
+    /// tree did both, in that order. After a red signal only new reads count, so a program that runs for days is
+    /// watched again; at most one an hour for a process, unless it reads a new kind of secret.
     /// </summary>
     private void CheckLeak(Proc p)
     {
         var limit = config().LeakKilobytes * 1024L;
         var redFiles = Math.Max(1, config().LeakFiles);
         var chain = p.SelfAndAncestors().ToList();
-        var at = chain.FirstOrDefault(a => a.TreeRead > 0 && a.TreeSent >= limit && !Rules.Readers.Contains(a.Name));
+        var at = chain.FirstOrDefault(a => a.TreeRead > 0 && a.SentAfter >= limit && !a.IsReader);
         if (at == null)
             return;
 
         var tree = at.Tree().ToList();
-        var secrets = tree.SelectMany(t => t.Secrets.Values).Distinct().ToList();
+        var fresh = tree.SelectMany(t => t.Fresh).GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        var secrets = fresh.Where(kv => kv.Value != null).Select(kv => kv.Value!).Distinct().ToList();
+        // The same file read by several processes of a program is one file.
+        var files = Math.Max(1, fresh.Count);
         // Even one file can be the important one, so it is always raised. Secrets or many files make it red;
         // one or two files are yellow and never learned silently: only you can say "this is normal".
         // Nobody at the computer: whatever reads your files and sends them out is not you.
         var away = Idle() is { } idle && idle >= Away;
-        var severity = away || secrets.Count > 0 || at.TreeRead >= redFiles ? Severity.Red : Severity.Yellow;
-        var raised = chain.Select(a => a.LeakRaised).Max();
-        if (raised != null && raised >= severity)
+        var severity = away || secrets.Count > 0 || files >= redFiles ? Severity.Red : Severity.Yellow;
+        var since = DateTime.Now - at.LeakAt;
+        if (severity == Severity.Red
+                ? at.LeakRaised == Severity.Red && since <= Again && secrets.All(at.LeakSecrets.Contains)
+                : at.LeakRaised == Severity.Yellow || (at.LeakRaised == Severity.Red && since <= TimeSpan.FromHours(24)))
             return;
-        foreach (var a in chain)
-            a.LeakRaised = severity;
 
-        var dest = tree.SelectMany(t => t.SentTo).GroupBy(kv => kv.Key)
-            .Select(g => (Where: g.Key, Bytes: g.Sum(kv => kv.Value))).OrderByDescending(x => x.Bytes).Take(3)
-            .Select(x => $"{Names.Label(x.Where)}, {Rules.Kb(x.Bytes)}");
-        var read = tree.SelectMany(t => t.Personal.Concat(t.Secrets.Keys)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var sentAfter = at.SentAfter;
+        var dest = at.SentAfterTo.OrderByDescending(kv => kv.Value).Take(3)
+            .Select(kv => $"{Names.Label(kv.Key)}, {Rules.Kb(kv.Value)}").ToList();
+        var read = fresh.OrderBy(kv => kv.Value == null).Select(kv => kv.Key).ToList();
+        if (severity == Severity.Red)
+        {
+            at.LeakRaised = Severity.Red;
+            at.LeakAt = DateTime.Now;
+            at.LeakSecrets.UnionWith(secrets);
+            at.CloseIncident();
+        }
+        else
+            // The files stay counted, so a third one makes it red; the programs above do not repeat the yellow.
+            foreach (var a in at.SelfAndAncestors())
+                if (a.LeakRaised == null)
+                    a.LeakRaised = Severity.Yellow;
+                else if (a == at)
+                    a.LeakRaised = Severity.Yellow;
         var shown = string.Join(", ", read.Take(3).Select(People.Short)) + (read.Count > 3 ? $" и още {read.Count - 3}" : "");
         var browser = Rules.Browsers.Contains(at.Name);
         bus.Raise(new Signal
@@ -690,9 +775,9 @@ internal sealed class EtwMonitor : IDisposable
             Kind = "leak", Severity = severity, Learnable = false,
             Title = (severity == Severity.Red ? $"{at.Name} изнася данни" : $"{at.Name} изпрати данни след четене на твой файл") +
                     (away ? ", докато те нямаше" : ""),
-            What = $"{at.Chain()} прочете {at.TreeRead} лични файла/тайни ({shown})" +
+            What = $"{at.Chain()} прочете {files} лични файла/тайни ({shown})" +
                    (secrets.Count > 0 ? $", включително {string.Join(", ", secrets)}," : "") +
-                   $" и изпрати {Rules.Kb(at.TreeSent)} към {string.Join(", ", dest)}." +
+                   $" след това изпрати {Rules.Kb(sentAfter)} към {string.Join(", ", dest)}." +
                    (at.Ai != null ? $" Пуснат е от ИИ инструмента {at.Ai.Name}." : ""),
             Why = browser
                 ? "Браузърът е качил данни след четене на твои файлове. Може да си го направил ти (прикачен файл, облак)."
@@ -715,8 +800,12 @@ internal sealed class EtwMonitor : IDisposable
         // about which program wanted the file, and it cannot be stopped.
         if (p.Pid == 4)
             return;
-        if (p.Killed || guard.Allowed(p.Name) || folder.Allows(p.Image) || !p.GuardRaised.Add(folder.Path + (bait ? "|bait" : "")))
+        if (p.Killed || guard.Allowed(p) || folder.Allows(p.Image))
             return;
+        var once = folder.Path + (bait ? "|bait" : "");
+        if (DateTime.Now - p.GuardAt.GetValueOrDefault(once) <= Again)
+            return;
+        p.GuardAt[once] = DateTime.Now;
         var stopped = "";
         // The Windows updater reads every disk before an upgrade. It is written down, not stopped and not red:
         // stopping it is what broke an upgrade once.
@@ -725,7 +814,8 @@ internal sealed class EtwMonitor : IDisposable
             stopped = " Това е обновяването на Windows: не е спряно.";
         else if (folder.Kill)
         {
-            if (Rules.Untouchable.Contains(p.Name))
+            // Without its path a program may be a part of Windows: stopping that can stop the computer.
+            if (Rules.Untouchable.Contains(p.Name) && (p.Genuine || p.ImageGuessed || !p.Image.Contains('\\')))
                 stopped = " Процесът е част от Windows или Messiah и не е спрян.";
             else
             {
@@ -846,6 +936,18 @@ internal sealed class EtwMonitor : IDisposable
     public (int Live, int Kept) Counts()
     {
         lock (gate) return (live.Count, dead.Count);
+    }
+
+    /// <summary>Every process still held in memory, for the tests: the lists and everything hanging from them.</summary>
+    internal Proc? Find(int pid)
+    {
+        lock (gate) return live.GetValueOrDefault(pid);
+    }
+
+    /// <summary>Every process still held in memory, for the tests: the lists and everything hanging from them.</summary>
+    internal int Held()
+    {
+        lock (gate) return live.Values.Concat(dead).SelectMany(p => p.Tree()).Distinct().Count();
     }
 
     /// <summary>Stories of processes still running that did something, for a clean shutdown.</summary>

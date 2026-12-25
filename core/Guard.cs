@@ -37,9 +37,13 @@ internal sealed class Guard
         return null;
     }
 
-    public bool Allowed(string processName) =>
-        processName.Equals("Messiah.Core.exe", StringComparison.OrdinalIgnoreCase) ||
-        config().GuardAllow.Contains(processName, StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// On the list of programs that may enter. A well-known name (explorer.exe, OneDrive.exe) counts only for the
+    /// real program, not for any file called that; other names in the list are taken as you wrote them.
+    /// </summary>
+    public bool Allowed(Proc p) =>
+        (p.Name.Equals("Messiah.Core.exe", StringComparison.OrdinalIgnoreCase) && p.Genuine) ||
+        (config().GuardAllow.Contains(p.Name, StringComparer.OrdinalIgnoreCase) && (!Trust.Knows(p.Name) || p.Genuine));
 
     /// <summary>Puts the bait file in each guard folder that wants one. Hidden, so it does not bother you.</summary>
     public void PlantBait()

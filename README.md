@@ -172,6 +172,13 @@ powershell -ExecutionPolicy Bypass -File core\Install-Service.ps1
 <details>
 <summary><b>🧪 Tests</b></summary>
 
+Quick checks of the guard's decisions, with made-up events (no rights needed, nothing is watched or changed); they
+also run before every release:
+
+```powershell
+dotnet run --project tools\Tests
+```
+
 `core/tests` holds end-to-end tests that **really trigger** the signals, with harmless stand-ins: a fake data thief that
 works only on its own dummy files and sends to this computer, a test Run entry, a scheduled task, a proxy setting and
 a hosts line. Each test undoes its changes at the end.
