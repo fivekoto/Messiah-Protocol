@@ -16,6 +16,7 @@
   &nbsp;·&nbsp; <a href="#-how-it-works">How it works</a>
   &nbsp;·&nbsp; <a href="#-privacy">Privacy</a>
   &nbsp;·&nbsp; <a href="#-install">Install</a>
+  &nbsp;·&nbsp; <a href="docs/guide.md">Guide</a> (<a href="docs/guide.bg.md">на български</a>)
 </p>
 
 ---
@@ -57,7 +58,7 @@ things down quietly; after that it raises only what is different.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/status.png" alt="The status page: what needs attention, the report of the last hours"><br><sub><b>Status</b>: what needs attention and a report of the last hours.</sub></td>
+    <td width="50%"><img src="docs/images/status.png" alt="The start page: the shield, the busiest programs around it with their traffic, the newest red signal and what happened today"><br><sub><b>Status</b>: a living picture of your computer, what needs attention and what happened today.</sub></td>
     <td width="50%"><img src="docs/images/signal.png" alt="A signal: python.exe is sending data out, with what happened, why it matters and what to do"><br><sub><b>A signal</b>: what happened, why it matters, what to do, and the buttons to do it.</sub></td>
   </tr>
   <tr>
@@ -65,6 +66,9 @@ things down quietly; after that it raises only what is different.
     <td width="50%"><img src="docs/images/background.png" alt="Windows in the background: what Windows itself did, hour by hour"><br><sub><b>Windows in the background</b>: what Windows did on its own, hour by hour.</sub></td>
   </tr>
 </table>
+
+**New to Messiah?** The [short guide](docs/guide.md) explains the colours, what to do when a signal comes and how to protect a
+folder. ([На български](docs/guide.bg.md))
 
 <sub>Shown with demo data. The window and the signals speak English and Bulgarian (Settings → Language).</sub>
 
