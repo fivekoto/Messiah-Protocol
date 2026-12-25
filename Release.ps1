@@ -17,6 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot 'tools\Dotnet.ps1')
 $projects = 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\Setup.csproj'
 
 if (-not (Test-Path $Key)) { throw "The key file $Key is not there." }

@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/fivekoto/Messiah-Protocol/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fivekoto/Messiah-Protocol?style=for-the-badge&color=4f9f80&label=release"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-5b8def?style=for-the-badge">
-  <img alt=".NET 9" src="https://img.shields.io/badge/.NET-9-7b61d6?style=for-the-badge">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-7b61d6?style=for-the-badge">
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-e5a93c?style=for-the-badge"></a>
   <img alt="Bulgarian and English" src="https://img.shields.io/badge/language-BG%20%7C%20EN-e5675a?style=for-the-badge">
 </p>
@@ -159,7 +159,8 @@ All commands are run with `"C:\Program Files\Messiah\Core\Messiah.Core.exe"`:
 <details>
 <summary><b>🛠️ Build from source</b></summary>
 
-Needs the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Only for building: the installer carries what
+it needs, so people who use Messiah install nothing else. (The SDK's zip unpacked in `\dotnet10` on the same drive works too.)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File Build.ps1
