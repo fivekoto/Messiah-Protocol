@@ -677,6 +677,11 @@ try
             e.Traffic.Save(store, today: today.AddDays(1));
             Check("at midnight the count goes to the day it was made", Sum(today.AddDays(1), key, "received") == 0 && Sum(today, key, "received") == 1528);
             Check("Messiah's own traffic is not hidden", Sum(today, Rules.Stable(Environment.ProcessPath!), "sent") == 5);
+            using (var self = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                e.Started(self.Id, 0, "self.exe", "self", DateTime.Now.AddDays(1), isNew: false);
+                Check("a program running before Messiah keeps its real start", Math.Abs((e.Find(self.Id)!.Start - self.StartTime).TotalSeconds) < 1);
+            }
             // The living start page.
             Start(e, 0, @"C:\Apps\idle.exe");
             var web = Start(e, 0, @"C:\Windows\System32\svchost.exe");

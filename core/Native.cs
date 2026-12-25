@@ -34,6 +34,19 @@ internal static class Native
         finally { CloseHandle(h); }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
+
+    /// <summary>When a process really started; null when Windows does not tell.</summary>
+    public static DateTime? StartedAt(int pid)
+    {
+        var h = OpenProcess(ProcessQueryLimited, false, pid);
+        if (h == IntPtr.Zero)
+            return null;
+        try { return GetProcessTimes(h, out var created, out _, out _, out _) && created > 0 ? DateTime.FromFileTime(created) : null; }
+        finally { CloseHandle(h); }
+    }
+
     /// <summary>False only when Windows says there is no such process; one that may not be asked is running.</summary>
     public static bool Running(int pid)
     {

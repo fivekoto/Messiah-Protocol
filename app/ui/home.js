@@ -500,9 +500,9 @@ const Home = {
     dark.addEventListener("change", colours);
     stage.addEventListener("pointermove", e => { const r = stage.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
     stage.addEventListener("pointerleave", () => { mouse = null; });
-    // The wheel alone scrolls the page, as everywhere; with Ctrl (or two fingers on a touchpad) it zooms.
+    // The wheel zooms towards the mouse. At the furthest and the nearest it scrolls the page again.
     stage.addEventListener("wheel", e => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey && (e.deltaY > 0 ? aim.z <= FAR : aim.z >= NEAR)) return;
       e.preventDefault();
       const r = stage.getBoundingClientRect();
       zoomTo(aim.z * Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * .0022), { x: e.clientX - r.left, y: e.clientY - r.top });

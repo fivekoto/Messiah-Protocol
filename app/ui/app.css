@@ -518,7 +518,7 @@ button.sort.on { color: var(--ink); }
 /* The picture and the day fill the window; what is below them is a scroll away. */
 .live { --tall: clamp(430px, calc(100vh - 350px), 1300px); }
 .live-main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(310px, 23vw, 460px); gap: 14px; margin-top: 16px; }
-.live-stage { position: relative; height: var(--tall); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; transition: border-color .5s; }
+.live-stage { position: relative; isolation: isolate; height: var(--tall); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; transition: border-color .5s; }
 .live.is-red .live-stage { border-color: var(--red); }
 .live.is-yellow .live-stage { border-color: var(--yellow); }
 .live-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

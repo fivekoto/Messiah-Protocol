@@ -1344,6 +1344,17 @@ const Check = {
     await this.go("status zoom", () => { const b = document.querySelectorAll(".live-zoom button"); b[2].click(); b[0].click(); b[0].click(); });
     need("the zoom does nothing", document.querySelector(".live-percent").textContent === "80%");
     document.querySelector(".live-percent").click();
+    const inner = document.querySelector(".live-stage").getBoundingClientRect();
+    document.querySelector(".live-stage").dispatchEvent(new WheelEvent("wheel", { deltaY: -100, clientX: inner.x + 50, clientY: inner.y + 50, bubbles: true, cancelable: true }));
+    need("the wheel does not zoom", parseInt(document.querySelector(".live-percent").textContent) > 100);
+    openDrawer(el("p", { text: "x" }));
+    const bar = document.querySelector(".live-zoom"), drawer = document.getElementById("drawer");
+    drawer.style.width = "100vw";
+    const r = bar.getBoundingClientRect();
+    need("the zoom bar lies over the drawer", drawer.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
+    drawer.style.width = "";
+    closeDrawer();
+    document.querySelector(".live-percent").click();
     await this.go("status everyone", () => document.querySelector(".live-shield").click());
     need("no list of programs", document.querySelector(".live-feed.all li"));
     const hour = [...document.querySelectorAll(".live-bars button:not([disabled])")].slice(0, -1).pop();

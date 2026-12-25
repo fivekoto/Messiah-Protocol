@@ -129,7 +129,7 @@ internal sealed partial class EtwMonitor : IDisposable
             return p;
         if (justEnded.TryGetValue(pid, out var late) && Environment.TickCount64 - late.At < LateMs)
             return late.P;
-        p = new Proc { Pid = pid, Start = DateTime.Now, Image = pid == 4 ? "System" : Native.ImagePath(pid) };
+        p = new Proc { Pid = pid, Start = Native.StartedAt(pid) ?? DateTime.Now, Image = pid == 4 ? "System" : Native.ImagePath(pid) };
         live[pid] = p;
         return p;
     }
@@ -180,7 +180,8 @@ internal sealed partial class EtwMonitor : IDisposable
                 Image = image,
                 ImageGuessed = guessed,
                 CommandLine = commandLine,
-                Start = at,
+                // One that was running before Messiah: the event says when the list was made, not when it started.
+                Start = isNew ? at : Native.StartedAt(pid) ?? at,
             };
             if (live.TryGetValue(parentPid, out var parent))
             {
