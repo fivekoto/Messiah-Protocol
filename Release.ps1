@@ -9,10 +9,12 @@
 #   4. uploads manifest.sig and the notes; GitHub checks it, builds the installer (SignPath asks again) and publishes;
 #   5. keeps the installer only on the newest release and only the last 5 releases (tags stay).
 # The notes come from dist\notes-<version>.md, or from the commit titles since the last release.
+# -Resume goes on from step 2 when the script stopped after the tag was pushed (the draft release is still on GitHub).
 # -Local builds, signs and checks everything on this computer and publishes nothing (unsigned programs), for a test.
 param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
   [Parameter(Mandatory)][string]$Key,
+  [switch]$Resume,
   [switch]$Local
 )
 $ErrorActionPreference = 'Stop'
@@ -22,14 +24,16 @@ $projects = 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\S
 
 if (-not (Test-Path $Key)) { throw "The key file $Key is not there." }
 if ((Get-Content core\UpdateKey.cs -Raw) -match 'Public = ""') { throw 'core\UpdateKey.cs has no key. Make one first: dotnet run --project tools\Release -- keygen <key file>' }
-if (git status --porcelain) { throw 'There are uncommitted changes. Commit them first: a release is built from committed code.' }
-if (git tag --list "v$Version") { throw "v$Version is already released." }
+if (-not $Resume -and (git status --porcelain)) { throw 'There are uncommitted changes. Commit them first: a release is built from committed code.' }
+if ($Resume -and $Local) { throw 'Use -Resume or -Local, not both.' }
+if ($Resume -and -not (git tag --list "v$Version")) { throw "There is no tag v$Version to go on with." }
+if (-not $Resume -and (git tag --list "v$Version")) { throw "v$Version is already tagged. If the script stopped before the end, add -Resume." }
 if (-not $Local -and -not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'gh (GitHub CLI) is needed. Or run with -Local for a test.' }
 
-foreach ($project in $projects) {
+if (-not $Resume) { foreach ($project in $projects) {
   $text = Get-Content $project -Raw
   [IO.File]::WriteAllText((Resolve-Path $project), ($text -replace '<Version>[^<]*</Version>', "<Version>$Version</Version>"))
-}
+} }
 $out = Join-Path $PSScriptRoot "dist\$Version"
 
 if ($Local) {
@@ -62,25 +66,31 @@ if (-not (Test-Path $notes)) {
 }
 
 # 1. The version, as GitHub will build it.
+if (-not $Resume) {
 git commit -qam "Version $Version"
 if ($LASTEXITCODE -ne 0) { throw 'Could not commit the version.' }
 git tag "v$Version"
 git push -q origin main "v$Version"
 if ($LASTEXITCODE -ne 0) { throw "Could not push. The version is committed and tagged here: push it (git push origin main v$Version)." }
 Write-Host "Pushed v$Version. GitHub is building it: https://github.com/$repo/actions" -ForegroundColor Green
+}
+elseif ((gh release view "v$Version" --repo $repo --json isDraft -q .isDraft) -ne 'true') { throw "v$Version is not a draft on GitHub: there is nothing to go on with." }
 
 # 2. The draft release with the zip and manifest.json.
 Write-Host 'Waiting for the build (10-20 minutes). If SignPath asks, approve signing Messiah.exe and Messiah.Core.exe.'
 $ErrorActionPreference = 'Continue'
 $deadline = (Get-Date).AddHours(3)
 do {
-  Start-Sleep -Seconds 30
-  $assets = (gh release view "v$Version" --repo $repo --json assets 2>$null | ConvertFrom-Json).assets.name
+  if (-not $Resume) { Start-Sleep -Seconds 30 }
+  $Resume = $false
+  # Both files, and wholly there: manifest.json is up seconds before the big zip.
+  $assets = @((gh release view "v$Version" --repo $repo --json assets 2>$null | ConvertFrom-Json).assets | Where-Object state -eq 'uploaded' | ForEach-Object name)
+  $ready = $assets -contains 'manifest.json' -and $assets -contains "Messiah-$Version.zip"
   $state = gh run list --repo $repo --workflow release.yml --branch "v$Version" --json conclusion -q '.[0].conclusion' 2>$null
   if ($state -in 'failure', 'cancelled') { throw "The build on GitHub failed: https://github.com/$repo/actions" }
-} until ((@($assets) -contains 'manifest.json') -or (Get-Date) -gt $deadline)
+} until ($ready -or (Get-Date) -gt $deadline)
 $ErrorActionPreference = 'Stop'
-if (@($assets) -notcontains 'manifest.json') { throw 'No draft release after three hours.' }
+if (-not $ready) { throw 'No draft release after three hours.' }
 
 # 3. What GitHub built, checked file by file, and signed here.
 Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
