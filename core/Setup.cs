@@ -24,7 +24,13 @@ internal static class Setup
     private static readonly string WindowExe = Path.Combine(InstallDir, "Messiah.exe");
     private static readonly string Shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Messiah.lnk");
 
-    private static bool Bg => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "bg";
+    /// <summary>The language the installer's window is in (--lang bg or en), else Windows'.</summary>
+    private static readonly bool Bg = Language(Environment.GetCommandLineArgs()) == "bg";
+    internal static string Language(string[] args)
+    {
+        var at = Array.IndexOf(args, "--lang");
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    }
     private static string T(string bg, string en) => Bg ? bg : en;
 
     // --- The release inside the installer ----------------------------------------------------------------------

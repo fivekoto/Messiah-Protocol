@@ -53,15 +53,17 @@ internal static class Uninstall
         private static readonly Color Muted = Color.FromArgb(96, 104, 100);
         private static readonly Color Red = Color.FromArgb(190, 50, 40);
         private readonly string self;
-        private readonly FlowLayoutPanel body = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(36, 26, 36, 10) };
-        private readonly FlowLayoutPanel buttons = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, 14, 24, 0), WrapContents = false };
+        private readonly FlowLayoutPanel body, buttons;
         private bool busy;
 
         public UninstallForm(string self)
         {
             this.self = self;
+            scale = DeviceDpi / 96f;
+            body = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(K(36), K(26), K(36), K(10)), AutoScroll = true };
+            buttons = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, K(14), K(24), 0), WrapContents = false };
             Text = T("Премахване на Messiah", "Remove Messiah");
-            ClientSize = new Size(600, 380);
+            ClientSize = new Size(K(600), K(380));
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -69,10 +71,10 @@ internal static class Uninstall
             Font = new Font("Segoe UI", 10f);
             try { Icon = Icon.ExtractAssociatedIcon(self); } catch { }
 
-            var header = new Panel { Dock = DockStyle.Top, Height = 88, BackColor = Dark };
-            header.Controls.Add(new PictureBox { Image = Shield(48), Size = new Size(48, 48), Location = new Point(34, 20) });
-            header.Controls.Add(new Label { Text = "Messiah", Font = new Font("Segoe UI Semibold", 20f), ForeColor = Color.White, AutoSize = true, Location = new Point(94, 20) });
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = 66, BackColor = Color.FromArgb(244, 246, 245) };
+            var header = new Panel { Dock = DockStyle.Top, Height = K(88), BackColor = Dark };
+            header.Controls.Add(new PictureBox { Image = Shield(K(48)), Size = new Size(K(48), K(48)), Location = new Point(K(34), K(20)) });
+            header.Controls.Add(new Label { Text = "Messiah", Font = new Font("Segoe UI Semibold", 20f), ForeColor = Color.White, AutoSize = true, Location = new Point(K(94), K(20)) });
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = K(66), BackColor = Color.FromArgb(244, 246, 245) };
             footer.Controls.Add(buttons);
             Controls.Add(body);
             Controls.Add(footer);
@@ -81,25 +83,41 @@ internal static class Uninstall
             Ask();
         }
 
+        /// <summary>Sizes are written for a screen at 100 % and grow with Windows' scaling, as the text does by itself.</summary>
+        private static int K(int size) => (int)Math.Round(size * scale);
+        private static float scale = 1;
+
+        /// <summary>As tall as what is on the page, so nothing is hidden; on a very small screen the page scrolls.</summary>
+        private void Fit()
+        {
+            var text = body.Padding.Vertical + body.Controls.Cast<Control>().Sum(c => c.GetPreferredSize(c.MaximumSize).Height + c.Margin.Vertical);
+            var others = Controls.Cast<Control>().Where(c => c != body).Sum(c => c.Height);
+            var room = Screen.FromControl(this).WorkingArea;
+            ClientSize = new Size(ClientSize.Width, Math.Min(Math.Max(K(380), text + others), room.Height - (Height - ClientSize.Height)));
+            if (Bottom > room.Bottom)
+                Top = Math.Max(room.Top, room.Bottom - Height);
+        }
+
         private static Label Line(string text, float size = 10f, FontStyle style = FontStyle.Regular, Color? color = null) => new()
         {
-            Text = text, AutoSize = true, MaximumSize = new Size(520, 0), Font = new Font("Segoe UI", size, style),
-            ForeColor = color ?? Color.FromArgb(30, 34, 32), Margin = new Padding(0, 0, 0, 8),
+            Text = text, UseMnemonic = false, AutoSize = true, MaximumSize = new Size(K(520), 0), Font = new Font("Segoe UI", size, style),
+            ForeColor = color ?? Color.FromArgb(30, 34, 32), Margin = new Padding(0, 0, 0, K(8)),
         };
 
         private static Button Button(string text, bool primary, Color? color = null) => new()
         {
-            Text = text, AutoSize = true, MinimumSize = new Size(120, 36), Padding = new Padding(12, 0, 12, 0),
+            Text = text, AutoSize = true, MinimumSize = new Size(K(120), K(36)), Padding = new Padding(K(12), 0, K(12), 0),
             FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 10f, primary ? FontStyle.Bold : FontStyle.Regular),
             BackColor = primary ? color ?? Green : Color.White, ForeColor = primary ? Color.White : Color.FromArgb(30, 34, 32),
             FlatAppearance = { BorderColor = primary ? color ?? Green : Color.FromArgb(200, 205, 202) }, Cursor = Cursors.Hand,
-            Margin = new Padding(8, 0, 0, 0),
+            Margin = new Padding(K(8), 0, 0, 0),
         };
 
         private void Page(params Control[] controls)
         {
             body.Controls.Clear();
             body.Controls.AddRange(controls);
+            Fit();
         }
 
         private void Buttons(params Button[] list)
@@ -113,7 +131,7 @@ internal static class Uninstall
             var data = new CheckBox
             {
                 Text = T("Изтрий и данните му (сигнали, история, настройки)", "Also delete its data (signals, history, settings)"),
-                AutoSize = true, Margin = new Padding(0, 6, 0, 4),
+                AutoSize = true, Margin = new Padding(0, K(6), 0, K(4)),
             };
             Page(
                 Line(T("Да премахна ли Messiah?", "Remove Messiah?"), 15f, FontStyle.Bold),
@@ -135,7 +153,7 @@ internal static class Uninstall
         {
             busy = true;
             ControlBox = false;
-            var bar = new ProgressBar { Width = 520, Height = 10, Style = ProgressBarStyle.Marquee, Margin = new Padding(0, 6, 0, 14) };
+            var bar = new ProgressBar { Width = K(520), Height = K(10), Style = ProgressBarStyle.Marquee, Margin = new Padding(0, K(6), 0, K(14)) };
             Page(Line(T("Премахване…", "Removing…"), 15f, FontStyle.Bold), bar, Line(T("Windows ще поиска права на администратор.", "Windows will ask for administrator rights."), 9.5f, FontStyle.Regular, Muted));
             Buttons();
             int code;
@@ -162,17 +180,19 @@ internal static class Uninstall
             }
             busy = false;
             ControlBox = true;
+            if (code == -1)
+                Ask();
+            else
+                Finished(code, deleteData);
+        }
+
+        private void Finished(int code, bool deleteData)
+        {
             var close = Button(T("Затвори", "Close"), true);
             close.Click += (_, _) => Close();
             if (code == 0)
                 Page(Line(T("Messiah е премахнат", "Messiah is removed"), 15f, FontStyle.Bold, Green),
                      Line(deleteData ? T("Данните му също са изтрити.", "Its data is deleted too.") : T("Данните му остават в C:\\ProgramData\\Messiah.", "Its data stays in C:\\ProgramData\\Messiah.")));
-            else if (code == -1)
-            {
-                Ask();
-                busy = false;
-                return;
-            }
             else
                 Page(Line(T("Премахването не завърши", "Removing did not finish"), 15f, FontStyle.Bold, Red),
                      Line(T("Опитай отново от Инсталирани приложения. Ако не стане, отвори PowerShell като администратор и пусни:",

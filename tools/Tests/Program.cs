@@ -963,6 +963,8 @@ try
     Check("in quotes too", Rules.HiddenCommand($"pwsh -ec \"{hidden}\"")?.StartsWith("Write-Output") == true);
     Check("under another name too", Rules.HiddenCommand($"renamed.exe -ec {hidden}")?.StartsWith("Write-Output") == true);
     Check("grep -e LongWord is not a hidden command", Rules.HiddenCommand("grep -e SomeVeryLongSearchWord12 file.txt") == null);
+    Check("the installer's messages are in the language of its window", Setup.Language(["install-release", "x", "--quiet", "--lang", "bg"]) == "bg" && Setup.Language(["--lang", "en"]) == "en");
+    Check("without a language, or with none after it, it is that of Windows", Setup.Language(["uninstall"]) == System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName && Setup.Language(["--lang"]).Length == 2);
     Check("-ExecutionPolicy is not a hidden command", Rules.HiddenCommand(@"powershell -ExecutionPolicy Bypass -File C:\scripts\some-long-name.ps1") == null);
 }
 finally

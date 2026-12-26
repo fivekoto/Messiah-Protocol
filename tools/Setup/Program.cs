@@ -139,6 +139,10 @@ internal static class Ui
     }
     public static string T(string bg, string en) => Bg ? bg : en;
 
+    /// <summary>Sizes are written for a screen at 100 % and grow with Windows' scaling, as the text does by itself.</summary>
+    public static int K(int size) => (int)Math.Round(size * Scale);
+    public static float Scale = 1;
+
     public static readonly Color Green = Color.FromArgb(46, 125, 90);
     public static readonly Color Dark = Color.FromArgb(28, 52, 42);
     public static readonly Color Muted = Color.FromArgb(96, 104, 100);
@@ -167,17 +171,17 @@ internal static class Ui
 
     public static Label Text(string text, float size = 10f, FontStyle style = FontStyle.Regular, Color? color = null) => new()
     {
-        Text = text, AutoSize = true, MaximumSize = new Size(600, 0), Font = new Font("Segoe UI", size, style),
-        ForeColor = color ?? Color.FromArgb(30, 34, 32), Margin = new Padding(0, 0, 0, 7),
+        Text = text, UseMnemonic = false, AutoSize = true, MaximumSize = new Size(Ui.K(600), 0), Font = new Font("Segoe UI", size, style),
+        ForeColor = color ?? Color.FromArgb(30, 34, 32), Margin = new Padding(0, 0, 0, Ui.K(7)),
     };
 
     public static Button Button(string text, bool primary) => new()
     {
-        Text = text, AutoSize = true, MinimumSize = new Size(120, 36), Padding = new Padding(12, 0, 12, 0),
+        Text = text, AutoSize = true, MinimumSize = new Size(Ui.K(120), Ui.K(36)), Padding = new Padding(Ui.K(12), 0, Ui.K(12), 0),
         FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 10f, primary ? FontStyle.Bold : FontStyle.Regular),
         BackColor = primary ? Green : Color.White, ForeColor = primary ? Color.White : Color.FromArgb(30, 34, 32),
         FlatAppearance = { BorderColor = primary ? Green : Color.FromArgb(200, 205, 202) }, Cursor = Cursors.Hand,
-        Margin = new Padding(8, 0, 0, 0),
+        Margin = new Padding(Ui.K(8), 0, 0, 0),
     };
 }
 
@@ -185,8 +189,7 @@ internal sealed class SetupForm : Form
 {
     private const string InstallDir = @"C:\Program Files\Messiah";
     private readonly string self = Environment.ProcessPath!;
-    private readonly FlowLayoutPanel body = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(36, 26, 36, 10), AutoScroll = true };
-    private readonly FlowLayoutPanel buttons = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, 14, 24, 0), WrapContents = false };
+    private readonly FlowLayoutPanel body, buttons;
     private readonly Label subtitle;
     private readonly LinkLabel language;
     private Package? package;
@@ -194,8 +197,12 @@ internal sealed class SetupForm : Form
 
     public SetupForm()
     {
+        Ui.Scale = DeviceDpi / 96f;
+        body = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(Ui.K(36), Ui.K(26), Ui.K(36), Ui.K(10)), AutoScroll = true };
+        buttons = new() { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, Ui.K(14), Ui.K(24), 0), WrapContents = false };
         Text = Ui.T("Инсталиране на Messiah", "Messiah Setup");
-        ClientSize = new Size(680, 640);
+        // Never taller than the screen: the page scrolls then.
+        ClientSize = new Size(Ui.K(680), Math.Min(Ui.K(640), Screen.PrimaryScreen!.WorkingArea.Height - Ui.K(48)));
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -203,15 +210,15 @@ internal sealed class SetupForm : Form
         Font = new Font("Segoe UI", 10f);
         try { Icon = Icon.ExtractAssociatedIcon(self); } catch { }
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 112, BackColor = Ui.Dark };
-        header.Controls.Add(new PictureBox { Image = Ui.Shield(60), Size = new Size(60, 60), Location = new Point(34, 26) });
-        header.Controls.Add(new Label { Text = "Messiah", Font = new Font("Segoe UI Semibold", 22f), ForeColor = Color.White, AutoSize = true, Location = new Point(104, 16) });
-        subtitle = new Label { Text = Ui.T("Пазач за Windows", "A guard for Windows"), Font = new Font("Segoe UI", 10f), ForeColor = Color.FromArgb(190, 215, 205), AutoSize = true, Location = new Point(108, 72) };
+        var header = new Panel { Dock = DockStyle.Top, Height = Ui.K(112), BackColor = Ui.Dark };
+        header.Controls.Add(new PictureBox { Image = Ui.Shield(Ui.K(60)), Size = new Size(Ui.K(60), Ui.K(60)), Location = new Point(Ui.K(34), Ui.K(26)) });
+        header.Controls.Add(new Label { Text = "Messiah", Font = new Font("Segoe UI Semibold", 22f), ForeColor = Color.White, AutoSize = true, Location = new Point(Ui.K(104), Ui.K(16)) });
+        subtitle = new Label { Text = Ui.T("Пазач за Windows", "A guard for Windows"), Font = new Font("Segoe UI", 10f), ForeColor = Color.FromArgb(190, 215, 205), AutoSize = true, Location = new Point(Ui.K(108), Ui.K(72)) };
         header.Controls.Add(subtitle);
         language = new LinkLabel
         {
             Text = Ui.Bg ? "English" : "Български", AutoSize = true, Font = new Font("Segoe UI", 9.5f), LinkColor = Color.FromArgb(190, 215, 205),
-            ActiveLinkColor = Color.White, LinkBehavior = LinkBehavior.HoverUnderline, Location = new Point(ClientSize.Width - 110, 16),
+            ActiveLinkColor = Color.White, LinkBehavior = LinkBehavior.HoverUnderline, Location = new Point(ClientSize.Width - Ui.K(110), Ui.K(16)),
         };
         language.LinkClicked += async (_, _) =>
         {
@@ -222,7 +229,7 @@ internal sealed class SetupForm : Form
         };
         header.Controls.Add(language);
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 66, BackColor = Ui.Band };
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = Ui.K(66), BackColor = Ui.Band };
         footer.Controls.Add(buttons);
         Controls.Add(body);
         Controls.Add(footer);
@@ -313,9 +320,9 @@ internal sealed class SetupForm : Form
     {
         busy = true;
         language.Visible = false;
-        var bar = new ProgressBar { Width = 560, Height = 10, Maximum = 8, Style = ProgressBarStyle.Continuous, Margin = new Padding(0, 6, 0, 14) };
+        var bar = new ProgressBar { Width = Ui.K(560), Height = Ui.K(10), Maximum = 8, Style = ProgressBarStyle.Continuous, Margin = new Padding(0, Ui.K(6), 0, Ui.K(14)) };
         var status = Ui.Text(Ui.T("Подготовка…", "Preparing…"));
-        var log = new TextBox { Multiline = true, ReadOnly = true, Width = 560, Height = 150, BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.Band, Font = new Font("Segoe UI", 9f), ScrollBars = ScrollBars.Vertical };
+        var log = new TextBox { Multiline = true, ReadOnly = true, Width = Ui.K(560), Height = Ui.K(150), BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.Band, Font = new Font("Segoe UI", 9f), ScrollBars = ScrollBars.Vertical };
         Page(Ui.Text(Ui.T("Инсталиране…", "Installing…"), 15f, FontStyle.Bold), bar, status, log);
         Buttons();
         ControlBox = false;
@@ -331,7 +338,7 @@ internal sealed class SetupForm : Form
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8,
-                ArgumentList = { "install-release", folder, "--quiet", "--no-window" },
+                ArgumentList = { "install-release", folder, "--quiet", "--no-window", "--lang", Ui.Bg ? "bg" : "en" },
             };
             using var p = Process.Start(start)!;
             p.OutputDataReceived += (_, e) =>
@@ -370,7 +377,7 @@ internal sealed class SetupForm : Form
 
     private void Finished()
     {
-        var open = new CheckBox { Text = Ui.T("Отвори Messiah сега", "Open Messiah now"), Checked = true, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+        var open = new CheckBox { Text = Ui.T("Отвори Messiah сега", "Open Messiah now"), Checked = true, AutoSize = true, Margin = new Padding(0, Ui.K(8), 0, 0) };
         Page(
             Ui.Text(Ui.T("Messiah е инсталиран", "Messiah is installed"), 15f, FontStyle.Bold, Ui.Green),
             Ui.Text(Ui.T("Пазачът работи и ще тръгва с компютъра. Иконата на Messiah е до часовника: оттам се отваря прозорецът.",
