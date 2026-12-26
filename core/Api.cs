@@ -77,7 +77,7 @@ internal sealed class Api
             },
             ["programs"] = _ => etw.Programs(),
             ["live"] = a => Picture.Now(etw, store, Bool(a, "full")),
-            ["waiting"] = a => store.WaitingFor(Keys(a)),
+            ["waiting"] = a => store.RecentFor(Keys(a), DateTime.Today),
             ["ackProgram"] = a => store.AckFor(Keys(a), Long(a, "upTo")),
             ["dayOf"] = a => Picture.DayOf(store, DateTime.Today, Str(a, "key")),
             ["ackDay"] = a => Picture.AckDay(store, DateTime.Today, Str(a, "key"), Long(a, "upTo")),

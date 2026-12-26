@@ -387,10 +387,23 @@ internal sealed class Store : IDisposable
     public List<Dictionary<string, object?>> WaitingBy() =>
         Rows("SELECT image, severity, COUNT(*) AS n, MAX(id) AS id, title, kind, ts FROM signals WHERE acked=0 AND learned=0 AND severity>0 AND image<>'' GROUP BY image, severity");
 
+    /// <summary>Start-up entries and services that wait: they name no program, only what they start.</summary>
+    public List<Dictionary<string, object?>> WaitingEntries() =>
+        Rows("SELECT severity, id, title, kind, ts, key FROM signals WHERE acked=0 AND learned=0 AND severity>0 AND COALESCE(image, '')='' AND kind='autorun'");
+
     /// <summary>The waiting signals of one program (its older versions too), the strongest and newest first.</summary>
     public List<Dictionary<string, object?>> WaitingFor(IReadOnlySet<string> programs) =>
-        Rows("SELECT id, ts, kind, severity, title, image FROM signals WHERE acked=0 AND learned=0 AND severity>0 AND image<>'' ORDER BY severity DESC, id DESC")
-            .Where(r => programs.Contains(Rules.Stable((string)r["image"]!))).ToList();
+        Of(programs, "acked=0");
+
+    /// <summary>The same, and after them those of today that were looked at already and are not marked as normal.</summary>
+    public List<Dictionary<string, object?>> RecentFor(IReadOnlySet<string> programs, DateTime day) =>
+        Of(programs, "(acked=0 OR ts >= $d)", ("$d", day.ToString("yyyy-MM-dd")))
+            .Where(r => (long)r["acked"]! == 0 || !IsNormal((string)r["key"]!)).OrderBy(r => (long)r["acked"]!).ToList();
+
+    private List<Dictionary<string, object?>> Of(IReadOnlySet<string> programs, string which, params (string, object?)[] args) =>
+        Rows($"SELECT id, ts, kind, severity, title, image, acked, key FROM signals WHERE learned=0 AND severity>0 AND {which} ORDER BY severity DESC, id DESC", args)
+            .Where(r => r["image"] is string { Length: > 0 } image ? programs.Contains(Rules.Stable(image))
+                : Picture.Beside(r["key"] as string) is { } folder && programs.Any(p => Path.GetDirectoryName(p) == folder)).ToList();
 
     /// <summary>Seen, but only up to the newest one that was shown: one that came in meanwhile still waits.</summary>
     public int AckFor(IReadOnlySet<string> programs, long upTo)

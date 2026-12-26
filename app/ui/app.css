@@ -560,6 +560,7 @@ button.sort.on { color: var(--ink); }
 .live.move-less .live-node.wait.red::after { animation-duration: 4s; }
 .live.move-none .live-node.wait.red::after { animation: none; opacity: 0; }
 .live-wait:not(:empty) { margin-top: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.live-normal { justify-self: start; }
 .live-node.dim { opacity: .3; }
 .live-node.yellow .face { border-color: var(--yellow); background: var(--yellow-soft); color: var(--yellow); }
 .live-node.red .face { border-color: var(--red); background: var(--red-soft); color: var(--red); }

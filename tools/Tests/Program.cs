@@ -834,6 +834,21 @@ try
                 One(@"C:\Apps\busy.exe", Severity.Red);
                 Check("start page: seen counts only for what was shown", w.AckFor(new HashSet<string> { busy }, shownUpTo) == 18 && Picture.Waits(w)[busy] is { Red: 1, Yellow: 0 });
                 Check("start page: and only for that program", Picture.Waits(w).Count == 2 && w.WaitingFor(new HashSet<string> { Rules.Stable(@"C:\Apps\calm.exe") }).Single()["id"] is long id && id == calm);
+                // A service or start-up entry names no program: it belongs to the one that lives beside its file.
+                const string driver = @"autorun|service|Mouse1|\??\c:\program files\mouse maker\bin\mouse64.sys";
+                Check("an entry belongs to the folder of what it starts", Picture.Beside(driver) == @"c:\program files\mouse maker\bin" &&
+                    Picture.Beside(@"autorun|run|S-1-5-21-1\Software\Run|Chat|""C:\Apps\Chat\Chat.exe"" -quiet") == @"c:\apps\chat");
+                Check("Windows' own entries and those without a file belong to none", Picture.Beside(@"autorun|service|X|" + windows + @"\system32\svchost.exe -k x") == null &&
+                    Picture.Beside(@"autorun|startup|C:\Users\a\x.lnk|123") == null && Picture.Beside("dns|1.1.1.1") == null && Picture.Beside(null) == null);
+                w.AddSignal(new Signal { Time = DateTime.Now, Kind = "autorun", Severity = Severity.Yellow, Title = "service", What = "", Why = "", Todo = "", Key = driver }, false);
+                var entry = w.LastSignalId();
+                string mouse = Rules.Stable(@"C:\Program Files\Mouse Maker\bin\MouseService.exe"), far = Rules.Stable(@"C:\Program Files\Mouse Maker\other.exe");
+                Check("start page: the program beside it is marked, and only that one", Picture.Waits(w, new[] { far, mouse, busy })[mouse] is { Yellow: 1, Red: 0 } && !Picture.Waits(w, new[] { far, busy }).ContainsKey(far));
+                List<long> Recent(string k, int days = 0) => w.RecentFor(new HashSet<string> { k }, DateTime.Today.AddDays(days)).Select(r => (long)r["id"]!).ToList();
+                Check("its panel has it", Recent(mouse).SequenceEqual(new[] { entry }) && Recent(far).Count == 0);
+                Check("seen, it is no longer marked but stays in the panel today", w.AckFor(new HashSet<string> { mouse }, entry) == 1 && !Picture.Waits(w, new[] { mouse }).ContainsKey(mouse) && Recent(mouse).Count == 1 && Recent(mouse, 1).Count == 0);
+                w.MarkSignalNormal(entry);
+                Check("marked as normal, it leaves the panel", Recent(mouse).Count == 0);
             }
             {
                 using var w = new Store(Path.Combine(temp, "day.db"));

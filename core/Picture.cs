@@ -55,7 +55,7 @@ internal static class Picture
             Total = all.Count,
             LastId = store.LastSignalId(),
             Alerts = full ? Alerts(etw, store) : null,
-            Waits = full ? Waits(store) : null,
+            Waits = full ? Waits(store, all.SelectMany(d => d.Keys)) : null,
             Day = full ? Day(store, DateTime.Today) : null,
             Hours = full ? Hours(etw, store, DateTime.Now) : null,
         };
@@ -131,16 +131,34 @@ internal static class Picture
         public string? Ts { get; set; }
     }
 
-    internal static Dictionary<string, Wait> Waits(Store store)
+    /// <summary>The folder of what a start-up entry or service starts, for the program that lives there: a driver or
+    /// helper beside CorsairService.exe is that program's. Null for Windows' own and for entries without a file.</summary>
+    internal static string? Beside(string? key)
+    {
+        if (key == null || !(key.StartsWith("autorun|service|") || key.StartsWith("autorun|run|") || key.StartsWith("autorun|task|")))
+            return null;
+        var file = NoStart.ExeOf(key[(key.LastIndexOf('|') + 1)..]);
+        if (file.StartsWith(@"\??\"))
+            file = file[4..];
+        return !Path.IsPathFullyQualified(file) || Rules.IsWindows(file) ? null : Path.GetDirectoryName(Rules.Stable(file));
+    }
+
+    /// <summary>What waits, by program; an entry that names no program goes to one of those in the picture that lives beside it.</summary>
+    internal static Dictionary<string, Wait> Waits(Store store, IEnumerable<string>? shown = null)
     {
         var waits = new Dictionary<string, Wait>();
-        foreach (var r in store.WaitingBy())
+        var keys = shown?.Order(StringComparer.Ordinal).ToList() ?? new();
+        var entries = keys.Count == 0 ? new() : store.WaitingEntries();
+        foreach (var r in entries)
+            r["owner"] = Beside(r["key"] as string) is { } folder ? keys.FirstOrDefault(k => Path.GetDirectoryName(k) == folder) : null;
+        foreach (var r in store.WaitingBy().Concat(entries.Where(e => e["owner"] != null)))
         {
-            var key = Rules.Stable((string)r["image"]!);
+            var key = r.GetValueOrDefault("owner") as string ?? Rules.Stable((string)r["image"]!);
+            var n = r.GetValueOrDefault("n") as long? ?? 1;
             if (!waits.TryGetValue(key, out var w))
                 waits[key] = w = new Wait();
             var (severity, id) = ((long)r["severity"]!, (long)r["id"]!);
-            if (severity == 2) w.Red += (long)r["n"]!; else w.Yellow += (long)r["n"]!;
+            if (severity == 2) w.Red += n; else w.Yellow += n;
             if ((severity, id).CompareTo((w.Severity, w.Id)) > 0)
                 (w.Severity, w.Id, w.Title, w.Kind, w.Ts) = (severity, id, r["title"] as string, r["kind"] as string, r["ts"] as string);
         }

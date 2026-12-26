@@ -445,11 +445,14 @@ const Home = {
     }
 
     // Equal signals together, every one of them named: what is shown here counts as seen.
-    function together(all) {
+    // With "normal": a yellow line can be marked as normal right there, when all of it is one and the same thing.
+    // A red one, or several different things under one title, are first opened and read.
+    function together(all, normal) {
       const same = new Map();
-      for (const s of all) { const k = s.severity + s.title; if (same.has(k)) same.get(k).n++; else same.set(k, { s, n: 1 }); }
+      for (const s of all) { const k = s.severity + s.title; if (!same.has(k)) same.set(k, { s, n: 0, keys: new Set() }); const g = same.get(k); g.n++; g.keys.add(s.key); }
       return el("ul", { class: "live-feed all" }, [...same.values()].map(g => el("li", { class: sevClass(g.s) },
-        el("button", { class: "live-link", onclick: () => openSignal(g.s.id) }, g.s.title + (g.n > 1 ? " ×" + g.n : ""), el("span", { class: "muted small", text: " · " + when(g.s.ts) })))));
+        el("button", { class: "live-link", onclick: () => openSignal(g.s.id) }, g.s.title + (g.n > 1 ? " ×" + g.n : ""), el("span", { class: "muted small", text: " · " + when(g.s.ts) })),
+        normal && g.s.severity === 1 && g.s.key && g.keys.size === 1 && el("button", { class: "btn quiet small live-normal", onclick: () => normal(g.s) }, icon("check"), t("act.normal")))));
     }
     async function lookedAt(op, args) {
       try { await call(op, args); await loadStatus(); await poll(true); } catch (e) { fail(e); }
@@ -459,14 +462,17 @@ const Home = {
     let waitBox = null, waitShown = "";
     async function waiting(n, opened) {
       const box = waitBox, w = n.wait, now = w ? w.id + ":" + waitCount(w) : "";
-      if (!box || now === waitShown) return;
+      if (!box || !opened && now === waitShown) return;
       waitShown = now;
-      if (!w) return; // seen: the lines stay while the panel is open
+      if (!w && !opened) return; // seen: the lines stay while the panel is open
       let all;
       try { all = await call("waiting", { keys: n.p.keys }); } catch { waitShown = ""; return; }
-      if (waitBox !== box || !all.length) return;
-      box.replaceChildren(el("div", { class: "tag " + sevClass(all[0]) }, icon("bell"), t("live.wait", { n: all.length })), together(all));
-      if (opened) lookedAt("ackProgram", { keys: n.p.keys, upTo: Math.max(...all.map(s => s.id)) });
+      if (waitBox !== box) return;
+      const fresh = all.filter(s => !s.acked), seen = all.filter(s => s.acked);
+      const normal = async s => { if (await markNormal(s.id, s.key) && waitBox === box) { waitShown = ""; waiting(n, true); } };
+      box.replaceChildren(...[fresh.length && el("div", { class: "tag " + sevClass(fresh[0]) }, icon("bell"), t("live.wait", { n: fresh.length })), fresh.length && together(fresh, normal),
+        seen.length && el("p", { class: "muted small", text: t("live.seenToday") }), seen.length && together(seen, normal)].filter(Boolean));
+      if (opened && fresh.length) lookedAt("ackProgram", { keys: n.p.keys, upTo: Math.max(...fresh.map(s => s.id)) });
     }
 
     async function choose(n) {
