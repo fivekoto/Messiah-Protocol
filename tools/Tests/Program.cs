@@ -391,6 +391,39 @@ try
         Check("and it ends after an hour", !bus.Upgrade.Active(DateTime.Now.AddMinutes(61)));
         store.Dispose();
     }
+    // --- After a restart: the guard is there before anyone signs in ---
+    {
+        var store = new Store(Path.Combine(temp, "signin.db"));
+        var bus = new SignalBus(store, () => new Config { LearningDays = 0 });
+        int News() => store.Signals(0, 0, 500, 0, true).Count;
+        var shelf = new Shelf(bus);
+        shelf.Now["ivan|chat"] = "chat.exe"; shelf.Now["ivan|mail"] = "mail.exe"; shelf.Now["all|sound"] = "sound.exe";
+        shelf.Tick(store);
+        shelf = new Shelf(bus) { Hidden = k => k.StartsWith("ivan|") };
+        shelf.Now["all|sound"] = "sound.exe";
+        shelf.Tick(store); shelf.Tick(store);
+        shelf = new Shelf(bus) { Hidden = k => k.StartsWith("ivan|") }; // and once more before anyone signs in
+        shelf.Now["all|sound"] = "sound.exe";
+        shelf.Tick(store);
+        shelf.Hidden = _ => false;
+        shelf.Now["ivan|chat"] = "chat.exe"; shelf.Now["ivan|mail"] = "other.exe"; shelf.Now["ivan|new"] = "new.exe";
+        shelf.Tick(store);
+        Check("after signing in only what really changed is news", News() == 2);
+        shelf.Now.Remove("ivan|chat"); shelf.Tick(store); shelf.Now["ivan|chat"] = "chat.exe"; shelf.Tick(store);
+        Check("an entry really taken away and put back is still news", News() == 3);
+        store.Dispose();
+
+        var look = new Dictionary<string, string>();
+        Check("a person not signed in counts as not read", !AutorunWatcher.ReadPerson(new UserProfile("S-1-5-21-1", temp, null), look));
+        var closed = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software")!; closed.Dispose();
+        Check("settings that went away while read too", !AutorunWatcher.ReadPerson(new UserProfile("S-1-5-21-1", temp, closed), look));
+        Check("a signed-in person is read", AutorunWatcher.ReadPerson(new UserProfile("S-1-5-21-1", temp, Microsoft.Win32.Registry.CurrentUser), look));
+        var sids = new HashSet<string> { "S-1-5-21-1" };
+        Check("only that person's entries wait", AutorunWatcher.IsOf(sids, @"run|S-1-5-21-1\Software\Run|x") && !AutorunWatcher.IsOf(sids, @"run|S-1-5-21-12\Software\Run|x") &&
+            !AutorunWatcher.IsOf(sids, @"run|HKLM\Software\Run|x") && !AutorunWatcher.IsOf(sids, @"service|S-1-5-21-1\x"));
+        Check("a service copy written in full is the same service", AutorunWatcher.RunsTheSame(@"%SystemRoot%\system32\svchost.exe -k UnistackSvcGroup", windows + @"\system32\svchost.exe -k UnistackSvcGroup") &&
+            !AutorunWatcher.RunsTheSame(@"%SystemRoot%\system32\svchost.exe -k UnistackSvcGroup", @"C:\x\svchost.exe -k UnistackSvcGroup"));
+    }
     Check("Windows' own Userinit is not a change to report", AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,") && !AutorunWatcher.IsDefault("Userinit", windows + @"\system32\userinit.exe,C:\x.exe") && AutorunWatcher.IsDefault("Shell", "explorer.exe") && !AutorunWatcher.IsDefault("Shell", @"C:\x\explorer.exe"));
 
     // --- The words of a leak ---
@@ -938,6 +971,8 @@ internal sealed class Shelf : Watcher
     public Shelf(SignalBus bus) : base(bus) { }
     public override string Name => "shelf";
     protected override Dictionary<string, string> Look() => new(Now);
+    public Func<string, bool> Hidden = _ => false;
+    protected override bool OutOfSight(string key) => Hidden(key);
     protected override void Added(string key, string value) => Tell(key, value);
     protected override void Changed(string key, string before, string after) => Tell(key, after);
     private void Tell(string key, string value) => Bus.Raise(new Signal

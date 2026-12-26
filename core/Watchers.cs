@@ -34,6 +34,10 @@ internal abstract class Watcher
     /// <summary>Keep what was seen once even after it goes away, so coming back is not news
     /// (a port Windows opens and closes every hour).</summary>
     protected virtual bool Remember => false;
+    /// <summary>The last look could not see this entry: it belongs to a person who is not signed in, so Windows has not
+    /// loaded their settings (after a restart the guard starts before anyone signs in). It is kept as it was and
+    /// compared again once it can be read.</summary>
+    protected virtual bool OutOfSight(string key) => false;
     private string StateKey => "look:" + Name + (Form > 1 ? ":" + Form : "");
 
     /// <summary>One look without comparing or storing (self-check).</summary>
@@ -83,7 +87,7 @@ internal abstract class Watcher
             foreach (var (k, v) in last)
                 if (!now.ContainsKey(k))
                 {
-                    if (Remember)
+                    if (Remember || OutOfSight(k))
                         compact[k] = v;
                     else
                     {
@@ -142,12 +146,31 @@ internal sealed class AutorunWatcher : Watcher
     // 2: tasks by what they run (not when the file was written), services without version folders.
     protected override int Form => 2;
 
+    /// <summary>People whose own start-up entries could not be read in the last look.</summary>
+    private readonly HashSet<string> unread = new(StringComparer.OrdinalIgnoreCase);
+    protected override bool OutOfSight(string key) => IsOf(unread, key);
+
+    internal static bool IsOf(HashSet<string> sids, string key) =>
+        key.StartsWith("run|", StringComparison.Ordinal) && key.IndexOf('\\') is > 4 and var end && sids.Contains(key[4..end]);
+
+    /// <summary>False when the person's settings are not loaded, or went away while they were read.</summary>
+    internal static bool ReadPerson(UserProfile person, Dictionary<string, string> look)
+    {
+        if (person.Hive == null)
+            return false;
+        var all = true;
+        foreach (var path in RunKeys)
+            all &= ReadValues(person.Hive, path, $"run|{person.Sid}\\{path}|", look);
+        return all;
+    }
+
     /// <summary>The command of each task file, read again only when the file is written.</summary>
     private readonly Dictionary<string, (long Written, string Command)> taskCommands = new(StringComparer.OrdinalIgnoreCase);
 
     protected override Dictionary<string, string> Look()
     {
         var look = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        unread.Clear();
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
             using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
@@ -167,10 +190,8 @@ internal sealed class AutorunWatcher : Watcher
         }
         foreach (var person in People.Profiles)
         {
-            if (person.Hive == null)
-                continue;
-            foreach (var path in RunKeys)
-                ReadValues(person.Hive, path, $"run|{person.Sid}\\{path}|", look);
+            if (!ReadPerson(person, look))
+                unread.Add(person.Sid);
             AddFolder(Path.Combine(person.Home, @"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"), look);
         }
         AddFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
@@ -224,10 +245,14 @@ internal sealed class AutorunWatcher : Watcher
             return false;
         using var original = TryOpen(services, m.Groups[1].Value);
         return original?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string same &&
-               same.Equals(image, StringComparison.OrdinalIgnoreCase) && Rules.IsWindows(ExpandFor(image));
+               RunsTheSame(same, image) && Rules.IsWindows(ExpandFor(image));
     }
 
-    private static void ReadValues(RegistryKey root, string path, string prefix, Dictionary<string, string> look)
+    /// <summary>The original says %SystemRoot%\system32\svchost.exe, its copy C:\WINDOWS\system32\svchost.exe.</summary>
+    internal static bool RunsTheSame(string original, string copy) =>
+        ExpandFor(original).Equals(ExpandFor(copy), StringComparison.OrdinalIgnoreCase);
+
+    private static bool ReadValues(RegistryKey root, string path, string prefix, Dictionary<string, string> look)
     {
         try
         {
@@ -235,8 +260,9 @@ internal sealed class AutorunWatcher : Watcher
             foreach (var name in key?.GetValueNames() ?? Array.Empty<string>())
                 if (key!.GetValue(name) is string v)
                     look[prefix + name] = v;
+            return true;
         }
-        catch { /* one locked key must not hide the rest */ }
+        catch { return false; /* one locked key must not hide the rest */ }
     }
 
     internal static RegistryKey? TryOpen(RegistryKey root, string path)
@@ -509,12 +535,17 @@ internal sealed class ProxyWatcher : Watcher
 {
     public ProxyWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "proxy";
+    private readonly HashSet<string> unread = new();
+    protected override bool OutOfSight(string key) => key.StartsWith("user|", StringComparison.Ordinal) && unread.Contains(key[5..]);
 
     protected override Dictionary<string, string> Look()
     {
         var look = new Dictionary<string, string>();
+        unread.Clear();
         foreach (var person in People.Profiles)
         {
+            if (person.Hive == null)
+                unread.Add(person.Sid);
             using var k = person.Hive?.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
             if (k == null)
                 continue;

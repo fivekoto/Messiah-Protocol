@@ -15,6 +15,8 @@ internal sealed class RootCertWatcher : Watcher
 {
     public RootCertWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "root-cert";
+    private readonly HashSet<string> unread = new();
+    protected override bool OutOfSight(string key) => unread.Contains(key[..key.IndexOf('|')]);
 
     private static readonly string[] MachineKeys =
     {
@@ -34,10 +36,15 @@ internal sealed class RootCertWatcher : Watcher
         foreach (var path in MachineKeys)
             using (var key = Registry.LocalMachine.OpenSubKey(path))
                 Read(key, "компютъра", look);
+        unread.Clear();
         foreach (var person in People.Profiles)
+        {
+            if (person.Hive == null)
+                unread.Add(Path.GetFileName(person.Home));
             foreach (var path in UserKeys)
                 using (var key = person.Hive?.OpenSubKey(path))
                     Read(key, Path.GetFileName(person.Home), look);
+        }
         return look;
     }
 
