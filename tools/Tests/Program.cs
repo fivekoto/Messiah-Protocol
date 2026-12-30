@@ -143,6 +143,29 @@ try
         Check("a restarted event stream does not lose what is known", e.Find(top)!.TreeSent == 5000);
     });
 
+    // --- A browser's own downloads are not your files ---
+    With((e, count) =>
+    {
+        const string real = @"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", fake = @"C:\Users\Public\brave.exe";
+        signedBy[real] = "Brave Software, Inc.";
+        var main = Start(e, 0, real);
+        var part = Start(e, main, real);
+        e.Read(main, docs + "8de0ee37-db4c-436c-883d-958f671b82a8.tmp");
+        e.Read(part, docs + "Unconfirmed 569515.crdownload");
+        e.Find(part)!.Created.Add(docs + "song.mp3");
+        e.Read(main, docs + "song.mp3");
+        e.OnSend(main, Out1, 443, 5_000_000);
+        Check("a browser's unfinished and just downloaded files are its own", count("leak", Severity.Red) + count("leak", Severity.Yellow) == 0);
+        foreach (var name in new[] { "a.docx", "b.docx", "c.docx" }) e.Read(main, docs + name);
+        e.OnSend(main, Out1, 443, 5_000_000);
+        Check("your own files in a browser are still told", count("leak", Severity.Red) == 1);
+        var other = Start(e, 0, fake);
+        foreach (var name in new[] { "1", "2", "3" }) e.Read(other, docs + $"{name}de0ee37-db4c-436c-883d-958f671b82a8.tmp".PadLeft(40, '0'));
+        e.Read(other, docs + "x.crdownload");
+        e.OnSend(other, Out1, 443, 5_000_000);
+        Check("a program only named like a browser gets no such trust", count("leak", Severity.Red) == 2 || count("leak", Severity.Yellow) >= 1);
+    });
+
     // --- Leaks: the order counts ---
     With((e, count) =>
     {

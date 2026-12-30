@@ -494,7 +494,7 @@ internal sealed partial class EtwMonitor : IDisposable
     private void Read(Proc p, string path, bool personal)
     {
         // Its own work is not your data: a file it made, or made and renamed (a browser's download.tmp → name.txt).
-        if (p.Created.Contains(path) || OwnRenamedHere(p, path))
+        if (OwnWork(p, path))
             return;
         // A folder opened by its name alone (no trailing "\", no folder flag) is still a folder.
         if (Path.GetExtension(path).Length == 0 && Directory.Exists(path))
@@ -520,6 +520,27 @@ internal sealed partial class EtwMonitor : IDisposable
         }
         else if (personal && p.Personal.Add(path))
             OnPersonalRead(p, path);
+    }
+
+    // What a browser calls a file while it is still downloading it.
+    private static readonly System.Text.RegularExpressions.Regex Unfinished =
+        new(@"(\.(crdownload|opdownload|part)|\\[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static bool OwnWork(Proc p, string path)
+    {
+        if (p.Created.Contains(path) || OwnRenamedHere(p, path))
+            return true;
+        // A browser is many processes: one of them makes the file and another opens it.
+        for (var a = p.Parent; a != null && Same(a); a = a.Parent)
+            if (a.Created.Contains(path) || OwnRenamedHere(a, path))
+                return true;
+        foreach (var c in p.Children)
+            if (Same(c) && (c.Created.Contains(path) || OwnRenamedHere(c, path)))
+                return true;
+        // It came from the internet a moment ago; only for the real browser, not for a program named like one.
+        return Rules.Browsers.Contains(p.Name) && Unfinished.IsMatch(path) && p.Genuine;
+
+        bool Same(Proc other) => p.Image.Contains('\\') && other.Image.Equals(p.Image, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool OwnRenamedHere(Proc p, string path)
