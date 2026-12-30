@@ -47,7 +47,22 @@ internal sealed class AiWork
     }
 
     /// <summary>Your folders and your projects; not what tools make again by themselves, nor the insides of programs.</summary>
-    private static bool Counts(string path) => Rules.IsPersonalData(path) || Projects.Counts(path);
+    private static bool Counts(string path) => People.IsPersonal(path) ? Rules.IsPersonalData(path) : Projects.Counts(path);
+
+    // Windows names a write by the file object, and these are used again: a write to something else can come under the
+    // name of a file that was only asked for. So the disk is asked, once per file.
+    internal Func<string, bool> Written = path =>
+    {
+        try
+        {
+            var f = new FileInfo(path);
+            var since = DateTime.UtcNow.AddMinutes(-10);
+            return f.Exists && (f.LastWriteTimeUtc > since || f.CreationTimeUtc > since);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    };
+    /// <summary>Asked for and not really written. Forgotten at every save, so a later real change counts.</summary>
+    private readonly HashSet<ulong> notWritten = new();
 
     // --- Files: all of these come from the event thread --------------------------------------------
 
@@ -116,10 +131,17 @@ internal sealed class AiWork
     {
         lock (gate)
         {
-            last[tool] = Now();
             if (seen.Count >= MaxFiles)
                 seen.Clear();
-            if (!seen.Add(Number(tool, kind, path)))
+            var number = Number(tool, kind, path);
+            if (!seen.Contains(number) && kind == "changed" && (notWritten.Contains(number) || !Written(path)))
+            {
+                if (notWritten.Count < MaxFiles)
+                    notWritten.Add(number);
+                return;
+            }
+            last[tool] = Now();
+            if (!seen.Add(number))
                 return;
             var key = (tool, kind, Path.GetDirectoryName(path) ?? path);
             if (files.Count >= MaxFolders && !files.ContainsKey(key))
@@ -221,6 +243,7 @@ internal sealed class AiWork
             if (!now && date == day && DateTime.UtcNow - savedAt < TimeSpan.FromMinutes(5))
                 return;
             savedAt = DateTime.UtcNow;
+            notWritten.Clear();
             var asked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             var rows = files.Select(f => (f.Key.Tool, f.Key.Kind, Place: Place(f.Key.Dir, asked), N: f.Value))
                 .Concat(other.Select(o => (o.Key.Tool, o.Key.Kind, o.Key.Place, N: o.Value)));

@@ -292,6 +292,10 @@ try
             var other = Start(e, 0, @"C:\Apps\editor.exe");
             var browser = Start(e, tool, @"C:\Program Files\BraveSoftware\brave.exe", "brave.exe https://example.org");
             var driven = Start(e, tool, @"C:\Program Files\BraveSoftware\brave.exe", "brave.exe --headless");
+            var written = e.Work.Written;
+            e.Work.Written = f => f.StartsWith(there) || written(f);
+            e.OnChange(node, @"F:\no-such-disk\gone\asked-for.js", "write");
+            e.Work.Opened(20, tool, People.PersonalRoots[0].Root + "desktop.ini", tells: true); e.Work.Read(20);
             e.Work.Opened(1, node, there + @"\a.js", tells: true); e.Work.Read(1); e.Work.Closed(1, 11);
             e.Work.Opened(2, node, there + @"\a.js", tells: true); e.Work.Read(2);
             e.Work.Opened(3, node, there + @"\only-opened.js", tells: true); e.Work.Closed(3, 13); e.Work.Read(3);
@@ -310,6 +314,15 @@ try
             long N(string kind, string id = "claude-code") => rows.Where(r => r.Kind == kind && r.Tool == id).Sum(r => r.N);
             Check($"AI: files are read once a day, not when only opened, nor packages ({N("read")})", N("read") == 2);
             Check("AI: changed and deleted, but not what was made a moment ago", N("changed") == 1 && N("deleted") == 1);
+            var old = Path.Combine(game, "old.txt");
+            File.WriteAllText(old, "x");
+            Check("AI: a file just written is a change", written(old));
+            File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-3)); File.SetCreationTimeUtc(old, DateTime.UtcNow.AddDays(-3));
+            Check("AI: one that is not there, or was not touched, is no change", !written(old) && !written(old + ".gone") && !written(@"F:\no-such-disk\x.js"));
+            var disk = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 2000; i++) written(old);
+            Check($"AI: asking the disk is quick (2000 files in {disk.ElapsedMilliseconds} ms)", disk.ElapsedMilliseconds < 1500);
+            Check("AI: the small settings file of a folder is not reading your folder", !rows.Any(r => r.Place.StartsWith("m:")));
             Check("AI: the service it sends to, with its country; home is not counted", rows.Where(r => r.Kind == "sent").ToList() is [{ Place: "DeepSeek|CN", N: 5030 }]);
             Check("AI: your own browser is not its work, one it drives is", e.Work.Tool(browser) == null && e.Work.Tool(driven) == "claude-code");
             Check("AI: what it started", rows.Where(r => r.Kind == "ran").Select(r => r.Place).Order().SequenceEqual(new[] { "brave.exe", "node.exe" }));
