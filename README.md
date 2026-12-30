@@ -16,7 +16,7 @@
   &nbsp;·&nbsp; <a href="#-how-it-works">How it works</a>
   &nbsp;·&nbsp; <a href="#-privacy">Privacy</a>
   &nbsp;·&nbsp; <a href="#-install">Install</a>
-  &nbsp;·&nbsp; <a href="docs/guide.md">Guide</a> (<a href="docs/guide.bg.md">на български</a>)
+  &nbsp;·&nbsp; <a href="docs/guide.md">Guide</a>
 </p>
 
 ---
@@ -68,7 +68,7 @@ things down quietly; after that it raises only what is different.
 </table>
 
 **New to Messiah?** The [short guide](docs/guide.md) explains the colours, what to do when a signal comes and how to protect a
-folder. ([На български](docs/guide.bg.md))
+folder.
 
 <sub>Shown with demo data. The window and the signals speak English and Bulgarian (Settings → Language).</sub>
 

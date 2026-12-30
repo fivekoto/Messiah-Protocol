@@ -42,15 +42,15 @@ if ($Remove) {
   Remove-ItemProperty $runKey -Name 'Messiah' -ErrorAction SilentlyContinue
   Remove-Item $shortcut -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $windowDir -ErrorAction SilentlyContinue
-  Write-Host 'Messiah е премахнат. Данните остават в C:\ProgramData\Messiah.'
-  Read-Host 'Enter затваря прозореца'
+  Write-Host 'Messiah is removed. Its data stays in C:\ProgramData\Messiah.'
+  Read-Host 'Enter closes the window'
   return
 }
 
 $source = Join-Path (Split-Path -Parent $self) 'publish\Messiah.Core.exe'
 $windowSource = Join-Path $repo 'app\publish'
 foreach ($need in $source, (Join-Path $windowSource 'Messiah.exe')) {
-  if (-not (Test-Path $need)) { throw "Липсва $need. Първо пусни Build.ps1 в главната папка." }
+  if (-not (Test-Path $need)) { throw "$need is missing. First run Build.ps1 in the main folder." }
 }
 
 Stop-Messiah
@@ -73,7 +73,7 @@ $link.Save()
 
 if (-not (Get-Service $name -ErrorAction SilentlyContinue)) {
   New-Service -Name $name -BinaryPathName "`"$exe`"" -DisplayName 'Messiah' -StartupType Automatic `
-    -Description 'Messiah: следи какво правят програмите с файловете, тайните и мрежата на този компютър.' | Out-Null
+    -Description 'Messiah: watches what programs do with this computer''s files, secrets and network.' | Out-Null
 }
 # Restart after 5 s, 5 s, 30 s if it stops without saying so.
 sc.exe failure $name reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
@@ -81,6 +81,6 @@ sc.exe failureflag $name 1 | Out-Null
 Start-Service $name
 # Open the window as you (not as administrator): explorer starts it with your normal rights.
 Start-Process explorer.exe -ArgumentList "`"$window`""
-Write-Host "Услугата Messiah работи. Програма: $exe"
-Write-Host 'Сигнали:  & "C:\Program Files\Messiah\Core\Messiah.Core.exe" signals'
-if (-not $Quiet) { Read-Host 'Enter затваря прозореца' }
+Write-Host "The Messiah service is running. Program: $exe"
+Write-Host 'Signals:  & "C:\Program Files\Messiah\Core\Messiah.Core.exe" signals'
+if (-not $Quiet) { Read-Host 'Enter closes the window' }

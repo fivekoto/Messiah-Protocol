@@ -24,8 +24,8 @@ if (-not $admin) {
   return
 }
 if (-not (Get-Service Messiah -ErrorAction SilentlyContinue) -or (Get-Service Messiah).Status -ne 'Running') {
-  Write-Host 'Услугата Messiah не работи. Първо пусни core\Install-Service.ps1.'
-  Read-Host 'Enter затваря прозореца'; return
+  Write-Host 'The Messiah service is not running. First run core\Install-Service.ps1.'
+  Read-Host 'Enter closes the window'; return
 }
 
 $core = Join-Path $env:ProgramFiles 'Messiah\Core\Messiah.Core.exe'
@@ -41,7 +41,7 @@ $started = Get-Date
 function Step($text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) -ForegroundColor Cyan }
 
 try {
-  Step 'Защитена папка за теста и броене на изпращане към този компютър'
+  Step 'A guarded folder for the test; sending to this computer counts'
   New-Item -ItemType Directory -Force $guardDir | Out-Null
   Set-Content (Join-Path $guardDir 'secret-plan.txt') 'dummy' -Encoding UTF8
   $cfg = $configBefore | ConvertFrom-Json
@@ -50,39 +50,39 @@ try {
   ($cfg | ConvertTo-Json -Depth 5) | Set-Content $configPath -Encoding UTF8
   Start-Sleep -Seconds 15
 
-  Step 'Крадецът (изкуствени файлове)'
+  Step 'The thief (made-up files)'
   & $Python -I (Join-Path $here 'fake_thief.py') --make
   Start-Sleep -Seconds 2
   & $Python -I (Join-Path $here 'fake_thief.py')
 
-  Step 'Python чете файл в защитената папка (трябва да бъде спрян)'
-  & $Python -I -c "import time; open(r'$guardDir\secret-plan.txt').read(); time.sleep(5); print('НЕ Е СПРЯН')"
+  Step 'Python reads a file in the guarded folder (it must be stopped)'
+  & $Python -I -c "import time; open(r'$guardDir\secret-plan.txt').read(); time.sleep(5); print('NOT STOPPED')"
 
-  Step 'Python чете стръвта'
-  & $Python -I -c "import os,time; open(os.path.join(r'$guardDir', '_archive_2019_old.txt'),'rb').read(); time.sleep(5); print('НЕ Е СПРЯН')"
+  Step 'Python reads the bait'
+  & $Python -I -c "import os,time; open(os.path.join(r'$guardDir', '_archive_2019_old.txt'),'rb').read(); time.sleep(5); print('NOT STOPPED')"
 
-  Step 'PowerShell с кодирана команда (само пише дума)'
+  Step 'PowerShell with an encoded command (only prints a word)'
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("Write-Output 'messiah-test'"))
   powershell.exe -NoProfile -EncodedCommand $enc | Out-Null
 
-  Step 'Запис за старт с Windows от временна папка'
+  Step 'A start-with-Windows entry from a temporary folder'
   Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'MessiahTest' -Value "$env:TEMP\messiah-test.exe"
 
-  Step 'Планирана задача, която пуска PowerShell'
+  Step 'A scheduled task that runs PowerShell'
   schtasks.exe /create /tn 'MessiahTest' /tr 'powershell.exe -NoProfile -Command exit' /sc once /st 23:59 /f | Out-Null
 
-  Step 'Ред в hosts'
+  Step 'A line in hosts'
   Add-Content $hostsPath "`r`n127.0.0.1 messiah-test.invalid" -Encoding ASCII
 
-  Step 'Прокси (интернетът спира за около 20 s)'
+  Step 'Proxy (the internet stops for about 20 s)'
   Set-ItemProperty $inet -Name ProxyServer -Value '127.0.0.1:8888'
   Set-ItemProperty $inet -Name ProxyEnable -Value 1
 
-  Step 'Изчакване Messiah да погледне (25 s)'
+  Step 'Waiting for Messiah to look (25 s)'
   Start-Sleep -Seconds 25
 }
 finally {
-  Step 'Връщане на всичко'
+  Step 'Putting everything back'
   if ($proxyBefore) {
     Set-ItemProperty $inet -Name ProxyEnable -Value $proxyBefore.ProxyEnable
     if ($null -ne $proxyBefore.ProxyServer) { Set-ItemProperty $inet -Name ProxyServer -Value $proxyBefore.ProxyServer }
@@ -96,17 +96,17 @@ finally {
   Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'MessiahTest' -ErrorAction SilentlyContinue
   Set-Content $configPath $configBefore -Encoding UTF8 -NoNewline
   # Messiah must drop the guard first, or this script is stopped as the one entering the folder.
-  Step 'Изчакване Messiah да махне защитената папка (15 s)'
+  Step 'Waiting for Messiah to drop the guarded folder (15 s)'
   Start-Sleep -Seconds 15
   Remove-Item -Recurse -Force $guardDir -ErrorAction SilentlyContinue
 }
 
-Step 'Сигнали от теста'
+Step 'Signals from the test'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $out = Join-Path $here 'wave1-result.txt'
 & $core signals 60 | Out-File $out -Encoding utf8
-"`n===== Истории =====`n" | Out-File $out -Append -Encoding utf8
+"`n===== Stories =====`n" | Out-File $out -Append -Encoding utf8
 & $core stories 8 | Out-File $out -Append -Encoding utf8
 Get-Content $out -Encoding UTF8
-Write-Host "`nЗаписано в $out"
-Read-Host 'Enter затваря прозореца'
+Write-Host "`nWritten to $out"
+Read-Host 'Enter closes the window'

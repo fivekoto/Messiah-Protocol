@@ -1,6 +1,6 @@
 # Messiah: a short guide
 
-*[На български](guide.bg.md) · [Back to the main page](../README.md)*
+*[Back to the main page](../README.md)*
 
 You do not need to be technical to use Messiah. It watches what programs do and tells you when something is worth a
 look. You decide what happens next.

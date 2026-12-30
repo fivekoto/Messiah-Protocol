@@ -3,8 +3,8 @@
 #   - Python's built-in web server on 127.0.0.1:8799 (this computer only), for about a minute
 #   - a few requests to it for /.git-credentials, /.npmrc, /.ssh/id_rsa (not there), then /.env (there)
 #   - "countLocal" set to true in config.json for the test, so a request from this computer counts as one from outside
-# Expected: one yellow "Някой от интернет търси пароли в сървъра ти (python.exe)" that grows into one red signal,
-# and no "отвори ключове" or "изнася данни" signals for python.exe.
+# Expected: one yellow "someone from the internet is looking for passwords in your server (python.exe)" that grows into one red signal,
+# and no "opened keys" or "is sending data out" signals for python.exe.
 $ErrorActionPreference = 'Stop'
 $self = $MyInvocation.MyCommand.Path
 $here = Split-Path -Parent $self
@@ -31,43 +31,43 @@ $configBefore = Get-Content $configPath -Raw -Encoding UTF8
 $dir = Join-Path $env:TEMP 'MessiahWave3'
 $server = $null
 try {
-  Step 'Временно: връзките от този компютър се броят като отвън (countLocal)'
+  Step 'For now: connections from this computer count as from outside (countLocal)'
   [IO.File]::WriteAllText($configPath, ($configBefore -replace '"countLocal":\s*false', '"countLocal": true'))
 
-  Step 'Обновяване на услугата'
+  Step 'Updating the service'
   & (Join-Path (Split-Path -Parent $here) 'Install-Service.ps1') -Quiet
   $core = Join-Path $env:ProgramFiles 'Messiah\Core\Messiah.Core.exe'
-  Step 'Изчакване Messiah да тръгне (20 s)'
+  Step 'Waiting for Messiah to start (20 s)'
   Start-Sleep -Seconds 20
 
   New-Item -ItemType Directory -Force $dir | Out-Null
   Set-Content (Join-Path $dir 'index.html') '<p>test</p>'
   Set-Content (Join-Path $dir '.env') 'TEST_ONLY=1'
 
-  Step 'Уеб сървър на 127.0.0.1:8799'
+  Step 'A web server on 127.0.0.1:8799'
   $server = Start-Process $python -ArgumentList @('-I', '-m', 'http.server', '8799', '--bind', '127.0.0.1', '--directory', "`"$dir`"") -WindowStyle Hidden -PassThru
   Start-Sleep -Seconds 3
   Ask 'index.html'
 
-  Step 'Сканиране: търси файлове, които ги няма'
+  Step 'A scan: looks for files that are not there'
   foreach ($p in '.git-credentials', '.npmrc', '.ssh/id_rsa', 'wp-config.php.bak') { Ask $p; Start-Sleep -Milliseconds 300 }
   Start-Sleep -Seconds 5
-  Step 'Сканиране: търси .env, който го има'
+  Step 'A scan: looks for an .env that is there'
   Ask '.env'
-  Step 'Изчакване (15 s)'
+  Step 'Waiting (15 s)'
   Start-Sleep -Seconds 15
 }
 finally {
-  Step 'Връщане на всичко'
+  Step 'Putting everything back'
   if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
   [IO.File]::WriteAllText($configPath, $configBefore)
 }
 
-Step 'Сигнали от теста'
+Step 'Signals from the test'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $out = Join-Path $here 'wave3-result.txt'
 & $core signals 15 | Out-File $out -Encoding utf8
 Get-Content $out -Encoding UTF8
-Write-Host "`nЗаписано в $out"
-Read-Host 'Enter затваря прозореца'
+Write-Host "`nWritten to $out"
+Read-Host 'Enter closes the window'

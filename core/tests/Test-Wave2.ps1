@@ -14,10 +14,10 @@ if (-not $admin) {
 function Run($file, $arguments) { Start-Process -FilePath $file -ArgumentList $arguments -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue }
 function Step($text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) -ForegroundColor Cyan }
 
-Step 'Обновяване на услугата'
+Step 'Updating the service'
 & (Join-Path (Split-Path -Parent $here) 'Install-Service.ps1') -Quiet
 $core = Join-Path $env:ProgramFiles 'Messiah\Core\Messiah.Core.exe'
-Step 'Изчакване Messiah да огледа системата за първи път (25 s)'
+Step 'Waiting for Messiah to look over the system for the first time (25 s)'
 Start-Sleep -Seconds 25
 
 $dir = Join-Path $env:TEMP 'MessiahWave2'
@@ -27,16 +27,16 @@ try {
   $curl = Join-Path $dir 'curl-test.exe'
   Copy-Item "$env:SystemRoot\System32\curl.exe" $curl
 
-  Step 'Непозната програма излиза в интернет (копие на curl, без подпис)'
+  Step 'An unknown program goes online (a copy of curl, unsigned)'
   Run $curl '-s -o NUL https://example.com'
 
-  Step 'Програма за отдалечен достъп (копие на curl с име AnyDesk.exe, само показва версия)'
+  Step 'A remote access program (a copy of curl named AnyDesk.exe, only shows its version)'
   Copy-Item $curl (Join-Path $dir 'AnyDesk.exe')
   Run (Join-Path $dir 'AnyDesk.exe') '--version'
 
   $dotnet = (Get-Command dotnet.exe -ErrorAction SilentlyContinue).Source
   if ($dotnet) {
-    Step 'Подменена програма: подписана програма, после същото име без подпис'
+    Step 'A replaced program: a signed one, then the same name unsigned'
     # dotnet refuses to run under another name, so it keeps its name in its own folder.
     New-Item -ItemType Directory -Force (Join-Path $dir 'tool') | Out-Null
     $tool = Join-Path $dir 'tool\dotnet.exe'
@@ -45,27 +45,27 @@ try {
     Start-Sleep -Seconds 3
     Copy-Item $curl $tool -Force
     Run $tool '--version'
-  } else { Step 'Няма dotnet.exe, пропускам подменената програма' }
+  } else { Step 'No dotnet.exe, skipping the replaced program' }
 
-  Step 'Фалшив съсед с картата на рутера (ARP)'
+  Step 'A false neighbour with the router''s card (ARP)'
   $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
   $router = Get-NetNeighbor -IPAddress $route.NextHop -InterfaceIndex $route.InterfaceIndex
   New-NetNeighbor -InterfaceIndex $route.InterfaceIndex -IPAddress '192.0.2.123' -LinkLayerAddress $router.LinkLayerAddress -State Permanent | Out-Null
   $neighbour = $route.InterfaceIndex
 
-  Step 'Изчакване Messiah да погледне (25 s)'
+  Step 'Waiting for Messiah to look (25 s)'
   Start-Sleep -Seconds 25
 }
 finally {
-  Step 'Връщане на всичко'
+  Step 'Putting everything back'
   if ($neighbour) { Remove-NetNeighbor -InterfaceIndex $neighbour -IPAddress '192.0.2.123' -Confirm:$false -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
 }
 
-Step 'Сигнали от теста'
+Step 'Signals from the test'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $out = Join-Path $here 'wave2-result.txt'
 & $core signals 40 | Out-File $out -Encoding utf8
 Get-Content $out -Encoding UTF8
-Write-Host "`nЗаписано в $out"
-Read-Host 'Enter затваря прозореца'
+Write-Host "`nWritten to $out"
+Read-Host 'Enter closes the window'
