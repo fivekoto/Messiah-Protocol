@@ -55,6 +55,8 @@ internal static class Projects
         string? root = null;
         for (var dir = Path.GetDirectoryName(path); dir is { Length: > 3 }; dir = Path.GetDirectoryName(dir))
         {
+            if (HoldsEverything(dir))
+                break; // and so does all above it
             if (!asked.TryGetValue(dir, out var yes))
                 asked[dir] = yes = known.Contains(dir, StringComparer.OrdinalIgnoreCase) || HasMark(dir);
             if (yes)
@@ -62,6 +64,13 @@ internal static class Projects
         }
         return root;
     }
+
+    /// <summary>
+    /// Someone's whole profile, or their Desktop or Documents. One stray package.json there does not make a project of
+    /// everything they have: programs keep their own files in the profile and clear them all the time.
+    /// </summary>
+    private static bool HoldsEverything(string dir) =>
+        People.Profiles.Any(p => Inside(p.Home.TrimEnd('\\'), dir)) || People.PersonalRoots.Any(r => r.Root.AsSpan().TrimEnd('\\').Equals(dir, StringComparison.OrdinalIgnoreCase));
 
     private static bool HasMark(string dir)
     {
