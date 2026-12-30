@@ -236,6 +236,23 @@ async function loadStatus() {
   badge.hidden = n === 0;
   badge.textContent = n;
   badge.className = "badge" + (status.red ? " red" : "");
+  showUpdate();
+}
+
+/// A new version: a quiet strip on the start page and a dot by Settings, until it is installed. "Later" hides the
+/// strip until tomorrow; the dot stays.
+const laterMark = v => v + " " + new Date().toDateString();
+function showUpdate() {
+  const v = status && status.update, dot = document.getElementById("new-dot"), strip = document.querySelector(".update-strip");
+  dot.hidden = !v;
+  dot.title = v ? t("update.is", { v }) : "";
+  if (!strip) return;
+  let later = null;
+  try { later = localStorage.getItem("updateLater"); } catch { }
+  strip.hidden = !v || later === laterMark(v);
+  strip.replaceChildren(...(strip.hidden ? [] : [icon("download"), el("span", { text: t("update.is", { v }) }),
+    el("button", { class: "btn", text: t("update.look"), onclick: () => show("settings", { tab: "update" }) }),
+    el("button", { class: "btn quiet", text: t("update.later"), onclick: () => { try { localStorage.setItem("updateLater", laterMark(v)); } catch { } strip.hidden = true; } })]));
 }
 
 // --- Status ------------------------------------------------------------------------------------------------
@@ -248,6 +265,8 @@ async function viewStatus(box) {
     box.append(el("div", { class: "hero off" }, el("h1", { text: t("offline.title") }), el("p", { text: t("offline.text") })));
     return;
   }
+  box.append(el("div", { class: "update-strip", role: "status", hidden: true }));
+  showUpdate();
   const home = Home.open(box), rest = el("div");
   box.append(rest);
   statusRest(rest);
@@ -1342,6 +1361,22 @@ const Check = {
     await this.go("status", async () => { await loadStatus(); await show("status"); });
     const need = (what, ok) => { if (!ok) this.errors.push(this.step + ": " + what); };
     need("no programs in the picture", document.querySelector(".live-node"));
+    {
+      const strip = document.querySelector(".update-strip"), dot = document.getElementById("new-dot"), real = status.update;
+      let was = null;
+      try { was = localStorage.getItem("updateLater"); localStorage.removeItem("updateLater"); } catch { }
+      status.update = "9.9.9"; showUpdate();
+      need("a new version is not shown", !strip.hidden && strip.textContent.includes("9.9.9") && !dot.hidden);
+      strip.querySelector(".quiet").click(); showUpdate();
+      need("Later hides the strip but not the dot", strip.hidden && !dot.hidden);
+      status.update = "9.9.10"; showUpdate();
+      need("an even newer version is shown again", !strip.hidden);
+      status.update = null; showUpdate();
+      need("no new version, nothing shown", strip.hidden && dot.hidden);
+      status.update = real;
+      try { if (was) localStorage.setItem("updateLater", was); else localStorage.removeItem("updateLater"); } catch { }
+      showUpdate();
+    }
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
     const marked = document.querySelector(".live-node.wait .count:not([hidden])")?.closest(".live-node");
     need("a program with signals not looked at is not marked", marked);
