@@ -315,6 +315,15 @@ try
         Delete(git, root + @"\src", 40);
         Check("project: git is yellow", Red() == 1 && count("mass-change", Severity.Yellow) == 1);
     });
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string? Root(string file, params string[] marked) => Projects.RootOf(file, marked, new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase));
+        var desk = Path.Combine(home, "Desktop");
+        Check("a person's whole folder is no project, whatever lies in it", Root(home + @"\.no-such-tool\talks\1.txt", home, Path.GetDirectoryName(home)!) == null);
+        Check("nor is the Desktop", Root(desk + @"\no-such-folder\1.txt", desk, home) == null);
+        Check("a project inside them still is", Root(home + @"\no-such-work\game\art\1.psd", home + @"\no-such-work\game", home) == home + @"\no-such-work\game"
+            && Root(desk + @"\no-such-game\1.psd", desk + @"\no-such-game", desk) == desk + @"\no-such-game");
+    }
     var names4 = new[] { @"C:\Windows\System32\kernel32.dll", @"F:\work\game\art\images\desert\gate.psd", @"F:\work\game\node_modules\a\b\c\index.js", @"C:\Users\me\AppData\Local\App\cache\f_0001" };
     var watch = System.Diagnostics.Stopwatch.StartNew();
     var allocated = GC.GetAllocatedBytesForCurrentThread();
