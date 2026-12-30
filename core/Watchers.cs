@@ -745,16 +745,33 @@ internal sealed class ListenWatcher : Watcher
     protected override void Added(string key, string value)
     {
         var port = key[(key.LastIndexOf('|') + 1)..];
-        Bus.Raise(new Signal
+        var ports = int.TryParse(port, out var one) ? new List<int> { one }
+            : Native.Listeners().Where(l => l.Port >= 49152 && (l.Pid == 4 ? "System" : Native.ImagePath(l.Pid)).Equals(value, StringComparison.OrdinalIgnoreCase)).Select(l => l.Port).Distinct().ToList();
+        var reach = ports.Select(p => Firewall.Of(value, p)).DefaultIfEmpty(Reach.Unknown).Max();
+        Bus.Raise(Tell(key, value, port, reach));
+    }
+
+    internal static Signal Tell(string key, string value, string port, Reach reach)
+    {
+        var stopped = reach == Reach.Blocked;
+        return new Signal
         {
-            Kind = "listen", Severity = Severity.Yellow, Learnable = true,
-            Title = T($"{Path.GetFileName(value)} чака връзки от мрежата"),
-            What = T($"{People.Short(value)} отвори вход {(port == "динамичен" ? T("на случаен порт") : T("на порт ") + port)} за други компютри."),
+            // Nobody can come in, so it is only for the history. If a rule lets it in later, that is told as a new rule.
+            Kind = "listen", Severity = stopped ? Severity.Gray : Severity.Yellow, Learnable = !stopped,
+            Title = stopped ? T($"{Path.GetFileName(value)} отвори порт, но стената го спира") : T($"{Path.GetFileName(value)} чака връзки от мрежата"),
+            What = T($"{People.Short(value)} отвори вход {(port == "динамичен" ? T("на случаен порт") : T("на порт ") + port)} за други компютри.") + reach switch
+            {
+                Reach.Open => T(" Защитната стена на Windows го пуска: достъпен е за другите устройства в мрежата, в която си сега."),
+                Reach.Elsewhere => T(" В мрежата, в която си сега, защитната стена на Windows го спира, но в друг вид мрежа (частна или обществена) ще го пусне."),
+                Reach.Blocked => T(" Защитната стена на Windows го спира: другите устройства не могат да се свържат."),
+                _ => "",
+            },
             Why = T("Програма, която слуша отвън, може да бъде управлявана от друг компютър."),
-            Todo = T("Нормално е за игри, споделяне и програми за отдалечена работа, които познаваш. Ако не я познаваш, спри я."),
-            Key = "listen|" + key,
+            Todo = stopped ? T("Нищо.") : T("Нормално е за игри, споделяне и програми за отдалечена работа, които познаваш. Ако не я познаваш, спри я."),
+            // Apart, so that "this is normal" for a stopped port does not silence it once it is let in.
+            Key = (stopped ? "listen|stopped|" : "listen|") + key,
             Process = Path.GetFileName(value), Image = value,
-        });
+        };
     }
 }
 

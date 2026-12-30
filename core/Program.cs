@@ -74,7 +74,7 @@ internal static class Program
             if (w == null)
                 return 2;
             foreach (var (k, v) in w.Peek().OrderBy(kv => kv.Key))
-                Console.WriteLine($"{k}  {v}");
+                Console.WriteLine($"{k}  {v}" + (args[1] == "listen" && int.TryParse(k[(k.LastIndexOf('|') + 1)..], out var port) ? $"  {Firewall.Of(v, port)}" : ""));
             return 0;
         }
         if (args.Length == 1 && args[0] == "startup")
@@ -87,6 +87,8 @@ internal static class Program
                 new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             return 0;
         }
+        if (args.Length == 1 && args[0] == "router-doors")
+            return RouterDoors.Cli();
         if (args.Length >= 1 && args[0] == "bad-address")
             return BadList.Cli(args[1..]);
         if (args.Length >= 2 && args[0] == "ui-check")

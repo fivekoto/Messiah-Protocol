@@ -163,6 +163,40 @@ internal static class Native
         return result;
     }
 
+    /// <summary>UDP ports open to the network, with the owning process.</summary>
+    public static List<(int Port, int Pid, string Address)> UdpPorts()
+    {
+        var result = new List<(int, int, string)>();
+        foreach (var (af, row, portAt) in new[] { (2, 12, 4), (23, 28, 20) }) // address, (scope,) port, process
+        {
+            const int ownerTable = 1; // UDP_TABLE_OWNER_PID
+            var size = 0;
+            GetExtendedUdpTable(IntPtr.Zero, ref size, false, af, ownerTable, 0);
+            if (size == 0)
+                continue;
+            size += 4096; // ports come and go between the two calls
+            var buf = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (GetExtendedUdpTable(buf, ref size, false, af, ownerTable, 0) != 0)
+                    continue;
+                for (int i = 0, at = 4, count = Marshal.ReadInt32(buf); i < count; i++, at += row)
+                {
+                    var address = new byte[af == 2 ? 4 : 16];
+                    Marshal.Copy(buf + at, address, 0, address.Length);
+                    var ip = new System.Net.IPAddress(address);
+                    if (!System.Net.IPAddress.IsLoopback(ip))
+                        result.Add((Port((uint)Marshal.ReadInt32(buf + at + portAt)), Marshal.ReadInt32(buf + at + portAt + 4), ip.ToString()));
+                }
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        return result;
+    }
+
+    [DllImport("iphlpapi.dll")]
+    private static extern uint GetExtendedUdpTable(IntPtr table, ref int size, bool sort, int af, int tableClass, uint reserved);
+
     private static int Port(uint raw) => (int)(((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF));
 
     private static void Read(int af, int rowSize, Action<IntPtr> each)

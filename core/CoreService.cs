@@ -27,6 +27,8 @@ internal sealed class CoreService : BackgroundService
     public bool EtwRunning { get; private set; }
     public DateTime StartedAt { get; } = DateTime.Now;
 
+    private readonly RouterDoors doors;
+
     public CoreService(Options options)
     {
         noEtw = options.NoEtw;
@@ -45,6 +47,7 @@ internal sealed class CoreService : BackgroundService
             new RootCertWatcher(bus), new ExtensionWatcher(bus),
         };
         updater = new Updater(bus, store, () => config);
+        doors = new RouterDoors(bus, store);
         DeviceNames.Load(store);
         Presence.Load(store);
         FileCheck.Start(bus);
@@ -110,6 +113,7 @@ internal sealed class CoreService : BackgroundService
             }
             updater.Tick();
             BadList.Tick(config);
+            doors.Tick(config, DateTime.Now);
             etw.Activity.Save(store);
             try
             {

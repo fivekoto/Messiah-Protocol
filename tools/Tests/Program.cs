@@ -28,6 +28,9 @@ void Check(string what, bool ok)
     output.WriteLine($"{(ok ? "ok  " : "FAIL")}  {what}");
 }
 
+if (args.Contains("--live-scan"))
+    return RefusedProbe.Run();
+
 // Real files and Windows' own events, for what made-up ones cannot show. Needs an administrator:
 //   dotnet run --project tools\Tests -- --live
 // Makes its own dummy project and a link to it, deletes the dummy files through the link, and removes both.
@@ -153,6 +156,56 @@ try
         e.Read(p, docs + "c.txt");
         Check("three files make it red", count("leak", Severity.Red) == 1);
     });
+
+    // --- Ports: does the firewall let others in? ---
+    {
+        const string app = @"C:\Apps\server.exe", shop = @"C:\Program Files\WindowsApps\Maker.App_1.2.3.0_x64__abc123\app.exe";
+        const Firewall.Profiles pub = Firewall.Profiles.Public, home = Firewall.Profiles.Private;
+        string Rule(string rest, string action = "Allow", string active = "TRUE", string dir = "In") => $"v2.33|Action={action}|Active={active}|Dir={dir}|{rest}|Name=x|";
+        Reach At(Firewall.Profiles now, string image, int port, params string[] rules) => Firewall.Judge(rules, image, port, true, now);
+        Check("firewall: no rule stops the port", At(pub, app, 8080) == Reach.Blocked);
+        Check("firewall: a rule for the program lets it in", At(pub, app, 8080, Rule("App=" + app)) == Reach.Open);
+        Check("firewall: a rule for the port lets it in, also in a range", At(pub, app, 8080, Rule("Protocol=6|LPort=8080")) == Reach.Open && At(pub, app, 8081, Rule("Protocol=6|LPort=80|LPort2_10=8080-8082")) == Reach.Open);
+        Check("firewall: rules for another port, program, protocol or way, or switched off, do not", At(pub, app, 8080, Rule("Protocol=6|LPort=80"), Rule(@"App=C:\Apps\other.exe"), Rule("Protocol=17"),
+            Rule("App=" + app, dir: "Out"), Rule("App=" + app, active: "FALSE")) == Reach.Blocked);
+        Check("firewall: a block is stronger than a permission", At(pub, app, 8080, Rule("App=" + app), Rule("App=" + app, "Block")) == Reach.Blocked);
+        Check("firewall: a block for some addresses only is no full block", At(pub, app, 8080, Rule("App=" + app), Rule("RA4=192.0.2.1|App=" + app, "Block")) == Reach.Open);
+        Check("firewall: let in only on a private network", At(pub, app, 8080, Rule("Profile=Private|App=" + app)) == Reach.Elsewhere && At(home, app, 8080, Rule("Profile=Private|App=" + app)) == Reach.Open);
+        Check("firewall: Windows' rules for paired screens do not open the port to everyone", At(pub, "System", 445, Rule("Protocol=6|App=System|TTK2_27=WFDKmDriver"), Rule("Protocol=6|LPort=445|RA42=Ply2Renders|App=System")) == Reach.Blocked);
+        Check("firewall: switched off, everything is open", Firewall.Judge(Array.Empty<string>(), app, 1, true, pub, off: pub) == Reach.Open);
+        Check("firewall: a Store program's rule is only for it", At(pub, app, 8080, Rule("PFN=Maker.App_abc123")) == Reach.Blocked && At(pub, shop, 8080, Rule("PFN=Maker.App_abc123")) == Reach.Open);
+        Check("a stopped port is gray and apart from an open one", ListenWatcher.Tell("a|80", app, "80", Reach.Blocked) is { Severity: Severity.Gray } shut && ListenWatcher.Tell("a|80", app, "80", Reach.Open) is { Severity: Severity.Yellow } ajar && shut.Key != ajar.Key);
+    }
+
+    // --- Doors on the router ---
+    With((e, count) =>
+    {
+        const string router = "192.168.77.1", me = "192.168.77.5", tv = "192.168.77.9", game = @"C:\Games\game.exe";
+        const string page = "http://192.168.77.1:5000/root.xml", service = "<service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>{0}</controlURL></service>";
+        Check("router: its place for questions is found", RouterDoors.Place(router, page, "<root>" + service.Replace("{0}", "/ctl/IPConn") + "</root>")?.Control == "http://192.168.77.1:5000/ctl/IPConn");
+        Check("router: it cannot send us elsewhere", RouterDoors.Place(router, page, service.Replace("{0}", "http://203.0.113.9/x")) == null &&
+            RouterDoors.Place(router, page, "<URLBase>http://203.0.113.9/</URLBase>" + service.Replace("{0}", "/x")) == null);
+        string Answer(int port, string client, string proto = "TCP", string text = "Game") => $"<NewExternalPort>{port}</NewExternalPort><NewProtocol>{proto}</NewProtocol><NewInternalPort>{port}</NewInternalPort>" +
+            $"<NewInternalClient>{client}</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>{text}</NewPortMappingDescription>";
+        RouterDoors.Door D(int port, string client, string proto = "TCP", string text = "Game") => RouterDoors.Read(router, Answer(port, client, proto, text))!;
+        Check("router: a door is read", D(25565, me) is { Outside: 25565, Tcp: true, Text: "Game" } && D(1, me, "UDP") is { Tcp: false });
+        Check("router: hidden characters in a note are dropped", D(1, me, text: "a\uE0A1b\u202Ec&lt;x").Text == "abcx");
+        Check("router: nonsense is not a door", RouterDoors.Read(router, "<html>") == null && RouterDoors.Read(router, Answer(1, "nobody")) == null);
+        var bus = new SignalBus(e.Bus.Store, () => new Config { LearningDays = 0 });
+        var watch = new RouterDoors(bus, e.Bus.Store);
+        void See(params RouterDoors.Door[] doors) => watch.Compare(router, doors, c => c == me, d => new RouterDoors.Owner(7, game, true), (_, _, _) => Reach.Open, c => "Living room");
+        See(D(25565, me), D(25565, me, "UDP"));
+        Check("router: one signal for a door, TCP and UDP together", count("router-door", Severity.Yellow) == 1 && Lang.Pick((string)last!["what"]!, "en").Contains("(TCP + UDP)"));
+        Check("and it names the program", Lang.Pick((string)last!["title"]!, "en") == "A door from the internet to your computer: game.exe");
+        See(D(25565, me), D(25565, me, "UDP"));
+        Check("router: the same door is told once", count("router-door", Severity.Yellow) == 1);
+        See(D(25565, me), D(9000, tv, text: "TV"));
+        Check("router: a door to another device is told, with its name", count("router-door", Severity.Yellow) == 2 && Lang.Pick((string)last!["title"]!, "en").Contains("Living room (192.168.77.9)"));
+        See(D(3389, me));
+        Check("router: a door to Remote Desktop is red", count("router-door", Severity.Red) == 1);
+    });
+    using (var udp = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Any, 0)))
+        Check("the owner of a UDP port is found", Native.UdpPorts().Any(u => u.Port == ((System.Net.IPEndPoint)udp.Client.LocalEndPoint!).Port && u.Pid == Environment.ProcessId));
 
     // --- Many files deleted from a project, on any disk ---
     With((e, count) =>

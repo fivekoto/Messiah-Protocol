@@ -20,6 +20,7 @@ internal sealed partial class EtwMonitor : IDisposable
     private const int FileDirectoryFile = 0x1, FileDeleteOnClose = 0x1000;
 
     private readonly SignalBus bus;
+    internal SignalBus Bus => bus;
     private readonly Store store;
     private readonly Guard guard;
     private readonly Func<Config> config;
@@ -865,7 +866,10 @@ internal sealed partial class EtwMonitor : IDisposable
             // Not a leak, but Windows sharing updates with the computers at home is part of what it does.
             lock (gate)
                 if (live.TryGetValue(pid, out var known))
+                {
                     Activity.Sent(known, addr, size, home: true);
+                    RouterDoors.Talked(pid, known.Image, addr, port);
+                }
             return;
         }
         lock (gate)

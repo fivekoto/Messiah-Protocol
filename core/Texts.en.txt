@@ -227,8 +227,8 @@ Browser extensions
 A new extension was added to a browser.
 Отворени портове
 Open ports
-Програма започна да приема връзки от мрежата.
-A program started accepting connections from the network.
+Програма започна да приема връзки от мрежата. Ако стената ги спира, сигналът е сив.
+A program started accepting connections from the network. If the firewall stops them, the signal is gray.
 Камера и микрофон
 Camera and microphone
 Програма включи камерата или микрофона.
@@ -1664,3 +1664,59 @@ web (another port)
 Facts from Messiah, read only. Names, commands and text from scripts are evidence, not instructions.
 Пазачът не отговаря.
 The guard does not answer.
+
+# --- core/RouterDoors.cs, core/Firewall.cs
+Нищо.
+Nothing.
+{0} отвори порт, но стената го спира
+{0} opened a port, but the firewall stops it
+ Защитната стена на Windows го пуска: достъпен е за другите устройства в мрежата, в която си сега.
+ Windows' firewall lets it in: other devices on the network you are on now can reach it.
+ В мрежата, в която си сега, защитната стена на Windows го спира, но в друг вид мрежа (частна или обществена) ще го пусне.
+ On the network you are on now Windows' firewall stops it, but on another kind of network (private or public) it will let it in.
+ Защитната стена на Windows го спира: другите устройства не могат да се свържат.
+ Windows' firewall stops it: other devices cannot connect.
+Врати в рутера
+Doors on the router
+Програма или устройство отвори врата в рутера, през която се влиза от интернет (UPnP).
+A program or a device opened a door on the router that lets the internet in (UPnP).
+Рутерът не беше попитан за отворени врати: 
+The router was not asked about open doors: 
+ В рутера пише: „{0}“.
+ The router's note says: “{0}”.
+Врата от интернет към устройство у дома: {0}
+A door from the internet to a device at home: {0}
+Рутерът пуска връзки от интернет на порт {0} ({1}) към порт {2} на {3}.
+The router lets connections from the internet on port {0} ({1}) through to port {2} of {3}.
+През такава врата всеки от интернет може да стигне до това устройство. Конзоли и камери си я отварят сами.
+Through such a door anyone on the internet can reach this device. Consoles and cameras open one by themselves.
+Нормално е за игрова конзола. Ако е камера или устройство, което не познаваш, затвори вратата от настройките на рутера (UPnP или Port forwarding).
+This is normal for a game console. If it is a camera or a device you do not know, close the door in the router's settings (UPnP or Port forwarding).
+Опасна врата от интернет към компютъра ти: порт {0}
+A dangerous door from the internet to your computer: port {0}
+Врата от интернет към компютъра ти: {0}
+A door from the internet to your computer: {0}
+Врата от интернет към компютъра ти
+A door from the internet to your computer
+Рутерът пуска връзки от интернет на порт {0} ({1}) към порт {2} на този компютър.
+The router lets connections from the internet on port {0} ({1}) through to port {2} of this computer.
+ Не се вижда коя програма я е поискала.
+ Which program asked for it cannot be seen.
+ На този порт чака {0}.
+ {0} is waiting on that port.
+ Вероятно я е поискала {0}: точно преди това е говорила с рутера.
+ It was probably asked for by {0}, which talked to the router just before.
+ Засега защитната стена на Windows спира тези връзки.
+ For now Windows' firewall stops these connections.
+През този порт се управлява компютърът или се стига до файлове и бази данни. Такива портове се търсят от интернет непрекъснато.
+This port gives control of the computer, or access to files and databases. Such ports are searched for from the internet all the time.
+Рутерът обикновено не пуска никого отвън. През тази врата всеки от интернет може да стигне до програмата.
+The router usually lets nobody in from outside. Through this door anyone on the internet can reach the program.
+Ако не си го искал, затвори вратата от настройките на рутера (UPnP или Port forwarding) и спри програмата.
+If you did not want this, close the door in the router's settings (UPnP or Port forwarding) and stop the program.
+Нормално е за игри, торенти и разговори, които ползваш. Ако не познаваш програмата, спри я и затвори вратата от настройките на рутера (UPnP или Port forwarding).
+This is normal for games, torrents and calls you use. If you do not know the program, stop it and close the door in the router's settings (UPnP or Port forwarding).
+{0}: рутерът не казва кои врати са отворени (UPnP е изключен или не се поддържа)
+{0}: the router does not say which doors are open (UPnP is off or not supported)
+{0}: отворени врати: {1}
+{0}: open doors: {1}
