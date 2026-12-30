@@ -81,7 +81,16 @@ internal static class RefusedProbe
             }
             Console.WriteLine("Counting for 60 seconds...");
             var cpu = Process.GetCurrentProcess().TotalProcessorTime;
-            Thread.Sleep(60_000);
+            // A device that tries to connect asks for our address first, so it shows up here even if Windows says nothing of it.
+            var before = Native.Neighbours().Select(n => n.Ip).ToHashSet();
+            var came = new HashSet<string>();
+            for (var left = 60; left > 0; left -= 5)
+            {
+                Console.WriteLine($"{left} s left. Open or refresh the page on the phone now.");
+                Thread.Sleep(5000);
+                foreach (var n in Native.Neighbours().Where(n => !before.Contains(n.Ip) && Rules.IsLocalAddress(n.Ip)))
+                    came.Add(n.Ip);
+            }
             cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu;
             FwpmNetEventUnsubscribe0(engine, handle);
             lock (gate)
@@ -89,6 +98,7 @@ internal static class RefusedProbe
                 Console.WriteLine($"Refused: {total} · unreadable: {broken} · processor time: {cpu.TotalMilliseconds:0} ms");
                 foreach (var (from, s) in seen.OrderByDescending(x => x.Value.Ports.Count).Take(15))
                     Console.WriteLine($"  {(Rules.IsLocalAddress(from) ? "home    " : "internet")} {from}  {s.Times} times, {s.Ports.Count} ports: {string.Join(", ", s.Ports.Order().Take(8))}");
+                Console.WriteLine("Came to this computer during the count: " + (came.Count == 0 ? "nobody new" : string.Join(", ", came)));
                 Console.WriteLine(seen.Any(x => x.Value.Ports.Contains(8099)) ? "The phone was seen." : "Nothing came to port 8099.");
             }
         }
