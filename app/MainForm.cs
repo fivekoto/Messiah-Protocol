@@ -374,6 +374,7 @@ internal sealed class MainForm : Form
             balloonUpdate = true;
             tray.ShowBalloonTip(10000, T($"Нова версия на Messiah: {newVersion}", $"New version of Messiah: {newVersion}"),
                 T("Натисни, за да видиш какво е новото и да я инсталираш.", "Click to see what is new and install it."), ToolTipIcon.Info);
+            Push(new JsonObject { ["type"] = "changed" }); // an open window shows it too
         }
         var red = s["red"]!.GetValue<long>();
         var yellow = s["yellow"]!.GetValue<long>();

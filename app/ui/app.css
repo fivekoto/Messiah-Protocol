@@ -100,6 +100,10 @@ nav button:hover { background: var(--soft); color: var(--ink); }
 nav button.on { background: var(--soft); color: var(--ink); font-weight: 600; }
 
 nav .badge { margin-left: auto; }
+.new-dot { margin-left: auto; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.update-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel); }
+.update-strip > span { margin-right: auto; }
+.new-dot[hidden], .update-strip[hidden] { display: none; }
 .badge {
   min-width: 22px;
   padding: 1px 7px;

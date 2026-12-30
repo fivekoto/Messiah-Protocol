@@ -40,7 +40,8 @@ It is **not an antivirus**. It does not hunt viruses by signature and never prom
   <tr><td width="50%">🚀 <b>New ways to start</b> · Run entries, scheduled tasks, services, drivers, Winlogon, IFEO, WMI</td><td width="50%">🕵️ <b>Eavesdropping</b> · a new proxy, DNS server, hosts entry, root certificate or a fake Wi-Fi network</td></tr>
   <tr><td width="50%">🌐 <b>Known-bad addresses</b> · connections to networks on public block lists</td><td width="50%">📄 <b>Poisoned agent files</b> · <code>CLAUDE.md</code>, <code>AGENTS.md</code>, MCP lists that download and run code or hide text</td></tr>
   <tr><td width="50%">📡 <b>Scans from the internet</b> · someone asking a server on your PC for <code>.env</code>, keys and passwords</td><td width="50%">🧬 <b>Known-bad programs</b> · by fingerprint, with your own free key for a file-checking service</td></tr>
-  <tr><td width="50%">🧩 <b>Browser extensions</b> · a new extension added to a browser</td><td width="50%">📶 <b>New devices</b> · something new on your home network, with its name when it gives one</td></tr>
+  <tr><td width="50%">🧩 <b>Browser extensions</b> · a new one, what it may do (read every site, take cookies), and when it gets more rights</td><td width="50%">📶 <b>New devices</b> · something new on your home network, with its name when it gives one</td></tr>
+  <tr><td width="50%">🗑️ <b>Deleted projects</b> · a program that deletes many files from a project, on any disk, also through a link in a temporary folder</td><td width="50%">🚪 <b>Open doors</b> · a new open port and whether the firewall lets it in, or a door a program opened on the router</td></tr>
 </table>
 
 It also follows your files through other hands: packed by one program and sent by another, taken by a peer that connected

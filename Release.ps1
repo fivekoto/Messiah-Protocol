@@ -25,6 +25,7 @@ $projects = 'core\Messiah.Core.csproj', 'app\Messiah.App.csproj', 'tools\Setup\S
 if (-not (Test-Path $Key)) { throw "The key file $Key is not there." }
 if ((Get-Content core\UpdateKey.cs -Raw) -match 'Public = ""') { throw 'core\UpdateKey.cs has no key. Make one first: dotnet run --project tools\Release -- keygen <key file>' }
 if (-not $Resume -and (git status --porcelain)) { throw 'There are uncommitted changes. Commit them first: a release is built from committed code.' }
+if ((git branch --show-current) -ne 'main') { throw 'A release is made from the branch main. Switch to it first: git switch main' }
 if ($Resume -and $Local) { throw 'Use -Resume or -Local, not both.' }
 if ($Resume -and -not (git tag --list "v$Version")) { throw "There is no tag v$Version to go on with." }
 if (-not $Resume -and (git tag --list "v$Version")) { throw "v$Version is already tagged. If the script stopped before the end, add -Resume." }
