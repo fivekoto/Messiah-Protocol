@@ -465,10 +465,15 @@ internal static class Startup
             var whose = key[..key.IndexOf('|')];
             Add("root-cert", name, whose == "компютъра" ? T("на компютъра") : T($"на {whose}"), "root-cert|" + key.ToLowerInvariant(), 0, null);
         }
-        foreach (var (key, name) in Look("extensions"))
+        var extensions = Look("extensions");
+        foreach (var (key, name) in extensions.Where(e => !e.Key.StartsWith(ExtensionWatcher.May)))
         {
             var p = key.Split('|');
-            Add("extension", name, $"{p[0]} · {p[1]} · {p[2]}", "extension|" + key.ToLowerInvariant(), 0, null);
+            var rights = ExtensionRights.Parse(extensions.GetValueOrDefault(ExtensionWatcher.May + key) ?? "");
+            var say = ExtensionRights.Say(rights?.Letters ?? "");
+            var level = rights is { AllSites: true } || rights?.Letters.Contains('D') == true ? 1 : 0;
+            Add("extension", name, $"{p[0]} · {p[1]} · {p[2]}" + (rights == null ? "" : T($" · версия {rights.Version} от {rights.Since:dd.MM.yyyy}")),
+                "extension|" + key.ToLowerInvariant(), level, say.Count == 0 ? null : T("Може да: ") + string.Join("; ", say) + ".");
         }
         foreach (var (key, _) in Look("defender"))
         {

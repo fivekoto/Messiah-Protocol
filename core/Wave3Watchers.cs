@@ -117,20 +117,32 @@ internal sealed class ExtensionWatcher : Watcher
         ("Chromium", @"AppData\Local\Chromium\User Data"),
     };
 
+    /// <summary>In front of the key of an extension: what it may do (ExtensionRights). Without it: its name.</summary>
+    public const string May = "may|";
+
     private Dictionary<string, string>? cached;
     private DateTime cachedAt;
+    // A version's folder does not change once it is there, so each is read once.
+    private Dictionary<string, (string? Name, ExtensionRights Rights)> read = new();
+    private readonly HashSet<string> unread = new();
+    internal TimeSpan KeepFor = TimeSpan.FromMinutes(1);
+    internal Func<IEnumerable<string>> Homes = () => People.Profiles.Select(p => p.Home);
+
+    protected override bool OutOfSight(string key) => unread.Contains(key);
 
     protected override Dictionary<string, string> Look()
     {
-        if (cached != null && DateTime.Now - cachedAt < TimeSpan.FromMinutes(1))
+        if (cached != null && DateTime.Now - cachedAt < KeepFor)
             return cached;
         var look = new Dictionary<string, string>();
-        foreach (var person in People.Profiles)
+        var still = new Dictionary<string, (string?, ExtensionRights)>();
+        unread.Clear();
+        foreach (var home in Homes())
         {
-            var who = Path.GetFileName(person.Home);
+            var who = Path.GetFileName(home);
             foreach (var (browser, folder) in Chromium)
             {
-                var root = Path.Combine(person.Home, folder);
+                var root = Path.Combine(home, folder);
                 if (!Directory.Exists(root))
                     continue;
                 // Opera keeps one profile in the folder itself; the others have Default and "Profile N".
@@ -140,15 +152,34 @@ internal sealed class ExtensionWatcher : Watcher
                     foreach (var ext in SafeDirs(Path.Combine(profile, "Extensions")))
                     {
                         var id = Path.GetFileName(ext);
-                        if (id == "Temp" || SafeDirs(ext).OrderByDescending(d => d).FirstOrDefault() is not { } version)
+                        if (id == "Temp" || SafeDirs(ext).OrderByDescending(VersionOf).ThenByDescending(d => d).FirstOrDefault() is not { } version)
                             continue;
-                        look[$"{browser}|{who}|{Path.GetFileName(profile)}|{id}"] = ChromiumName(version) ?? id;
+                        var key = $"{browser}|{who}|{Path.GetFileName(profile)}|{id}";
+                        if (!read.TryGetValue(version, out var known))
+                        {
+                            if (Manifest(version) is not { } fresh)
+                            {
+                                // Being written this very moment, or damaged: nothing is concluded.
+                                unread.Add(key);
+                                unread.Add(May + key);
+                                continue;
+                            }
+                            known = fresh;
+                        }
+                        still[version] = known;
+                        look[key] = known.Name ?? id;
+                        look[May + key] = known.Rights.ToString();
                     }
             }
-            foreach (var profile in SafeDirs(Path.Combine(person.Home, @"AppData\Roaming\Mozilla\Firefox\Profiles")))
-                foreach (var (id, name) in FirefoxAddons(Path.Combine(profile, "extensions.json")))
-                    look[$"Firefox|{who}|{Path.GetFileName(profile)}|{id}"] = name;
+            foreach (var profile in SafeDirs(Path.Combine(home, @"AppData\Roaming\Mozilla\Firefox\Profiles")))
+                foreach (var (id, name, rights) in FirefoxAddons(Path.Combine(profile, "extensions.json")))
+                {
+                    var key = $"Firefox|{who}|{Path.GetFileName(profile)}|{id}";
+                    look[key] = name;
+                    look[May + key] = rights.ToString();
+                }
         }
+        read = still;
         cached = look;
         cachedAt = DateTime.Now;
         return look;
@@ -158,6 +189,23 @@ internal sealed class ExtensionWatcher : Watcher
     {
         try { return Directory.Exists(path) ? Directory.EnumerateDirectories(path).ToList() : Enumerable.Empty<string>(); }
         catch { return Enumerable.Empty<string>(); }
+    }
+
+    /// <summary>"1.10.2_0" comes after "1.9_0".</summary>
+    private static Version VersionOf(string folder)
+    {
+        var name = Path.GetFileName(folder).Split('_')[0];
+        return Version.TryParse(name.Contains('.') ? name : name + ".0", out var v) ? v : new Version(0, 0);
+    }
+
+    private static (string? Name, ExtensionRights Rights)? Manifest(string folder)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+            return (ChromiumName(folder), ExtensionRights.FromManifest(doc.RootElement, Directory.GetCreationTime(folder)));
+        }
+        catch { return null; }
     }
 
     /// <summary>The name in manifest.json; "__MSG_x__" names come from the extension's own translations.</summary>
@@ -187,9 +235,9 @@ internal sealed class ExtensionWatcher : Watcher
     }
 
     /// <summary>Extensions the person added (not the ones that come with the browser).</summary>
-    private static IEnumerable<(string Id, string Name)> FirefoxAddons(string file)
+    private static IEnumerable<(string Id, string Name, ExtensionRights Rights)> FirefoxAddons(string file)
     {
-        var found = new List<(string, string)>();
+        var found = new List<(string, string, ExtensionRights)>();
         try
         {
             if (!File.Exists(file))
@@ -204,21 +252,67 @@ internal sealed class ExtensionWatcher : Watcher
                 if (id.EndsWith("@mozilla.org", StringComparison.OrdinalIgnoreCase) || id.EndsWith("@mozilla.com", StringComparison.OrdinalIgnoreCase))
                     continue;
                 var name = a.TryGetProperty("defaultLocale", out var dl) ? S(dl, "name") : null;
-                found.Add((id, name ?? id));
+                var sites = new List<string>();
+                var rights = new List<string>();
+                if (a.TryGetProperty("userPermissions", out var up) && up.ValueKind == JsonValueKind.Object)
+                    foreach (var (list, into) in new[] { ("origins", sites), ("permissions", rights) })
+                        if (up.TryGetProperty(list, out var each) && each.ValueKind == JsonValueKind.Array)
+                            into.AddRange(each.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!));
+                var since = a.TryGetProperty("updateDate", out var u) && u.ValueKind == JsonValueKind.Number && u.TryGetInt64(out var ms)
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime : DateTime.Today;
+                found.Add((id, name ?? id, new(S(a, "version") ?? "", ExtensionRights.LettersOf(rights, sites), since)));
             }
         }
         catch { }
         return found;
     }
 
-    protected override void Added(string key, string value)
+    protected override void Changed(string key, string before, string after)
+    {
+        if (!key.StartsWith(May, StringComparison.Ordinal) || ExtensionRights.Parse(before) is not { } old || ExtensionRights.Parse(after) is not { } now)
+            return;
+        var of = key[May.Length..];
+        if (Updated(of, cached?.GetValueOrDefault(of) ?? of.Split('|')[^1], old, now) is { } signal)
+            Bus.Raise(signal);
+    }
+
+    /// <summary>Yellow when it gained rights, or came back to life after a long time; gray for an ordinary update of one that sees every site.</summary>
+    internal static Signal? Updated(string key, string name, ExtensionRights old, ExtensionRights now)
     {
         var p = key.Split('|');
+        var gained = ExtensionRights.Say(new string(now.Letters.Where(c => !old.Letters.Contains(c)).ToArray()));
+        var quiet = (int)(now.Since - old.Since).TotalDays;
+        var awake = now.AllSites && quiet >= ExtensionRights.LongQuietDays;
+        if (gained.Count == 0 && (old.Version == now.Version || !now.AllSites))
+            return null;
+        return new Signal
+        {
+            Kind = "extension", Severity = gained.Count > 0 || awake ? Severity.Yellow : Severity.Gray,
+            Title = gained.Count > 0 ? T($"Разширение в {p[0]} получи повече права: {name}")
+                : awake ? T($"Разширение в {p[0]} се обнови след дълго време: {name}") : T($"Обновено разширение в {p[0]}: {name}"),
+            What = T($"Разширението „{name}“ ({p[3]}) в {p[0]} на {p[1]} се обнови от версия {old.Version} на {now.Version}.") +
+                (gained.Count > 0 ? T(" Вече може и това:") + List(gained) : T(" Може да прави това:") + List(ExtensionRights.Say(now.Letters))) +
+                (awake ? "\n\n" + T($"Предишната му версия беше отпреди {quiet} дни.") : ""),
+            Why = awake || gained.Count > 0 ? T("Разширенията се обновяват сами. Понякога старо и познато разширение се продава и новият собственик добавя следене или реклами.")
+                : T("Разширенията се обновяват сами, без да питат. Това вижда всичко, което отваряш, затова Messiah го записва."),
+            Todo = awake || gained.Count > 0 ? T("Ако вече не го ползваш или не му вярваш, махни го от страницата с разширения на браузъра.") : T("Нищо, ако го ползваш и му вярваш."),
+            Key = $"extension|updated|{p[3].ToLowerInvariant()}|{now.Version}|{now.Letters}",
+        };
+    }
+
+    private static string List(IEnumerable<string> what) => string.Concat(what.Select(w => "\n• " + w));
+
+    protected override void Added(string key, string value)
+    {
+        if (key.StartsWith(May, StringComparison.Ordinal))
+            return;
+        var p = key.Split('|');
+        var may = cached?.GetValueOrDefault(May + key) is { } text && ExtensionRights.Parse(text) is { } rights ? ExtensionRights.Say(rights.Letters) : new();
         Bus.Raise(new Signal
         {
             Kind = "extension", Severity = Severity.Yellow, Learnable = true,
             Title = T($"Ново разширение в {p[0]}: {value}"),
-            What = T($"В {p[0]} на {p[1]} (профил {p[2]}) е добавено разширението „{value}“ ({p[3]})."),
+            What = T($"В {p[0]} на {p[1]} (профил {p[2]}) е добавено разширението „{value}“ ({p[3]}).") + (may.Count > 0 ? T(" Може да прави това:") + List(may) : ""),
             Why = T("Разширенията виждат страниците, които отваряш, а някои и паролите и бисквитките ти. Вредните често се представят за полезни."),
             Todo = T("Ако не си го добавил ти, махни го от страницата с разширения на браузъра."),
             Key = "extension|" + key.ToLowerInvariant(),

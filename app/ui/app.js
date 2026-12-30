@@ -1570,7 +1570,7 @@ const Demo = {
           { group: "hosts", name: "ase.autodesk.com", value: "127.0.0.1", since: null, signal: 0, new: false, level: 0, flags: [] },
           { group: "dns", name: "Wi-Fi", value: "192.168.1.1", since: null, signal: 0, new: false, level: 0, flags: [] },
           { group: "root-cert", name: "Microsoft Root Certificate Authority 2011 (до 22.03.2036)", value: "на компютъра", since: null, signal: 0, new: false, level: 0, flags: [] },
-          { group: "extension", name: "uBlock Origin", value: "Brave · Ivan · Default", since: this.ago(600), signal: 0, new: true, level: 0, flags: [] },
+          { group: "extension", name: "uBlock Origin", value: "Brave · Ivan · Default · версия 1.62 от 12.12.2026", since: this.ago(600), signal: 0, new: true, level: 1, flags: [{ level: 1, text: "Може да: чете и променя всички сайтове, които отваряш." }] },
         ] };
       },
       "startup.seen": () => true,

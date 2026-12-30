@@ -177,6 +177,49 @@ try
         Check("a stopped port is gray and apart from an open one", ListenWatcher.Tell("a|80", app, "80", Reach.Blocked) is { Severity: Severity.Gray } shut && ListenWatcher.Tell("a|80", app, "80", Reach.Open) is { Severity: Severity.Yellow } ajar && shut.Key != ajar.Key);
     }
 
+    // --- Browser extensions: what they may do, and what an update changed ---
+    {
+        Check("extension: every site, in all its spellings", new[] { "<all_urls>", "*://*/*", "https://*/*", "http://*/", "*://*.com/*" }.All(ExtensionRights.EverySite));
+        Check("extension: some sites are not every site", !new[] { "https://one.example/*", "*://*.one.example/*", "cookies", "file:///*" }.Any(ExtensionRights.EverySite));
+        var home = Path.Combine(temp, "browser-home");
+        var id = Path.Combine(home, @"AppData\Local\Google\Chrome\User Data\Default\Extensions\abcdef");
+        void Put(string version, string rest, int daysAgo)
+        {
+            var dir = Path.Combine(id, version + "_0");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "manifest.json"), $"{{\"name\":\"Helper\",\"version\":\"{version}\",{rest}}}");
+            Directory.SetCreationTime(dir, DateTime.Now.AddDays(-daysAgo));
+        }
+        using var kept = new Store(Path.Combine(temp, "extensions.db"));
+        var shops = new ExtensionWatcher(new SignalBus(kept, () => new Config { LearningDays = 0 })) { KeepFor = TimeSpan.Zero, Homes = () => new[] { home } };
+        List<Dictionary<string, object?>> Told() => kept.Signals(0, 0, 500, 0, true).Where(s => (string)s["kind"]! == "extension").OrderBy(s => (long)s["id"]!).ToList();
+        string Said(string field) => Lang.Pick((string)Told()[^1][field]!, "en");
+        Directory.CreateDirectory(Path.GetDirectoryName(id)!);
+        shops.Tick(kept);
+        Put("1.9", "\"host_permissions\":[\"https://one.example/*\"]", 40);
+        shops.Tick(kept);
+        Check("extension: a new one is told", Told().Count == 1 && !Said("what").Contains("every site"));
+        Put("1.10", "\"host_permissions\":[\"https://one.example/*\"]", 30);
+        shops.Tick(kept);
+        Check("extension: an update of one for a single site is not told", Told().Count == 1);
+        Put("1.11", "\"permissions\":[\"cookies\"],\"content_scripts\":[{\"matches\":[\"*://*/*\"]}]", 20);
+        shops.Tick(kept);
+        Check("extension: more rights are yellow and named (1.11 is after 1.9)", Told().Count == 2 && (long)Told()[^1]["severity"]! == 1 && Said("what").Contains("from version 1.10 to 1.11") && Said("what").Contains("• read and change every site") && Said("what").Contains("cookies"));
+        Put("1.12", "\"permissions\":[\"cookies\"],\"content_scripts\":[{\"matches\":[\"*://*/*\"]}]", 10);
+        shops.Tick(kept);
+        Check("extension: an ordinary update of one that sees every site is gray", Told().Count == 3 && (long)Told()[^1]["severity"]! == 0);
+        Directory.CreateDirectory(Path.Combine(id, "1.13_0"));
+        File.WriteAllText(Path.Combine(id, @"1.13_0\manifest.json"), "{\"name\":");
+        shops.Tick(kept);
+        Check("extension: a half-written version changes nothing", Told().Count == 3);
+        Put("1.13", "\"permissions\":[\"cookies\"],\"content_scripts\":[{\"matches\":[\"*://*/*\"]}]", 5);
+        shops.Tick(kept);
+        Check("extension: and once it is whole it is told once", Told().Count == 4 && Said("title") == "Updated extension in Chrome: Helper");
+        ExtensionRights R(string version, string letters, int daysAgo) => new(version, letters, DateTime.Today.AddDays(-daysAgo));
+        Check("extension: an update after a long silence is yellow", ExtensionWatcher.Updated("Chrome|me|Default|x", "Helper", R("1", "A", 400), R("2", "A", 0)) is { Severity: Severity.Yellow });
+        Check("extension: the same version again is nothing", ExtensionWatcher.Updated("Chrome|me|Default|x", "Helper", R("1", "A", 400), R("1", "A", 0)) == null);
+    }
+
     // --- Doors on the router ---
     With((e, count) =>
     {

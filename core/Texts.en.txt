@@ -223,8 +223,8 @@ New root certificate
 A certificate that can be used to listen in on HTTPS was added to the trusted roots.
 Разширения на браузъра
 Browser extensions
-В браузър е добавено ново разширение.
-A new extension was added to a browser.
+Ново разширение в браузър, повече права за някое или обновяване на такова, което вижда всички сайтове (сиво).
+A new extension in a browser, more rights for one, or an update of one that sees every site (gray).
 Отворени портове
 Open ports
 Програма започна да приема връзки от мрежата. Ако стената ги спира, сигналът е сив.
@@ -1720,3 +1720,51 @@ This is normal for games, torrents and calls you use. If you do not know the pro
 {0}: the router does not say which doors are open (UPnP is off or not supported)
 {0}: отворени врати: {1}
 {0}: open doors: {1}
+
+# --- core/ExtensionRights.cs, core/Wave3Watchers.cs
+чете и променя всички сайтове, които отваряш
+read and change every site you open
+взима бисквитките, с които си влязъл в сайтовете
+take the cookies that keep you signed in to sites
+вижда какво изпраща и получава браузърът
+see what the browser sends and receives
+вижда историята на браузъра
+see the browser's history
+вижда адресите на отворените страници
+see the addresses of open pages
+управлява страниците като програма за разработчици
+control pages like a developer tool
+говори с програма на компютъра
+talk to a program on the computer
+сменя прокси сървъра
+change the proxy server
+чете копирания текст
+read copied text
+управлява другите разширения
+manage the other extensions
+Разширение в {0} получи повече права: {1}
+An extension in {0} got more rights: {1}
+Разширение в {0} се обнови след дълго време: {1}
+An extension in {0} was updated after a long time: {1}
+Обновено разширение в {0}: {1}
+Updated extension in {0}: {1}
+Разширението „{0}“ ({1}) в {2} на {3} се обнови от версия {4} на {5}.
+The extension “{0}” ({1}) in {2} of {3} was updated from version {4} to {5}.
+ Вече може и това:
+ Now it can also:
+ Може да прави това:
+ It can:
+Предишната му версия беше отпреди {0} дни.
+Its previous version was {0} days older.
+Разширенията се обновяват сами. Понякога старо и познато разширение се продава и новият собственик добавя следене или реклами.
+Extensions update by themselves. Sometimes an old, well-known extension is sold and its new owner adds tracking or ads.
+Разширенията се обновяват сами, без да питат. Това вижда всичко, което отваряш, затова Messiah го записва.
+Extensions update by themselves, without asking. This one sees everything you open, so Messiah keeps a note of it.
+Ако вече не го ползваш или не му вярваш, махни го от страницата с разширения на браузъра.
+If you no longer use it or do not trust it, remove it from the browser's extensions page.
+Нищо, ако го ползваш и му вярваш.
+Nothing, if you use it and trust it.
+ · версия {0} от {1}
+ · version {0} from {1}
+Може да: 
+It can: 
