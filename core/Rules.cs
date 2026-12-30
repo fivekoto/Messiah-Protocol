@@ -107,7 +107,9 @@ internal static class Rules
         (new(@"(iex|invoke-expression).{0,80}(downloadstring|invoke-webrequest|iwr\b|irm\b|invoke-restmethod|net\.webclient)|" +
              @"(downloadstring|invoke-webrequest|iwr\b|irm\b|invoke-restmethod|net\.webclient).{0,200}(iex|invoke-expression)", RegexOptions.IgnoreCase), Severity.Red,
             T("сваля код от интернет и веднага го изпълнява")),
-        (new(@"(curl|wget)[^|]{0,300}\|\s*(python|py|sh|bash|powershell|pwsh|iex|node)\b", RegexOptions.IgnoreCase), Severity.Red,
+        (new(@"(curl|wget)[^|]{0,300}\|\s*(python|py|sh|bash|powershell|pwsh|iex|node)\b" +
+             // Given its own program (python -c "...", -m json.tool, node -e "...") it reads what comes, unless that program runs it.
+             @"(?!(\.exe)?\s+-[cem]\b(?!.*\b(exec|eval|compile|system|popen|subprocess|source|spawn)\b))", RegexOptions.IgnoreCase | RegexOptions.Singleline), Severity.Red,
             T("сваля скрипт и го подава направо на интерпретатор")),
         (new(@"certutil(\.exe)?\s.*-urlcache", RegexOptions.IgnoreCase), Severity.Red,
             T("certutil сваля файл (вграден инструмент на Windows, често ползван за атаки)")),

@@ -147,8 +147,8 @@ Searching through personal files
 A program reads many of your files in a short time.
 Масова промяна
 Mass change
-Програма променя или трие много твои файлове (като криптиращ вирус).
-A program changes or deletes many of your files (like ransomware).
+Програма променя или трие много твои файлове или трие много файлове от твой проект, на който и да е диск.
+A program changes or deletes many of your files, or deletes many files from a project of yours, on any disk.
 Достъп до тайни
 Access to secrets
 Чужда програма отваря пароли, бисквитки, ключове, .env, портфейли.
@@ -411,6 +411,20 @@ If it is not a program you trust, stop it, block its internet and change your pa
 {0} is changing or deleting many of your files
 {0} промени {1} и изтри {2} съществуващи лични файла за под {3} s: {4}.
 {0} changed {1} and deleted {2} existing personal files in under {3} s: {4}.
+Изтритото от проект не беше проверено: 
+What was deleted from a project could not be checked: 
+{0} изтри много файлове от проекта „{1}“
+{0} deleted many files from the project “{1}”
+{0} изтри поне {1} файла от {2} за под {3} s: {4}.
+{0} deleted at least {1} files from {2} in under {3} s: {4}.
+Триенето вероятно минава през връзка. Програмата може да чисти временна папка, но файловете изчезват от истинския проект:
+The deleting probably goes through a link. The program may be cleaning a temporary folder, but the files disappear from the real project:
+Git трие файлове и при обичайна работа, например при смяна на клон. Но така може да изчезне и работа, която не е записана.
+Git deletes files in ordinary work too, for example when switching branches. But work that was not saved can disappear this way too.
+Изтритото от програма обикновено не минава през Кошчето. Това може да е чистене, което е стигнало твърде далеч.
+What a program deletes usually does not go to the Recycle Bin. This may be a clean-up that went too far.
+Ако не си го искал, спри програмата веднага и не записвай нищо на диск {0}, докато не провериш какво липсва и имаш ли копие.
+If you did not want this, stop the program at once and save nothing on disk {0} until you have checked what is missing and whether you have a copy.
 Така изглежда криптиращ вирус или скрипт, който чисти след себе си.
 This is what ransomware looks like, or a script that cleans up after itself.
 Ако не го правиш ти, спри процеса веднага и не рестартирай компютъра, преди да провериш.

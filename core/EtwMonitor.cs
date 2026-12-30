@@ -12,10 +12,12 @@ namespace Messiah.Core;
 internal sealed partial class EtwMonitor : IDisposable
 {
     public const string SessionName = "Messiah-Core";
+    /// <summary>The live check uses another name: one with the same name would stop the guard's own.</summary>
+    internal string Session = SessionName;
 
     // IoStatus.Information of a finished create request.
     private const ulong FileSuperseded = 0, FileOpened = 1, FileCreated = 2, FileOverwritten = 3;
-    private const int FileDirectoryFile = 0x1;
+    private const int FileDirectoryFile = 0x1, FileDeleteOnClose = 0x1000;
 
     private readonly SignalBus bus;
     private readonly Store store;
@@ -27,6 +29,9 @@ internal sealed partial class EtwMonitor : IDisposable
     private readonly Dictionary<ulong, (Proc P, string Path)> pendingCreates = new();
     // "Open, or create if missing": a read only if the file was already there.
     private readonly Dictionary<ulong, (Proc P, string Path)> pendingOpenIf = new();
+    // Opened only to be deleted when closed ("del" does it so): there is no separate event for the deletion.
+    private readonly Dictionary<ulong, (int Pid, string Path)> pendingDeletes = new();
+    private readonly JustMade justMade = new();
     private readonly int ownPid = Environment.ProcessId;
     private TraceEventSession? session;
     private DateTime lastPrune = DateTime.UtcNow;
@@ -64,7 +69,7 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>Blocks until Stop. Runs on its own thread.</summary>
     public void Run()
     {
-        session = new TraceEventSession(SessionName) { StopOnDispose = true };
+        session = new TraceEventSession(Session) { StopOnDispose = true };
         // A private kernel session (Windows 8+): it does not take "NT Kernel Logger" away from other tools.
         session.EnableKernelProvider(
             KernelTraceEventParser.Keywords.Process |
@@ -367,6 +372,8 @@ internal sealed partial class EtwMonitor : IDisposable
             pendingCreates.Clear();
         if (pendingOpenIf.Count > 20000)
             pendingOpenIf.Clear();
+        if (pendingDeletes.Count > 20000)
+            pendingDeletes.Clear();
         foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
             RaiseScan(p);
     }
@@ -433,6 +440,14 @@ internal sealed partial class EtwMonitor : IDisposable
         if (((int)d.CreateOptions & FileDirectoryFile) == 0)
             Follow(pid, path, (int)d.CreateDisposition);
         var personal = Rules.IsPersonalData(path);
+        var asFile = ((int)d.CreateOptions & FileDirectoryFile) == 0;
+        var deletes = asFile && ((int)d.CreateOptions & FileDeleteOnClose) != 0 && (int)d.CreateDisposition is 1 or 3;
+        if (deletes && (personal || Projects.Counts(path) || Projects.RootFromMark(path) != null))
+            lock (gate)
+                pendingDeletes[d.IrpPtr] = (pid, path);
+        else if (asFile && !personal && (int)d.CreateDisposition is 0 or 2 or 3 or 5 && Projects.Counts(path))
+            lock (gate)
+                pendingCreates[d.IrpPtr] = (Get(pid), path);
         var guarded = guard.Match(path, d.TimeStamp);
         if (!personal && guarded == null && !Rules.MaybeSecret(path))
             return;
@@ -452,7 +467,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 pendingCreates[d.IrpPtr] = (p, path);
             if (disposition is 1 or 3)
                 p.Noticed(path);
-            if (p.IsReader)
+            if (p.IsReader || deletes)
                 return;
             // Creating or overwriting a file is writing, not reading (a download, a save).
             if (disposition is 0 or 2 or 4 or 5)
@@ -525,10 +540,12 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>The create finished: was the file new, or an existing one that got overwritten?</summary>
     private void OnOpEnd(FileIOOpEndTraceData d)
     {
-        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0)
+        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0)
             return;
         lock (gate)
         {
+            if (pendingDeletes.Remove(d.IrpPtr, out var gone) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
+                OnChange(gone.Pid, gone.Path, "delete");
             if (pendingOpenIf.Remove(d.IrpPtr, out var open))
             {
                 if (d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
@@ -541,6 +558,12 @@ internal sealed partial class EtwMonitor : IDisposable
             if (!pendingCreates.Remove(d.IrpPtr, out var hit) || d.NtStatus != 0)
                 return;
             var info = (ulong)d.ExtraInfo;
+            if (!Rules.IsPersonalData(hit.Path))
+            {
+                if (info == FileCreated)
+                    justMade.Add(hit.Path);
+                return;
+            }
             if (info == FileCreated)
                 hit.P.Created.Add(hit.Path);
             else if ((info == FileOverwritten || info == FileSuperseded) && !hit.P.Created.Contains(hit.Path))
@@ -548,7 +571,7 @@ internal sealed partial class EtwMonitor : IDisposable
         }
     }
 
-    private void OnChange(int pid, string? path, string how)
+    internal void OnChange(int pid, string? path, string how)
     {
         Interlocked.Increment(ref FileEvents);
         if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path))
@@ -557,7 +580,11 @@ internal sealed partial class EtwMonitor : IDisposable
             lock (gate)
                 agentFiles.Touched(path, wrote: true, Get(pid));
         if (!Rules.IsPersonalData(path))
+        {
+            if (how == "delete")
+                OnProjectDelete(pid, path);
             return;
+        }
         lock (gate)
         {
             var p = Get(pid);
@@ -666,6 +693,89 @@ internal sealed partial class EtwMonitor : IDisposable
             Key = $"mass-change|{p.KeyProgram}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
+    }
+
+    /// <summary>How long to wait for the rest of the files before telling how many are gone. Tests do not wait.</summary>
+    internal TimeSpan GoneSettle = TimeSpan.FromSeconds(3);
+    internal Task GoneLook = Task.CompletedTask;
+    internal void NewFile(string path) => justMade.Add(path);
+
+    private void OnProjectDelete(int pid, string path)
+    {
+        var root = Projects.RootFromMark(path);
+        var counts = Projects.Counts(path);
+        if (root == null && !counts)
+            return;
+        lock (gate)
+        {
+            var p = Get(pid);
+            if (p.IsReader)
+                return;
+            if (root != null && p.GoneRoots.Count < 100)
+                p.GoneRoots.Add(root);
+            if (!counts || justMade.Has(path))
+                return;
+            var cfg = config();
+            var now = DateTime.Now;
+            p.RecentGone.Enqueue((now, path));
+            while (p.RecentGone.Count > 2000 || now - p.RecentGone.Peek().At > TimeSpan.FromSeconds(cfg.SweepSeconds))
+                p.RecentGone.Dequeue();
+            // Finding the project asks the disk, so not for every file and not on this thread.
+            if (p.RecentGone.Count < cfg.ChangeFiles || now < p.GoneLookAt)
+                return;
+            p.GoneLookAt = now + GoneSettle + TimeSpan.FromSeconds(10);
+            GoneLook = Task.Run(async () =>
+            {
+                try
+                {
+                    var links = Projects.Links(); // now: the link itself is usually deleted last
+                    await Task.Delay(GoneSettle);
+                    LookAtGone(p, links);
+                }
+                catch (Exception e) { bus.Info(T("Изтритото от проект не беше проверено: ") + e.Message); }
+            });
+        }
+    }
+
+    private void LookAtGone(Proc p, List<(string Link, string Target)> links)
+    {
+        List<string> paths, marks;
+        lock (gate)
+        {
+            paths = p.RecentGone.Select(g => g.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            marks = p.GoneRoots.ToList();
+        }
+        // A file that is there again was replaced, not lost.
+        var asked = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var gone = paths.Where(x => !File.Exists(x)).Select(x => (Path: x, Root: Projects.RootOf(x, marks, asked))).Where(x => x.Root != null)
+            .GroupBy(x => x.Root!, x => x.Path, StringComparer.OrdinalIgnoreCase).MaxBy(g => g.Count());
+        var cfg = config();
+        if (gone == null || gone.Count() < cfg.ChangeFiles)
+            return;
+        var root = gone.Key;
+        var through = links.Where(l => gone.Any(f => Projects.Inside(f, l.Target))).Take(3).ToList();
+        var git = p.Name.Equals("git.exe", StringComparison.OrdinalIgnoreCase);
+        lock (gate)
+        {
+            var now = DateTime.Now;
+            if (p.GoneToldAt.TryGetValue(root, out var told) && now - told <= Again)
+                return;
+            p.GoneToldAt[root] = now;
+            var name = Path.GetFileName(root);
+            bus.Raise(new Signal
+            {
+                Kind = "mass-change", Severity = git ? Severity.Yellow : Severity.Red,
+                Title = T($"{p.Name} изтри много файлове от проекта „{name}“"),
+                What = T($"{p.Chain()} изтри поне {gone.Count()} файла от {root} за под {cfg.SweepSeconds} s: {Proc.Folders(gone)}.") +
+                    (through.Count == 0 ? "" : "\n\n" + T("Триенето вероятно минава през връзка. Програмата може да чисти временна папка, но файловете изчезват от истинския проект:") +
+                        string.Concat(through.Select(l => $"\n• {l.Link} → {l.Target}"))),
+                Why = git ? T("Git трие файлове и при обичайна работа, например при смяна на клон. Но така може да изчезне и работа, която не е записана.")
+                    : T("Изтритото от програма обикновено не минава през Кошчето. Това може да е чистене, което е стигнало твърде далеч."),
+                Todo = T($"Ако не си го искал, спри програмата веднага и не записвай нищо на диск {root[..2]}, докато не провериш какво липсва и имаш ли копие."),
+                Key = $"mass-change|{p.KeyProgram}|{root.ToLowerInvariant()}",
+                Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            });
+        }
     }
 
     // --- Network -----------------------------------------------------------------------------------

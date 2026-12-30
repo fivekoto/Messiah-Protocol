@@ -32,6 +32,11 @@ internal sealed class Proc
     public readonly Dictionary<string, long> SentTo = new();
     public readonly Queue<DateTime> RecentPersonal = new();
     public readonly Queue<DateTime> RecentChanges = new();
+    /// <summary>Deleted outside the personal folders, where it may be a project: the last ones, until they are looked at.</summary>
+    public readonly Queue<(DateTime At, string Path)> RecentGone = new();
+    public readonly HashSet<string> GoneRoots = new(StringComparer.OrdinalIgnoreCase);
+    public DateTime GoneLookAt;
+    public readonly Dictionary<string, DateTime> GoneToldAt = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Sent by this process and everything it started, since it began.</summary>
     public long TreeSent;
