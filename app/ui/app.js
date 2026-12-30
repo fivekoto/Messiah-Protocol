@@ -579,7 +579,7 @@ function country(code) {
 }
 function talksList(d, few) {
   if (!d.on) return [el("p", { class: "muted small", text: t("talks.off") })];
-  if (!d.owners.length) return [el("p", { class: "muted small", text: t(d.ready ? "talks.none" : "talks.wait") })];
+  if (!d.owners.length) return [el("p", { class: "muted small", text: !d.ready ? t("talks.wait") : d.first ? t("talks.none", { d: day(d.first + "T12:00:00") }) : t("talks.soon") })];
   const line = (name, place, x) => el("li", null, el("span", { class: "who" }, el("strong", { text: name }), place && el("span", { class: "muted", text: " · " + place })),
     el("span", { class: "muted small amount", text: "↓ " + kb(x.received) + "  ↑ " + kb(x.sent) }));
   const rest = d.owners.length - few;
@@ -590,7 +590,8 @@ function talksList(d, few) {
 async function talksOf(program, days) {
   const d = await call("talks", { keys: [program], days });
   return el("section", { class: "talks-box" }, el("h3", { text: t("talks.title") }), el("p", { class: "help", text: t("talks.help") }),
-    days > 31 && el("p", { class: "muted small", text: t("talks.month") }), talksList(d, 12).filter(Boolean),
+    days > 31 && el("p", { class: "muted small", text: t("talks.month") }),
+    d.owners.length > 0 && d.first && d.first > d.from && el("p", { class: "muted small", text: t("talks.since", { d: day(d.first + "T12:00:00") }) }), talksList(d, 12).filter(Boolean),
     d.trackers.length > 0 && el("ul", { class: "talks" }, d.trackers.slice(0, 40).map(x => el("li", null, el("span", { class: "who" }, el("span", { class: "mono", text: x.name }),
       x.owner && el("span", { class: "muted", text: " · " + x.owner })), el("span", { class: "muted small amount", text: "↓ " + kb(x.received) + "  ↑ " + kb(x.sent) })))));
 }
@@ -1694,7 +1695,7 @@ const Demo = {
       "talks.set": () => true,
       asks: () => [{ program: "a", image: "C:\\Program Files\\Drawing\\update.exe", name: "update.exe", items: [{ what: "disk", times: 340, today: 28 }, { what: "computer", times: 210, today: 17 }] },
         { program: "b", image: "C:\\Program Files\\Browser\\browser.exe", name: "browser.exe", items: [{ what: "processor", times: 1, today: 1 }] }].filter(p => !a.keys.length || p.program === "b" && a.keys.some(k => k.includes("rowser"))),
-      talks: () => ({ on: true, ready: true, owners: a.keys.length ? [["Example Cloud", "US", 9e5, 6.1e6], ["Example Video", "IE", 2.1e5, 4.4e7], ["Example Hosting", "DE", 7.3e6, 8e4], ["", "", 4e4, 9e4], ["Example Mail", "BG", 1e4, 3e4]]
+      talks: () => ({ on: true, ready: true, from: this.ago(6 * 1440).slice(0, 10), first: this.ago(3 * 1440).slice(0, 10), owners: a.keys.length ? [["Example Cloud", "US", 9e5, 6.1e6], ["Example Video", "IE", 2.1e5, 4.4e7], ["Example Hosting", "DE", 7.3e6, 8e4], ["", "", 4e4, 9e4], ["Example Mail", "BG", 1e4, 3e4]]
         .map(([owner, country, sent, received]) => ({ owner, country, sent, received })).sort((x, y) => y.sent + y.received - x.sent - x.received) : [],
         trackers: a.keys.length ? [{ name: "metrics.example.net", owner: "Example Cloud", sent: 5e4, received: 9e3 }, { name: "telemetry.example.org", owner: "Example Hosting", sent: 2e4, received: 4e3 }] : [] }),
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
