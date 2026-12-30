@@ -53,6 +53,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS asks(
               day TEXT NOT NULL, program TEXT NOT NULL, what TEXT NOT NULL, image TEXT NOT NULL, times INTEGER NOT NULL,
               PRIMARY KEY(day, program, what)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS aiwork(
+              day TEXT NOT NULL, tool TEXT NOT NULL, kind TEXT NOT NULL, place TEXT NOT NULL, n INTEGER NOT NULL,
+              PRIMARY KEY(day, tool, kind, place)) WITHOUT ROWID;
             """);
         // Added after the first release: whether you have looked at the signal.
         try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
@@ -299,6 +302,29 @@ internal sealed class Store : IDisposable
             ("$f", from.ToString("yyyy-MM-dd")), ("$t", today.ToString("yyyy-MM-dd")))
             .Select(r => ((string)r["program"]!, (string)r["image"]!, (string)r["what"]!, (long)r["times"]!, (long)r["today"]!)).ToList();
 
+    /// <summary>What AI tools did (see AiWork). "last" is a time, so the later one stays; the rest is added up.</summary>
+    public void AddAi(DateTime day, IReadOnlyCollection<(string Tool, string Kind, string Place, long N)> rows, IReadOnlyDictionary<string, long>? last = null)
+    {
+        if (rows.Count == 0 && last is not { Count: > 0 })
+            return;
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows.Concat((last ?? new Dictionary<string, long>()).Select(l => (Tool: l.Key, Kind: "last", Place: "", N: l.Value))))
+                Exec("INSERT INTO aiwork(day, tool, kind, place, n) VALUES($d, $t, $k, $p, $n) " +
+                     "ON CONFLICT(day, tool, kind, place) DO UPDATE SET n=CASE kind WHEN 'last' THEN MAX(n, excluded.n) ELSE n+excluded.n END",
+                    ("$d", day.ToString("yyyy-MM-dd")), ("$t", r.Tool), ("$k", r.Kind), ("$p", r.Place), ("$n", r.N));
+            tx.Commit();
+        }
+    }
+
+    public List<(string Tool, string Kind, string Place, long N)> Ai(DateTime from) =>
+        Rows("SELECT tool, kind, place, CASE kind WHEN 'last' THEN MAX(n) ELSE SUM(n) END AS n FROM aiwork WHERE day >= $f AND kind <> 'link' GROUP BY 1, 2, 3", ("$f", from.ToString("yyyy-MM-dd")))
+            .Select(r => ((string)r["tool"]!, (string)r["kind"]!, (string)r["place"]!, (long)r["n"]!)).ToList();
+
+    public string? AiFirst() => Scalar<string>("SELECT MIN(day) FROM aiwork WHERE kind <> 'service'");
+    public string? AiLink(string link) => Scalar<string>("SELECT tool FROM aiwork WHERE kind = 'link' AND place = $p ORDER BY day DESC LIMIT 1", ("$p", link));
+
     public string? TalksFirst() => Scalar<string>("SELECT MIN(day) FROM talks");
 
     public List<(string Owner, string Country, string Tracker, long Sent, long Received)> Talks(DateTime from, IEnumerable<string> programs) =>
@@ -338,6 +364,7 @@ internal sealed class Store : IDisposable
         lock (gate)
         {
             Delete("DELETE FROM talks WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
+            Delete("DELETE FROM aiwork WHERE day < $t", now.AddDays(-AiWork.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM asks WHERE day < $t", now.AddDays(-Messiah.Core.Asks.KeepDays).ToString("yyyy-MM-dd"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
                           Delete("DELETE FROM signals WHERE ts < $t" + kept, now.AddYears(-1).ToString("O"));

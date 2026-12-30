@@ -26,6 +26,8 @@ internal sealed class Signal
     public bool Learnable { get; init; }
 
     public int Pid { get; init; }
+    /// <summary>An AI tool this also concerns, besides the one the process works for.</summary>
+    public string? AiTool { get; init; }
     public string Process { get; init; } = "";
     public string Image { get; init; } = "";
     public Dictionary<string, string> Facts { get; init; } = new();
@@ -34,7 +36,7 @@ internal sealed class Signal
     public Signal As(Severity severity) => new()
     {
         Time = Time, Kind = Kind, Severity = severity, Title = Title, What = What, Why = Why, Todo = Todo, Key = key,
-        Learnable = Learnable, Pid = Pid, Process = Process, Image = Image, Facts = Facts,
+        Learnable = Learnable, Pid = Pid, Process = Process, Image = Image, Facts = Facts, AiTool = AiTool,
     };
 
     public static string SeverityName(Severity s) => s switch
@@ -61,6 +63,8 @@ internal sealed class SignalBus
 
     public Store Store => store;
     public Upgrade Upgrade { get; }
+    /// <summary>A yellow or red signal was shown: its number and the signal.</summary>
+    public Action<long, Signal>? Raised;
     public Config CurrentConfig => config();
 
     public SignalBus(Store store, Func<Config> config)
@@ -105,6 +109,8 @@ internal sealed class SignalBus
                 store.MarkNormal(s.Key, "learned");
             var id = store.AddSignal(s, learned);
             Print(id, s, learned);
+            if (!learned && s.Severity > Severity.Gray)
+                Raised?.Invoke(id, s);
         }
     }
 

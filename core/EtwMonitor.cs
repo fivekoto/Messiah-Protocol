@@ -44,6 +44,10 @@ internal sealed partial class EtwMonitor : IDisposable
     public readonly WindowsActivity Activity;
     public readonly Traffic Traffic = new();
     private readonly AgentFiles agentFiles;
+    /// <summary>What AI tools did, by day (for the page "AI tools").</summary>
+    public readonly AiWork Work = new();
+    // Files opened by an AI tool, until the end of the open tells whether they were there.
+    private readonly Dictionary<ulong, (int Pid, string Path, ulong Handle)> pendingWork = new();
 
     /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
     public Func<TimeSpan?> Idle { get; set; } = () => null;
@@ -60,6 +64,11 @@ internal sealed partial class EtwMonitor : IDisposable
         this.store = store;
         this.guard = guard;
         this.config = config;
+        bus.Raised += (id, s) =>
+        {
+            foreach (var tool in new[] { Work.Tool(s.Pid), s.AiTool }.OfType<string>().Distinct())
+                Work.Raised(tool, id);
+        };
     }
 
     public int Lost
@@ -203,8 +212,7 @@ internal sealed partial class EtwMonitor : IDisposable
             }
             // A script host counts as the AI tool only when nothing above it is one: powershell started by Claude with
             // "claude" somewhere in its command is Claude's shell, and the signal should name Claude.
-            var inherited = p.Parent?.Ai;
-            p.Ai = Rules.IsAiTool(p.Image, p.CommandLine) && (inherited == null || !Rules.Interpreters.Contains(p.Name)) ? p : inherited;
+            SetAi(p);
             live[pid] = p;
 
             // Already running when Messiah started: remember only.
@@ -212,9 +220,31 @@ internal sealed partial class EtwMonitor : IDisposable
             if (!isNew)
                 return;
             Activity.Started(p);
+            if (p.AiTool != null && p.Ai != p)
+                Work.Ran(p.AiTool, p.Name);
             OnNewProcess(p);
             Prune();
         }
+    }
+
+    private void SetAi(Proc p)
+    {
+        var inherited = p.Parent?.Ai;
+        var tool = AiTools.Of(p.Image, p.CommandLine);
+        p.Ai = tool != null && (inherited == null || !Rules.Interpreters.Contains(p.Name)) ? p : inherited;
+        // A link pressed in an AI tool may be what starts your browser: all you do in it is not the tool's work.
+        var yours = Rules.Browsers.Contains(p.Name) && !p.CommandLine.Contains("--headless", StringComparison.OrdinalIgnoreCase) &&
+                    !p.CommandLine.Contains("--remote-debugging", StringComparison.OrdinalIgnoreCase);
+        p.AiTool = p.Ai == p ? tool!.Id : yours && !Rules.Browsers.Contains(p.Parent?.Name ?? "") ? null : p.Parent?.AiTool;
+        Work.Works(p.Pid, p.AiTool);
+    }
+
+    /// <summary>You marked a program as an AI tool, or took that back: what runs now is told apart again.</summary>
+    internal void TellAiAgain()
+    {
+        lock (gate)
+            foreach (var p in live.Values.OrderBy(p => p.Start).ToList())
+                SetAi(p);
     }
 
     private void OnNewProcess(Proc p)
@@ -382,6 +412,9 @@ internal sealed partial class EtwMonitor : IDisposable
             pendingOpenIf.Clear();
         if (pendingDeletes.Count > 20000)
             pendingDeletes.Clear();
+        if (pendingWork.Count > 20000)
+            pendingWork.Clear();
+        Work.Prune(pid => live.ContainsKey(pid) || justEnded.ContainsKey(pid));
         foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
             RaiseScan(p);
     }
@@ -430,6 +463,8 @@ internal sealed partial class EtwMonitor : IDisposable
             pendingOpenIf[d.IrpPtr] = (me, Path.Combine(Paths.DataDir, Path.GetFileName(path)), d.FileObject);
         if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path))
             return;
+        if (((int)d.CreateOptions & FileDirectoryFile) != 0 && (int)d.CreateDisposition == 2)
+            Work.MadeFolder(pid, path);
         // A folder named with a trailing "\" is a folder, not a file. Listing a folder shows names, not contents:
         // not even a guarded one counts (the bait file catches programs that sweep everything).
         if (path.EndsWith('\\'))
@@ -454,6 +489,9 @@ internal sealed partial class EtwMonitor : IDisposable
         var personal = Rules.IsPersonalData(path);
         var asFile = ((int)d.CreateOptions & FileDirectoryFile) == 0;
         var deletes = asFile && ((int)d.CreateOptions & FileDeleteOnClose) != 0 && (int)d.CreateDisposition is 1 or 3;
+        if (asFile && !deletes && (int)d.CreateDisposition is 1 or 3 && Work.Tool(pid) != null)
+            lock (gate)
+                pendingWork[d.IrpPtr] = (pid, path, d.FileObject);
         if (deletes && (personal || Projects.Counts(path) || Projects.RootFromMark(path) != null))
             lock (gate)
                 pendingDeletes[d.IrpPtr] = (pid, path);
@@ -573,10 +611,12 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>The create finished: was the file new, or an existing one that got overwritten?</summary>
     private void OnOpEnd(FileIOOpEndTraceData d)
     {
-        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0)
+        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0 && pendingWork.Count == 0)
             return;
         lock (gate)
         {
+            if (pendingWork.Remove(d.IrpPtr, out var work) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
+                Work.Opened(work.Handle, work.Pid, work.Path, Tells);
             if (pendingDeletes.Remove(d.IrpPtr, out var gone) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
                 OnChange(gone.Pid, gone.Path, "delete");
             if (pendingOpenIf.Remove(d.IrpPtr, out var open))
@@ -613,6 +653,10 @@ internal sealed partial class EtwMonitor : IDisposable
         Interlocked.Increment(ref FileEvents);
         if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path))
             return;
+        if (how != "delete")
+            Work.Changed(pid, path);
+        else if (!justMade.Has(path))
+            Work.Deleted(pid, path);
         if (how != "delete" && AgentFiles.IsAgentFile(path))
             lock (gate)
                 agentFiles.Touched(path, wrote: true, Get(pid));
@@ -792,6 +836,7 @@ internal sealed partial class EtwMonitor : IDisposable
         var root = gone.Key;
         var through = links.Where(l => gone.Any(f => Projects.Inside(f, l.Target))).Take(3).ToList();
         var git = p.Name.Equals("git.exe", StringComparison.OrdinalIgnoreCase);
+        var makers = through.Select(l => Work.MakerOf(store, l.Link)).ToList();
         lock (gate)
         {
             var now = DateTime.Now;
@@ -805,11 +850,11 @@ internal sealed partial class EtwMonitor : IDisposable
                 Title = T($"{p.Name} изтри много файлове от проекта „{name}“"),
                 What = T($"{p.Chain()} изтри поне {gone.Count()} файла от {root} за под {cfg.SweepSeconds} s: {Proc.Folders(gone)}.") +
                     (through.Count == 0 ? "" : "\n\n" + T("Триенето вероятно минава през връзка. Програмата може да чисти временна папка, но файловете изчезват от истинския проект:") +
-                        string.Concat(through.Select(l => $"\n• {l.Link} → {l.Target}"))),
+                        string.Concat(through.Select((l, i) => $"\n• {l.Link} → {l.Target}" + (makers[i] is { } m ? T($" (направена от {AiTools.ById(m).Name})") : "")))),
                 Why = git ? T("Git трие файлове и при обичайна работа, например при смяна на клон. Но така може да изчезне и работа, която не е записана.")
                     : T("Изтритото от програма обикновено не минава през Кошчето. Това може да е чистене, което е стигнало твърде далеч."),
                 Todo = T($"Ако не си го искал, спри програмата веднага и не записвай нищо на диск {root[..2]}, докато не провериш какво липсва и имаш ли копие."),
-                Key = $"mass-change|{p.KeyProgram}|{root.ToLowerInvariant()}",
+                Key = $"mass-change|{p.KeyProgram}|{root.ToLowerInvariant()}", AiTool = makers.OfType<string>().FirstOrDefault(),
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });
         }
@@ -875,6 +920,8 @@ internal sealed partial class EtwMonitor : IDisposable
         var home = Traffic.IsHome(addr) && (other == null || Traffic.IsHome(other));
         lock (gate)
             Traffic.Add(Named(pid), size, sent: false, home, addr, other);
+        if (!home)
+            Work.Talked(pid, other != null && Traffic.IsHome(addr) ? other : addr, size, sent: false);
     }
 
     /// <summary>The process, with its full path if Windows still gives one.</summary>
@@ -904,6 +951,8 @@ internal sealed partial class EtwMonitor : IDisposable
                 Traffic.Add(Named(pid), size, sent: true, home: Rules.IsLocalAddress(addr), System.Net.IPAddress.TryParse(addr, out var to) ? to : null);
         if (pid <= 0 || pid == ownPid || size <= 0)
             return;
+        if (Work.Tool(pid) != null && !Rules.IsLocalAddress(addr) && System.Net.IPAddress.TryParse(addr, out var with))
+            Work.Talked(pid, with, size, sent: true);
         if (Traffic.IsThisComputer(addr))
             HandsOver(pid, addr, port, size);
         if (!config().CountLocal && Rules.IsLocalAddress(addr))

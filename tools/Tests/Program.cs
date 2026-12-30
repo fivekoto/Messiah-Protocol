@@ -227,6 +227,101 @@ try
         });
     }
 
+    // --- AI tools ---
+    {
+        string? ToolId(string image, string command = "") => AiTools.Of(image, command)?.Id;
+        string? Land(string image, string command = "") => AiTools.Of(image, command)?.Country;
+        Check("tools of every part of the world are known", Land(@"C:\Users\a\AppData\Local\Programs\Trae CN\Trae CN.exe") == "CN" && Land(@"C:\Apps\Kimi\Kimi.exe") == "CN" && Land(@"C:\Apps\Qoder\Qoder.exe") == "CN" &&
+            Land(@"C:\Program Files\nodejs\node.exe", @"node C:\npm\@qwen-code\qwen-code\cli.js") == "CN" && Land(@"C:\py\python.exe", "python -m mistral_vibe") == "FR" &&
+            Land(@"C:\Apps\Junie\junie.exe") == "CZ" && Land(@"C:\py\python.exe", "python run.py --model pfnet/plamo-2") == "JP" && Land(@"C:\Apps\sakana-code\sakana.exe") == "JP" && Land(@"C:\Apps\Grok\Grok.exe") == "US");
+        Check("Claude Code is told from Claude", ToolId(@"C:\Users\a\AppData\Roaming\Claude\claude-code\2.1\claude.exe") == "claude-code" && ToolId(@"C:\Users\a\.local\bin\claude.exe") == "claude-code" && ToolId(@"C:\Program Files\WindowsApps\Claude_1.2_x64__a\app\claude.exe") == "claude");
+        Check("a part of another word is not a tool", new[] { @"C:\Tools\ngrok.exe", @"C:\Games\Goose Game\Game.exe", @"C:\Apps\films\player.exe", @"C:\Program Files\Cloudflare\Cloudflare WARP\Cloudflare WARP.exe", @"C:\Apps\portraex\a.exe" }.All(i => ToolId(i) == null));
+        Check("a person's name is not a tool", ToolId(@"C:\Users\Claude\Desktop\game.exe") == null && ToolId(@"C:\Users\Devin\game.exe") == null && ToolId(@"C:\py\python.exe", @"python ""C:\Users\Gemini\a.py""") == null);
+        Check("what was known before is still known", new[] { "claudette", "mycursor", "windsurfing", "copilots", "codex-cli", "openai-x", "ollamax", "LM Studio", "lmstudiox", "koboldcpp", "text-generationx", "langchains", "llama-server" }.All(n => ToolId($@"C:\Apps\{n}.exe") != null));
+        Check("services by name, never by likeness", AiTools.Service("api.deepseek.com") is ("DeepSeek", "CN") && AiTools.Service("API.Mistral.ai")?.Country == "FR" && AiTools.Service("api.platform.preferredai.jp")?.Country == "JP" &&
+            AiTools.Service("notdeepseek.com") == null && AiTools.Service("deepseek.com.example.org") == null && AiTools.Service("www.googleapis.com") == null && AiTools.Service(null) == null);
+
+        With((e, count) =>
+        {
+            var store = e.Bus.Store;
+            var game = Path.Combine(temp, "aiwork", "game");
+            Directory.CreateDirectory(game);
+            File.WriteAllText(Path.Combine(game, "package.json"), "{}");
+            // The folders for tests lie in a temporary folder, which is not counted: the names come from another place.
+            const string there = @"F:\no-such-disk\game\src";
+            var tool = Start(e, 0, @"C:\Users\a\.local\bin\claude.exe");
+            var node = Start(e, tool, @"C:\Program Files\nodejs\node.exe", "node build.js");
+            var other = Start(e, 0, @"C:\Apps\editor.exe");
+            var browser = Start(e, tool, @"C:\Program Files\BraveSoftware\brave.exe", "brave.exe https://example.org");
+            var driven = Start(e, tool, @"C:\Program Files\BraveSoftware\brave.exe", "brave.exe --headless");
+            e.Work.Opened(1, node, there + @"\a.js", tells: true); e.Work.Read(1); e.Work.Closed(1, 11);
+            e.Work.Opened(2, node, there + @"\a.js", tells: true); e.Work.Read(2);
+            e.Work.Opened(3, node, there + @"\only-opened.js", tells: true); e.Work.Closed(3, 13); e.Work.Read(3);
+            e.Work.Opened(4, tool, there + @"\mapped.js", tells: true); e.Work.Mapped(tool, 14); e.Work.Closed(4, 14);
+            e.Work.Opened(5, tool, @"F:\no-such-disk\game\node_modules\x\i.js", tells: true); e.Work.Read(5);
+            e.Work.Opened(6, other, there + @"\b.js", tells: true); e.Work.Read(6);
+            e.OnChange(node, there + @"\a.js", "write"); e.OnChange(node, there + @"\a.js", "write"); e.OnChange(other, there + @"\b.js", "write");
+            e.OnChange(tool, there + @"\old.js", "delete");
+            e.NewFile(there + @"\made.js"); e.OnChange(tool, there + @"\made.js", "delete");
+            Names.Remember("203.0.113.77", "api.deepseek.com");
+            e.OnSend(node, "203.0.113.77", 443, 5000); e.OnSend(tool, "192.168.77.4", 443, 900); e.OnSend(browser, "203.0.113.77", 443, 70_000); e.OnSend(driven, "203.0.113.77", 443, 30);
+            e.OnSend(other, "203.0.113.77", 443, 40);
+            e.Work.Raised("claude-code", 1);
+            e.Work.Save(store, now: true); e.Traffic.Save(store, now: true);
+            var rows = store.Ai(DateTime.Today);
+            long N(string kind, string id = "claude-code") => rows.Where(r => r.Kind == kind && r.Tool == id).Sum(r => r.N);
+            Check($"AI: files are read once a day, not when only opened, nor packages ({N("read")})", N("read") == 2);
+            Check("AI: changed and deleted, but not what was made a moment ago", N("changed") == 1 && N("deleted") == 1);
+            Check("AI: the service it sends to, with its country; home is not counted", rows.Where(r => r.Kind == "sent").ToList() is [{ Place: "DeepSeek|CN", N: 5030 }]);
+            Check("AI: your own browser is not its work, one it drives is", e.Work.Tool(browser) == null && e.Work.Tool(driven) == "claude-code");
+            Check("AI: what it started", rows.Where(r => r.Kind == "ran").Select(r => r.Place).Order().SequenceEqual(new[] { "brave.exe", "node.exe" }));
+            Check("AI: nothing is written about other programs", rows.Where(r => r.Kind != "service").All(r => r.Tool == "claude-code"));
+            Check("AI: a program that talks to a service is suggested, a browser is not", rows.Where(r => r.Kind == "service").ToList() is [{ Tool: @"C:\Apps\editor.exe", Place: "DeepSeek|CN" }]);
+            Check("AI: folders by project and place", AiWork.Place(@"F:\no-such-disk\game\src", new(StringComparer.OrdinalIgnoreCase)) == @"o:F:\no-such-disk" && AiWork.Place(game, new(StringComparer.OrdinalIgnoreCase) { [Path.GetTempPath().TrimEnd('\\')] = false }) == "p:" + game &&
+                AiWork.Place(People.PersonalRoots[0].Root + @"no-such\deep\er", new(StringComparer.OrdinalIgnoreCase)) == "m:" + People.PersonalRoots[0].Root + "no-such");
+            Check("AI: without telling opened from read, opened counts", Again(() => { e.Work.Opened(9, tool, there + @"\guess.js", tells: false); }, "read") == 3);
+            e.OnChange(node, there + @"\a.js", "write");
+            Check("AI: the same file again after a save is still one", Again(() => { }, "changed") == 1);
+            AiTools.Mark(new[] { @"c:\apps\editor.exe" });
+            e.TellAiAgain();
+            Check("AI: a marked program is counted from then on, also when it runs already", e.Work.Tool(other) == @"c:\apps\editor.exe" && AiTools.ById(@"c:\apps\editor.exe").Name == "editor" && !AiWork.MayBeTool(@"C:\Apps\editor.exe"));
+            AiTools.Mark(Array.Empty<string>());
+            e.TellAiAgain();
+            Check("AI: and no longer when taken back", e.Work.Tool(other) == null);
+            Check("AI: a browser, a script host or Windows itself cannot be marked", !new[] { @"C:\X\chrome.exe", @"C:\X\python.exe", Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\notepad.exe" }.Any(AiWork.MayBeTool));
+            Check("AI: no signals from counting", store.Signals(0, 0, 50, 0, true).All(s => (string)s["kind"]! == "ai-script"));
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (var i = 0; i < 200_000; i++) e.Work.Changed(other, there + @"\b.js");
+            var idle = clock.ElapsedMilliseconds;
+            clock.Restart();
+            for (var i = 0; i < 200_000; i++) e.Work.Changed(node, there + @"\n" + i % 500 + ".js");
+            Check($"AI: 200 000 writes cost little (others {idle} ms, an AI tool {clock.ElapsedMilliseconds} ms)", idle < 500 && clock.ElapsedMilliseconds < 5000);
+            Check("instruction files of other agents are watched too", new[] { @"F:\g\QWEN.md", @"F:\g\.trae\rules\project_rules.md", @"F:\g\.kiro\steering\a.md", @"C:\Users\a\.qwen\settings.json" }.All(AgentFiles.IsAgentFile));
+
+            // The one that made a link is named when someone else deletes through it.
+            var place = Path.Combine(temp, "Temp", "check");
+            var target = Path.Combine(temp, "aiwork", "far");
+            Directory.CreateDirectory(place); Directory.CreateDirectory(target);
+            using (var mk = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{place}\\art\" \"{target}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!)
+                mk.WaitForExit();
+            e.Work.MadeFolder(node, place + @"\art"); e.Work.MadeFolder(node, place);
+            Check("AI: who made a link, at once", e.Work.MakerOf(store, place + @"\art") == "claude-code");
+            e.Work.Save(store, now: true);
+            Check("AI: and after a restart; an ordinary folder is forgotten", new AiWork().MakerOf(store, place + @"\ART") == "claude-code" && new AiWork().MakerOf(store, place) == null);
+            Directory.Delete(place + @"\art"); // the link alone
+            store.Clean(DateTime.Now.AddDays(40));
+            Check("AI: kept for a month", store.Ai(DateTime.Today).Count == 0 && store.AiLink((place + @"\art").ToLowerInvariant()) == null);
+
+            long Again(Action act, string kind)
+            {
+                act();
+                e.Work.Save(store, now: true);
+                return store.Ai(DateTime.Today).Where(r => r.Kind == kind && r.Tool == "claude-code").Sum(r => r.N);
+            }
+        });
+    }
+
     // --- A browser's own downloads are not your files ---
     With((e, count) =>
     {

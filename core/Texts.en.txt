@@ -1788,3 +1788,7 @@ An opened file is not yet a read one: programs look at the date and size this wa
  But not all of them together: they are {0} in all, and {1} was sent. At most {2} of them can have gone out whole.
 , само отворен
 , only opened
+ (направена от {0})
+ (made by {0})
+Тази програма не може да се отбележи като ИИ инструмент.
+This program cannot be marked as an AI tool.

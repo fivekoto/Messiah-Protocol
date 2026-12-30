@@ -190,6 +190,10 @@ internal sealed class Traffic
             store.AddTraffic(day, flows.Select(f => (f.Key, f.Value.Image, f.Value.Sent, f.Value.Received, f.Value.HomeSent, f.Value.HomeReceived)));
             if (Owners.Ready)
                 store.AddTalks(day, Talks(flows));
+            // Programs that talk to a known AI service, to suggest those that may be an AI tool.
+            store.AddAi(day, flows.Values.Where(f => AiWork.MayBeTool(f.Image)).SelectMany(f => f.With
+                .Select(w => (Who: AiTools.Service(Names.Known((w.Key.IsIPv4MappedToIPv6 ? w.Key.MapToIPv4() : w.Key).ToString())), N: w.Value.Sent + w.Value.Received))
+                .Where(w => w.Who != null).GroupBy(w => w.Who!.Value).Select(g => (f.Image, "service", g.Key.Name + "|" + g.Key.Country, g.Sum(w => w.N)))).ToList());
             own = OwnAddresses();
             flows.Clear();
             SaveHours(store, date);

@@ -52,6 +52,9 @@ internal static class Names
     public static string? Tracker(string ip) =>
         known.TryGetValue(ip, out var k) && (disguised.ContainsKey(ip) || Owners.IsTracker(k.Name)) ? k.Name : null;
 
+    /// <summary>The name of an address if a program asked for it. Nothing is looked up.</summary>
+    public static string? Known(string ip) => known.TryGetValue(ip, out var k) ? k.Name : null;
+
     /// <summary>The name of an address, if known. An unknown public address is looked up in the background.</summary>
     public static string? Of(string ip)
     {

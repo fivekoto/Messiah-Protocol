@@ -21,6 +21,8 @@ internal sealed class Proc
 
     /// <summary>The nearest AI tool among itself and its ancestors, if any.</summary>
     public Proc? Ai;
+    /// <summary>The AI tool its work is counted for (see AiWork). A browser an AI tool only opened works for you.</summary>
+    public string? AiTool;
 
     public readonly HashSet<string> Personal = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<string, string> Secrets = new(StringComparer.OrdinalIgnoreCase);

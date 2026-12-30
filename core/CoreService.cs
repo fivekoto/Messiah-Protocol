@@ -40,6 +40,7 @@ internal sealed class CoreService : BackgroundService
         bus = new SignalBus(store, () => config);
         guard = new Guard(() => config);
         etw = new EtwMonitor(bus, store, guard, () => config);
+        AiTools.Mark(config.AiPrograms);
         dns.Asked = Asks.Heard;
         watchers = new List<Watcher>
         {
@@ -66,6 +67,7 @@ internal sealed class CoreService : BackgroundService
             next.Save();
             configStamp = StampOf(Paths.ConfigFile);
             config = next;
+            TellAi();
             guard.PlantBait();
             CheckRulesOff();
         }
@@ -122,6 +124,7 @@ internal sealed class CoreService : BackgroundService
             {
                 etw.Traffic.Save(store);
             Asks.Save(store, etw.ImageOf);
+            etw.Work.Save(store);
                 if (Cleaning.Tick(store, DateTime.Now) is { } gone && gone != default)
                     bus.Info(T($"Почистено старо: сигнали {gone.Signals}, истории {gone.Stories}, трафик {gone.Traffic}, дневници {gone.Logs}"));
             }
@@ -151,6 +154,7 @@ internal sealed class CoreService : BackgroundService
         etw.Activity.Save(store, now: true);
         etw.Traffic.Save(store, now: true);
         Asks.Save(store, etw.ImageOf, now: true);
+        etw.Work.Save(store, now: true);
         store.SetState("cleanStop", "1");
         bus.Info(T("Messiah.Core спря нормално."));
     }
@@ -294,9 +298,16 @@ internal sealed class CoreService : BackgroundService
             return;
         configStamp = stamp;
         config = Config.Load();
+        TellAi();
         guard.PlantBait();
         bus.Info(T("Настройките са презаредени."));
         CheckRulesOff();
+    }
+
+    private void TellAi()
+    {
+        AiTools.Mark(config.AiPrograms);
+        etw.TellAiAgain();
     }
 
     private static DateTime StampOf(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;

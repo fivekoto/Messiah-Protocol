@@ -641,3 +641,43 @@ button.sort.on { color: var(--ink); }
   .status-rest .cards { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-width: 620px) { .day-when { display: none; } .live-bars button:nth-child(odd) .live-h { visibility: hidden; } }
+
+/* AI tools */
+.ai-maybe { display: grid; grid-template-columns: 20px 1fr auto; gap: 6px 14px; align-items: center; margin: 0 0 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ai-maybe > div { min-width: 0; overflow-wrap: anywhere; }
+.ai-watch { list-style: none; margin: 6px 0 24px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ai-watch li + li { border-top: 1px solid var(--line); }
+.ai-watch button { display: grid; grid-template-columns: 20px 1fr auto; gap: 4px 12px; align-items: center; width: 100%; padding: 12px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ai-watch button:hover { background: var(--soft); }
+.ai-watch .red svg { color: var(--red); } .ai-watch .yellow svg { color: var(--yellow); }
+.ai-calm { display: flex; gap: 10px; align-items: center; margin: 6px 0 24px; color: var(--green); }
+.ai-split { display: grid; grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr); gap: 24px; align-items: start; }
+.ai-split > div > h2 { margin-top: 0; }
+.ai-tools { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.ai-tool { display: grid; gap: 4px; width: 100%; padding: 14px 16px; color: inherit; font: inherit; text-align: left; cursor: pointer; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ai-tool:hover { border-color: var(--muted); }
+.ai-tool.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ai-tool:focus-visible, .ai-watch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ai-tool .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; align-items: baseline; }
+.ai-now::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--green); }
+.ai-detail { min-width: 0; padding: 20px 24px 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ai-detail h2 { margin: 0; } .ai-detail h3 { margin: 24px 0 6px; }
+.ai-figures { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 18px 0 0; }
+.ai-figures dt { color: var(--muted); font-size: 13px; } .ai-figures dd { margin: 0; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ai-scroll { overflow-x: auto; }
+.ai-folders { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ai-folders th { padding: 4px 0 6px 16px; color: var(--muted); font-size: 13px; font-weight: 400; text-align: right; }
+.ai-folders td { padding: 8px 0 8px 16px; border-top: 1px solid var(--line); text-align: right; }
+.ai-folders th:first-child, .ai-folders td:first-child { padding-left: 0; min-width: 110px; text-align: left; overflow-wrap: anywhere; }
+.ai-personal { color: var(--yellow); }
+.ai-bars { list-style: none; margin: 0; padding: 0; }
+.ai-bars li { display: grid; grid-template-columns: minmax(120px, 2fr) 3fr 76px; gap: 14px; align-items: center; padding: 5px 0; }
+.ai-bars i { display: block; height: 8px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.ai-bars li > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.ai-unseen { max-width: 70ch; margin: 24px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+@media (max-width: 1150px) { .ai-split { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .ai-maybe, .ai-watch button { grid-template-columns: 20px 1fr; } .ai-maybe > .row, .ai-watch button > :last-child { grid-column: 2; }
+  .ai-detail { padding: 16px; } .ai-folders th, .ai-folders td { padding-left: 10px; }
+  .ai-bars li { grid-template-columns: 1fr 76px; } .ai-bars .track { grid-row: 2; grid-column: 1 / -1; }
+}

@@ -42,23 +42,13 @@ internal static class Rules
         "acrord32.exe", "acrobat.exe", "foxitpdfreader.exe", "foxitreader.exe", "sumatrapdf.exe",
         "chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe", "vivaldi.exe");
 
-    /// <summary>AI tools and agents. Matched against the program name, its folders and its command line.</summary>
-    private static readonly Regex AiTool = new(
-        @"claude|anthropic|cursor|windsurf|copilot|codex|openai|chatgpt|gemini|ollama|lm[\s-]?studio|lmstudio|" +
-        @"aider|cline|continue\.dev|tabnine|codeium|kobold|pinokio|comfyui|anythingllm|open[\s-]?webui|" +
-        @"gpt4all|jan\.ai|text-generation|sillytavern|open-interpreter|crewai|autogen|langchain|llama",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     /// <summary>
     /// An AI tool: by its program name or folder, or a script host whose command runs an agent
     /// (for example node running @anthropic-ai/claude-code).
     /// </summary>
     public static bool IsAiTool(string image, string commandLine)
     {
-        var name = Path.GetFileName(image);
-        if (AiTool.IsMatch(name) || AiTool.IsMatch(Path.GetDirectoryName(image) ?? ""))
-            return true;
-        return Interpreters.Contains(name) && AiTool.IsMatch(commandLine);
+        return AiTools.Of(image, commandLine) != null;
     }
 
     /// <summary>A program living where anyone can drop files: not Windows, not Program Files.</summary>

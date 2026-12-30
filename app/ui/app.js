@@ -195,7 +195,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 // --- Navigation -------------------------------------------------------------------------------------------
 
-const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, traffic: viewTraffic, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch };
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, ai: viewAi, traffic: viewTraffic, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch };
 
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button[data-view]");
@@ -532,6 +532,61 @@ async function markNormal(id, key) {
 }
 
 // --- Programs and connections ------------------------------------------------------------------------------
+
+// --- AI tools: what each one did, with everything it started ----------------------------------------------
+
+const aiOpts = { days: 7, tool: null };
+
+async function markAi(image, on) {
+  try { await call("aiTools.mark", { image, on }); toast(t(on ? "tools.done" : "tools.undone")); return true; } catch (e) { fail(e); return false; }
+}
+
+async function viewAi(box) {
+  const o = aiOpts, d = await call("aiTools", { days: o.days });
+  const change = c => { Object.assign(o, c); return show("ai"); };
+  const num = n => n.toLocaleString(lang === "en" ? "en-GB" : "bg-BG");
+  const from = x => [x.maker && x.maker !== x.name && x.maker, country(x.country)].filter(Boolean).join(" · ");
+  const place = x => x.name ? x.name + (x.country ? " · " + country(x.country) : "") : t("tools.unknown");
+  const one = d.tools.find(x => x.id === o.tool) || d.tools[0];
+  const pick = async (id, scroll) => { await change({ tool: id }); const to = document.querySelector(scroll ? ".ai-detail" : ".ai-tool.on"); if (scroll) to?.scrollIntoView({ block: "nearest" }); else to?.focus(); };
+  box.append(el("p", { class: "help", text: t("tools.help") }), el("div", { class: "toolbar" }, [1, 7, 30].map(n =>
+    el("button", { class: "chip" + (o.days === n ? " on" : ""), "aria-pressed": String(o.days === n), text: t("traffic.d" + n), onclick: () => change({ days: n }) }))));
+  const start = new Date(); start.setHours(12, 0, 0, 0); start.setDate(start.getDate() + 1 - o.days);
+  if (d.first && new Date(d.first + "T12:00:00") > start) box.append(el("p", { class: "muted small", text: t("tools.first", { d: day(d.first + "T12:00:00") }) }));
+  for (const m of d.maybe) box.append(el("section", { class: "ai-maybe" }, icon("sparkle"), el("div", null, el("strong", { text: t("tools.maybe") }),
+    el("div", { text: t("tools.maybeText", { name: m.name, list: m.services.map(place).join(", ") }) }), el("div", { class: "muted small mono", text: m.image })),
+    el("div", { class: "row wrap" }, btn("", "check", t("tools.yes"), async () => { if (await markAi(m.image, true)) show("ai"); }),
+      btn("quiet", "ban", t("tools.no"), async () => { try { await call("aiTools.not", { image: m.image }); show("ai"); } catch (e) { fail(e); } }))));
+  if (!d.tools.length) { box.append(el("p", { class: "muted", text: t(d.first ? "tools.noneNow" : "tools.none") })); return; }
+
+  const events = d.tools.flatMap(x => x.events.map(s => ({ s, x }))).sort((a, b) => b.s.severity - a.s.severity || b.s.id - a.s.id);
+  const seen = new Set(), few = events.filter(e => !seen.has(e.s.id) && seen.add(e.s.id)).slice(0, 5);
+  box.append(el("h2", { text: t("tools.watch") }), few.length
+    ? el("ul", { class: "ai-watch" }, few.map(({ s, x }) => el("li", null, el("button", { class: sevClass(s), onclick: () => openSignal(s.id) }, icon(KIND_ICON[s.kind] || "bell"),
+        el("span", null, el("strong", { text: x.name + ": " }), s.title), el("span", { class: "muted small", text: when(s.ts) })))))
+    : el("p", { class: "ai-calm" }, icon("check"), t("tools.calm")));
+
+  const cell = v => el("td", { class: "num" + (v ? "" : " muted"), text: num(v) });
+  const most = Math.max(1, ...one.to.map(x => x.sent));
+  box.append(el("div", { class: "ai-split" },
+    el("div", null, el("h2", { text: t("tools.list") }), el("ul", { class: "ai-tools" }, d.tools.map(x => el("li", null,
+      el("button", { class: "ai-tool" + (x === one ? " on" : ""), "aria-pressed": String(x === one), onclick: () => pick(x.id, false) },
+        el("span", { class: "top" }, el("strong", { text: x.name }), el("span", { class: "muted small" + (x.now ? " ai-now" : ""), text: x.now ? t("tools.now") : when(new Date(x.last * 1000).toISOString()) })),
+        from(x) && el("span", { class: "muted small", text: from(x) }),
+        el("span", { class: "muted small", text: t("tools.did", { r: num(x.read), c: num(x.changed), d: num(x.deleted), s: kb(x.sent) }) })))))),
+    el("section", { class: "ai-detail", "aria-label": one.name }, el("h2", { text: one.name }), el("p", { class: "muted small", text: [from(one), t("tools.with")].filter(Boolean).join(" · ") }),
+      el("dl", { class: "ai-figures" }, [["read", num(one.read)], ["changed", num(one.changed)], ["deleted", num(one.deleted)], ["sent", kb(one.sent)]].map(([k, v]) => el("div", null, el("dt", { text: t("tools." + k) }), el("dd", { text: v })))),
+      el("h3", { text: t("tools.where") }),
+      one.folders.length ? el("div", { class: "ai-scroll" }, el("table", { class: "ai-folders" }, el("thead", null, el("tr", null, el("th", { scope: "col", text: t("tools.folder") }), ["read", "changed", "deleted"].map(k => el("th", { scope: "col", class: "num", text: t("tools." + k) })))),
+        el("tbody", null, one.folders.map(f => el("tr", null, el("td", null, f.path, f.personal && el("div", { class: "small ai-personal", text: t("tools.personal") })), cell(f.read), cell(f.changed), cell(f.deleted))))))
+        : el("p", { class: "muted", text: t("tools.noFiles") }),
+      el("h3", { text: t("tools.to") }),
+      one.to.length ? el("ul", { class: "ai-bars" }, one.to.map(x => { const bar = el("i", { "aria-hidden": "true" }); bar.style.width = 100 * x.sent / most + "%"; return el("li", null, el("span", { text: place(x) }), el("span", { class: "track" }, bar), el("span", { class: "num", text: kb(x.sent) })); }))
+        : el("p", { class: "muted", text: t("tools.noSent") }),
+      one.ran.length > 0 && el("h3", { text: t("tools.ran") }), one.ran.length > 0 && el("p", { text: one.ran.map(x => x.name + " ×" + num(x.times)).join(" · ") }),
+      one.marked && el("div", { class: "row wrap" }, el("span", { class: "muted", text: t("tools.marked") }), btn("quiet", "ban", t("tools.unmark"), async () => { if (await markAi(one.id, false)) show("ai"); })),
+      el("p", { class: "muted small ai-unseen", text: t("tools.unseen") }))));
+}
 
 // --- Traffic: how much each program sent and received over a longer time -----------------------------------------
 
@@ -1363,7 +1418,7 @@ async function tabAbout(box) {
 // --- Start ------------------------------------------------------------------------------------------------------
 
 function decorateNav() {
-  const pics = { status: "status", signals: "bell", programs: "app", traffic: "swap", devices: "network", startup: "power", settings: "sliders" };
+  const pics = { status: "status", signals: "bell", programs: "app", ai: "sparkle", traffic: "swap", devices: "network", startup: "power", settings: "sliders" };
   document.querySelectorAll("#nav button").forEach(b => b.prepend(icon(pics[b.dataset.view])));
 }
 
@@ -1503,6 +1558,11 @@ const Check = {
     } else this.errors.push("signals: an empty list in spite of the sample signals");
     await this.go("programs", () => show("programs"));
     need("who asks for the numbers", document.querySelectorAll("#view .asks-box li").length > 1);
+    for (const days of [1, 7, 30]) await this.go("ai tools " + days, () => { aiOpts.days = days; return show("ai"); });
+    need("the AI tools", document.querySelectorAll("#view .ai-tool").length > 1 && document.querySelectorAll("#view .ai-folders tbody tr").length > 0 && document.querySelectorAll("#view .ai-bars li").length > 0);
+    need("a program that may be an AI tool", document.querySelector("#view .ai-maybe"));
+    need("signals of AI tools", document.querySelector("#view .ai-watch button"));
+    await this.go("ai tool", () => [...document.querySelectorAll("#view .ai-tool")].at(-1)?.click());
     for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
     if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
     await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
@@ -1521,7 +1581,7 @@ const Check = {
     closeDrawer();
     // Pressed twice quickly, a page is there once; pressed on the way to another, it does not come along.
     const pages = document.getElementById("view").children;
-    for (const name of ["status", "signals", "programs", "traffic", "devices", "startup", "settings"]) {
+    for (const name of ["status", "signals", "programs", "ai", "traffic", "devices", "startup", "settings"]) {
       await this.go(name + " twice", () => Promise.all([show(name), show(name)]));
       need("shown twice", pages.length === 1 && pages[0].childElementCount > 0 && document.querySelectorAll(".live-stage").length === (name === "status" ? 1 : 0));
     }
@@ -1705,6 +1765,22 @@ const Demo = {
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
       "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
+      "aiTools.mark": () => true, "aiTools.not": () => true, "aiTools.may": () => ({ may: /sync/.test(a.image), marked: false }),
+      aiTools: async () => {
+        const bg = lang === "bg", many = { 1: 1, 7: 5, 30: 17 }[a.days] || 5, red = (await this.call("signals", { limit: 50, learned: false })).filter(s => s.severity > 0).slice(0, 2);
+        const tool = (id, name, maker, country, now, last, folders, to, ran, events) => {
+          folders = folders.map(([path, read, changed, deleted, personal]) => ({ path, personal: !!personal, read: read * many, changed: changed * many, deleted: deleted * many }));
+          const sum = k => folders.reduce((s, f) => s + f[k], 0);
+          return { id, name, maker, country, marked: id.includes("\\"), now, last: Date.now() / 1000 - last * 60, read: sum("read"), changed: sum("changed"), deleted: sum("deleted"), sent: to.reduce((s, x) => s + x[2], 0) * many * 1048576, received: 0, folders,
+            to: to.map(([name, country, mb]) => ({ name, country, sent: mb * many * 1048576 })), ran: ran.map(([name, n]) => ({ name, times: n * many })), events };
+        };
+        return { first: this.ago(4 * 1440).slice(0, 10), tools: [
+          tool("one", "Example Code", "Example AI", "US", true, 1, [[bg ? "C:\\Users\\Ivan\\Documents\\Бележки" : "C:\\Users\\Ivan\\Documents\\Notes", 2, 0, 0, true], ["F:\\my-game", 212, 64, 3], ["F:\\website", 41, 9, 0]], [["Example AI", "US", 61], ["Example Hosting", "DE", 4], ["", "", .3]], [["git.exe", 38], ["node.exe", 21], ["powershell.exe", 12]], red),
+          tool("two", "Example Agent", "Sample Models", "CN", false, 95, [["F:\\my-game", 88, 52, 0]], [["Sample Models", "CN", 32]], [["node.exe", 14]], []),
+          tool("three", "Example Studio", "Sample Lab", "JP", false, 1500, [["F:\\website", 12, 4, 1]], [["Sample Lab", "JP", 7], ["Example Cloud", "FR", 2]], [], []),
+          tool("c:\\tools\\local model\\run.exe", "run", "", "", false, 2900, [["F:\\models", 6, 1, 0]], [], [], [])],
+          maybe: [{ image: "C:\\Tools\\helper.exe", name: "helper.exe", services: [{ name: "Sample Models", country: "CN" }] }] };
+      },
       "talks.set": () => true,
       asks: () => [{ program: "a", image: "C:\\Program Files\\Drawing\\update.exe", name: "update.exe", items: [{ what: "disk", times: 340, today: 28 }, { what: "computer", times: 210, today: 17 }] },
         { program: "b", image: "C:\\Program Files\\Browser\\browser.exe", name: "browser.exe", items: [{ what: "processor", times: 1, today: 1 }] }].filter(p => !a.keys.length || p.program === "b" && a.keys.some(k => k.includes("rowser"))),

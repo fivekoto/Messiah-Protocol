@@ -496,6 +496,10 @@ const Home = {
             ? btn("", "globe", t("live.unblock"), async () => { try { await call("unblock", { id: p.blocked }); } catch (e) { fail(e); } await poll(true); if (chosen === n) choose(n); })
             : btn("", "ban", t("act.block"), async () => { await blockProgram(p.image, p.name); await poll(true); if (chosen === n) choose(n); })),
           btn("quiet", "check", t("act.close"), () => choose(null))));
+      if (real) call("aiTools.may", { image: p.image }).then(m => {
+        if (!m.may && !m.marked || chosen !== n) return;
+        document.querySelector(".live-acts")?.append(btn("quiet", "sparkle", t(m.marked ? "tools.unmark" : "tools.yes"), async () => { if (await markAi(p.image, !m.marked) && chosen === n) { await poll(true); choose(n); } }));
+      }).catch(() => {});
       waitShown = ""; waiting(n, true);
       call("talks", { keys: p.keys, days: 1 }).then(d => {
         if (!d.on) return;

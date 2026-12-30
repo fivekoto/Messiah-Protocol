@@ -85,6 +85,9 @@ folder.
   devices on your network and what Windows does in the background. It talks to the guard over a local named pipe
   that answers only the installed window. Its Programs page also lists who asked Windows for the serial number of the
   disk, the computer or the processor (only questions through WMI are seen; there are other ways).
+- 🤖 **AI tools on one page**: what each AI tool did, together with everything it started: files read, changed and deleted by folder,
+  whom it sent to (company and country), what it ran and which signals it raised. A tool Messiah does not know can be
+  marked by you. Only counts and folder names are kept, for a month.
 - 🪶 **Built to stay light**: the window keeps its web view only while it is open; the guard does its work in the
   background with as little memory as it can.
 

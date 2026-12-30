@@ -77,6 +77,7 @@ that is off is not watched at all.
 ## The other pages
 
 - **Programs and connections**: what each program sent and touched in the last half hour.
+- **AI tools**: what each AI tool read, changed, deleted and sent, for up to a month. If one is missing, press **This is an AI tool** in the panel of the program.
 - **Traffic**: how much each program sent and received, for up to 12 months.
 - **Devices**: what is on your home network and what was plugged in by USB. Use **Rename** to give a device a name you know.
 - **Windows**: what starts with the computer, what Windows does on its own, and settings malware likes to change.

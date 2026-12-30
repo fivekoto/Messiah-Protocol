@@ -91,6 +91,12 @@ internal static class UiCheck
             (@"c:\test\python.exe", "", "", "", 500L, 0L), (@"c:\test\python.exe", "Example Hosting", "DE", "", 10_000L, 20_000L),
         });
         core.Store.AddAsks(DateTime.Today, new[] { (@"c:\test\python.exe", @"C:\Test\python.exe", "disk", 12L), (@"c:\test\python.exe", @"C:\Test\python.exe", "computer", 1L), ("", "", "processor", 2L) });
+        var red = core.Store.LastSignalId();
+        core.Store.AddAi(DateTime.Today, new[]
+        {
+            ("claude-code", "read", @"p:C:\Test\game", 40L), ("claude-code", "changed", @"m:C:\Test\Notes", 3L), ("claude-code", "sent", "Example AI|US", 5_000_000L), ("claude-code", "ran", "git.exe", 4L),
+            ("claude-code", "signal", red.ToString(), 1L), (@"c:\test\marked.exe", "read", @"o:C:\Test", 1L), (@"C:\Test\helper.exe", "service", "Example AI|US", 900L),
+        }, new Dictionary<string, long> { ["claude-code"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
         // Two programs at work, for the living start page.
         core.Etw.Started(5001, 0, @"C:\Test\python.exe", "python.exe", DateTime.Now, isNew: true);
         core.Etw.OnReceive(5001, IPAddress.Parse("203.0.113.5"), null, 50_000);

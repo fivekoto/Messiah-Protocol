@@ -23,12 +23,12 @@ internal sealed class AgentFiles : IDisposable
 {
     private static readonly HashSet<string> FileNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENT.md", "GEMINI.md", ".cursorrules", ".windsurfrules",
+        "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENT.md", "GEMINI.md", "QWEN.md", ".cursorrules", ".windsurfrules",
         ".clinerules", "copilot-instructions.md", ".mcp.json", "mcp.json", "mcp_config.json",
         "claude_desktop_config.json", ".claude.json",
     };
 
-    private static readonly string[] RuleFolders = { @"\.claude\commands\", @"\.claude\agents\", @"\.claude\skills\", @"\.cursor\rules\", @"\.github\instructions\" };
+    private static readonly string[] RuleFolders = { @"\.claude\commands\", @"\.claude\agents\", @"\.claude\skills\", @"\.cursor\rules\", @"\.trae\rules\", @"\.kiro\steering\", @"\.roo\rules\", @"\.github\instructions\" };
 
     /// <summary>Cheap enough for every file event: a name check, then a few folder checks.</summary>
     public static bool IsAgentFile(string path)
@@ -43,7 +43,7 @@ internal sealed class AgentFiles : IDisposable
         if (FileNames.Contains(name))
             return true;
         if (name.Equals("settings.json", StringComparison.OrdinalIgnoreCase) || name.Equals("settings.local.json", StringComparison.OrdinalIgnoreCase))
-            return path.Contains(@"\.claude\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\.gemini\", StringComparison.OrdinalIgnoreCase);
+            return path.Contains(@"\.claude\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\.gemini\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\.qwen\", StringComparison.OrdinalIgnoreCase);
         if (name.Equals("config.toml", StringComparison.OrdinalIgnoreCase))
             return path.Contains(@"\.codex\", StringComparison.OrdinalIgnoreCase);
         if (name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mdc", StringComparison.OrdinalIgnoreCase))

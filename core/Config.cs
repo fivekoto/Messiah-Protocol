@@ -61,6 +61,10 @@ internal sealed class Config
     /// <summary>Download once a week the public lists that say whose an address is and which names track you (see Owners).</summary>
     public bool AddressLists { get; set; } = true;
 
+    /// <summary>Programs you marked as AI tools, and the suggested ones you said are not (see AiTools, Rules.Stable).</summary>
+    public List<string> AiPrograms { get; set; } = new();
+    public List<string> AiNot { get; set; } = new();
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
@@ -80,6 +84,8 @@ internal sealed class Config
                 var loaded = JsonSerializer.Deserialize<Config>(text, Json) ?? new Config();
                 // Settings added in a newer version are written in, so the file always shows every option.
                 loaded.NotifyRules ??= new();
+                loaded.AiPrograms ??= new();
+                loaded.AiNot ??= new();
                 if (!text.Contains("\"rulesOff\"") || !text.Contains("\"notifyRules\""))
                     try { File.WriteAllText(Paths.ConfigFile, JsonSerializer.Serialize(loaded, Json)); } catch { }
                 return loaded;

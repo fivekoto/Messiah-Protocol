@@ -86,6 +86,24 @@ internal sealed class Api
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
             ["talks"] = a => etw.Traffic.With(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), Keys(a), core.Config.AddressLists),
             ["asks"] = a => core.Asks.View(store, etw.ImageOf, Keys(a)),
+            ["aiTools"] = a => etw.Work.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), core.Config),
+            ["aiTools.may"] = a => new { May = AiWork.MayBeTool(Str(a, "image")), Marked = AiTools.IsMarked(Str(a, "image")) },
+            ["aiTools.mark"] = a =>
+            {
+                var image = Str(a, "image");
+                if (Bool(a, "on") && !AiWork.MayBeTool(image))
+                    throw new ArgumentException(T("Тази програма не може да се отбележи като ИИ инструмент."));
+                var program = Rules.Stable(image);
+                core.ChangeConfig(c =>
+                {
+                    c.AiPrograms.RemoveAll(p => p.Equals(program, StringComparison.OrdinalIgnoreCase));
+                    c.AiNot.Remove(program);
+                    if (Bool(a, "on"))
+                        c.AiPrograms.Add(program);
+                });
+                return true;
+            },
+            ["aiTools.not"] = a => { var program = Rules.Stable(Str(a, "image")); core.ChangeConfig(c => { if (!c.AiNot.Contains(program)) c.AiNot.Add(program); }); return true; },
             ["talks.set"] = a => { core.ChangeConfig(c => c.AddressLists = Bool(a, "on")); return true; },
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
             ["devices"] = _ => Devices(),
