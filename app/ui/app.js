@@ -535,20 +535,27 @@ async function markNormal(id, key) {
 
 // --- AI tools: what each one did, with everything it started ----------------------------------------------
 
-const aiOpts = { days: 7, tool: null };
+const aiOpts = { days: 7, tool: null, order: null };
 
 async function markAi(image, on, pid) {
   try { await call("aiTools.mark", { image, on, pid }); toast(t(on ? "tools.done" : "tools.undone")); return true; } catch (e) { fail(e); return false; }
 }
 
-async function viewAi(box) {
+async function viewAi(box, opts) {
   const o = aiOpts, d = await call("aiTools", { days: o.days });
+  if (Check.otherWay) d.tools.reverse(); // the check: as if the others were active meanwhile
+  // The guard puts the last active first. While you look from one to another nothing may move under the mouse.
+  if (opts.keep && o.order) {
+    const at = x => { const i = o.order.indexOf(x.id); return i < 0 ? o.order.length : i; };
+    d.tools.sort((a, b) => at(a) - at(b));
+  }
+  o.order = d.tools.map(x => x.id);
   const change = c => { Object.assign(o, c); return show("ai"); };
   const num = n => n.toLocaleString(lang === "en" ? "en-GB" : "bg-BG");
   const from = x => [x.maker && x.maker !== x.name && x.maker, country(x.country), x.local && t("tools.local")].filter(Boolean).join(" · ");
   const place = x => x.name ? x.name + (x.country ? " · " + country(x.country) : "") : t("tools.unknown");
   const one = d.tools.find(x => x.id === o.tool) || d.tools[0];
-  const pick = async (id, scroll) => { await change({ tool: id }); const to = document.querySelector(scroll ? ".ai-detail" : ".ai-tool.on"); if (scroll) to?.scrollIntoView({ block: "nearest" }); else to?.focus(); };
+  const pick = async (id, scroll) => { o.tool = id; await show("ai", { keep: true }); const to = document.querySelector(scroll ? ".ai-detail" : ".ai-tool.on"); if (scroll) to?.scrollIntoView({ block: "nearest" }); else to?.focus(); };
   box.append(el("p", { class: "help", text: t("tools.help") }), el("div", { class: "toolbar" }, [1, 7, 30].map(n =>
     el("button", { class: "chip" + (o.days === n ? " on" : ""), "aria-pressed": String(o.days === n), text: t("traffic.d" + n), onclick: () => change({ days: n }) }))));
   const start = new Date(); start.setHours(12, 0, 0, 0); start.setDate(start.getDate() + 1 - o.days);
@@ -1498,6 +1505,7 @@ const Check = {
       need("still marked after it was opened", !marked.classList.contains("wait"));
       need("its signals are gone from the panel", document.querySelector(".live-wait li"));
       // The yellow one can be marked as normal right there (in the second round it is so already), the red one cannot.
+      for (let i = 0; i < 60 && lang !== "en" && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
       const normal = document.querySelector(".live-wait .live-normal");
       need("no 'this is normal' in the panel", normal || lang === "en");
       need("'this is normal' on a red signal", !document.querySelector(".live-wait .red .live-normal"));
@@ -1566,7 +1574,14 @@ const Check = {
     need("the AI tools", document.querySelectorAll("#view .ai-tool").length > 1 && document.querySelectorAll("#view .ai-folders tbody tr").length > 0 && document.querySelectorAll("#view .ai-bars li").length > 0);
     need("a program that may be an AI tool", document.querySelector("#view .ai-maybe"));
     need("signals of AI tools", document.querySelector("#view .ai-watch button"));
+    const tools = () => [...document.querySelectorAll("#view .ai-tool strong")].map(x => x.textContent).join();
+    const order = tools();
+    this.otherWay = true;
     await this.go("ai tool", () => [...document.querySelectorAll("#view .ai-tool")].at(-1)?.click());
+    need("the AI tools stay in place when one is opened", tools() === order && document.querySelector("#view li:last-child > .ai-tool.on"));
+    await this.go("ai tools again", () => show("ai"));
+    need("the last active AI tool first on a new opening", tools() !== order);
+    this.otherWay = false;
     for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
     if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
     await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
