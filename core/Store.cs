@@ -53,6 +53,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS asks(
               day TEXT NOT NULL, program TEXT NOT NULL, what TEXT NOT NULL, image TEXT NOT NULL, times INTEGER NOT NULL,
               PRIMARY KEY(day, program, what)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS sites(
+              day TEXT NOT NULL, program TEXT NOT NULL, owner TEXT NOT NULL, country TEXT NOT NULL, site TEXT NOT NULL, n INTEGER NOT NULL,
+              PRIMARY KEY(day, program, owner, country, site)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS aiwork(
               day TEXT NOT NULL, tool TEXT NOT NULL, kind TEXT NOT NULL, place TEXT NOT NULL, n INTEGER NOT NULL,
               PRIMARY KEY(day, tool, kind, place)) WITHOUT ROWID;
@@ -325,6 +328,22 @@ internal sealed class Store : IDisposable
     public string? AiFirst() => Scalar<string>("SELECT MIN(day) FROM aiwork WHERE kind <> 'service'");
     public string? AiLink(string link) => Scalar<string>("SELECT tool FROM aiwork WHERE kind = 'link' AND place = $p ORDER BY day DESC LIMIT 1", ("$p", link));
 
+    public void AddSites(DateTime day, IEnumerable<(string Program, string Owner, string Country, string Site, long N)> rows)
+    {
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+                Exec("INSERT INTO sites(day, program, owner, country, site, n) VALUES($d, $p, $o, $c, $s, $n) ON CONFLICT(day, program, owner, country, site) DO UPDATE SET n=n+excluded.n",
+                    ("$d", day.ToString("yyyy-MM-dd")), ("$p", r.Program), ("$o", r.Owner), ("$c", r.Country), ("$s", r.Site), ("$n", r.N));
+            tx.Commit();
+        }
+    }
+
+    public List<(string Owner, string Country, string Site, long N)> Sites(DateTime from, IEnumerable<string> programs) =>
+        programs.Distinct().SelectMany(p => Rows("SELECT owner, country, site, SUM(n) AS n FROM sites WHERE day >= $f AND program = $p GROUP BY 1, 2, 3", ("$f", from.ToString("yyyy-MM-dd")), ("$p", p)))
+            .GroupBy(r => ((string)r["owner"]!, (string)r["country"]!, (string)r["site"]!)).Select(g => (g.Key.Item1, g.Key.Item2, g.Key.Item3, g.Sum(r => (long)r["n"]!))).ToList();
+
     public string? TalksFirst() => Scalar<string>("SELECT MIN(day) FROM talks");
 
     public List<(string Owner, string Country, string Tracker, long Sent, long Received)> Talks(DateTime from, IEnumerable<string> programs) =>
@@ -364,6 +383,7 @@ internal sealed class Store : IDisposable
         lock (gate)
         {
             Delete("DELETE FROM talks WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
+            Delete("DELETE FROM sites WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM aiwork WHERE day < $t", now.AddDays(-AiWork.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM asks WHERE day < $t", now.AddDays(-Messiah.Core.Asks.KeepDays).ToString("yyyy-MM-dd"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +

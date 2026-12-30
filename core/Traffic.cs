@@ -84,6 +84,23 @@ internal sealed class Traffic
         .GroupBy(t => (t.Program, t.Owner, t.Country, t.Tracker))
         .Select(g => (g.Key.Program, g.Key.Owner, g.Key.Country, g.Key.Tracker, g.Sum(t => t.Sent), g.Sum(t => t.Received)));
 
+    /// <summary>A program that shows sites: which ones is your own business, so Messiah does not write them down.</summary>
+    public static bool Browses(string image)
+    {
+        var name = Path.GetFileName(image);
+        return Rules.Browsers.Contains(name) || name.Equals("msedgewebview2.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The largest sites of each program under the company whose addresses they are.
+    private static IEnumerable<(string Program, string Owner, string Country, string Site, long N)> Sites(IEnumerable<KeyValuePair<string, Flow>> flows) =>
+        flows.Where(f => !Browses(f.Value.Image)).SelectMany(f => f.Value.With.Select(w =>
+        {
+            var ip = w.Key.IsIPv4MappedToIPv6 ? w.Key.MapToIPv4() : w.Key;
+            var o = Owners.Of(ip);
+            return (Program: f.Key, Owner: o?.Name ?? "", Country: o?.Country ?? "", Site: Names.Site(ip.ToString()) ?? "", N: w.Value.Sent + w.Value.Received);
+        }).Where(s => s.Site.Length > 0).GroupBy(s => (s.Program, s.Owner, s.Country, s.Site))
+            .Select(g => (g.Key.Program, g.Key.Owner, g.Key.Country, g.Key.Site, N: g.Sum(s => s.N))).OrderByDescending(s => s.N).Take(50));
+
     private static HashSet<IPAddress> OwnAddresses()
     {
         try
@@ -189,7 +206,10 @@ internal sealed class Traffic
             // What was counted until now belongs to the day it was counted in.
             store.AddTraffic(day, flows.Select(f => (f.Key, f.Value.Image, f.Value.Sent, f.Value.Received, f.Value.HomeSent, f.Value.HomeReceived)));
             if (Owners.Ready)
+            {
                 store.AddTalks(day, Talks(flows));
+                store.AddSites(day, Sites(flows));
+            }
             // Programs that talk to a known AI service, to suggest those that may be an AI tool.
             store.AddAi(day, flows.Values.Where(f => AiWork.MayBeTool(f.Image)).SelectMany(f => f.With
                 .Select(w => (Who: AiTools.Service(Names.Known((w.Key.IsIPv4MappedToIPv6 ? w.Key.MapToIPv4() : w.Key).ToString())), N: w.Value.Sent + w.Value.Received))
@@ -231,11 +251,16 @@ internal sealed class Traffic
     {
         Save(store, now: true);
         var from = DateTime.Today.AddDays(1 - Math.Clamp(days, 1, KeepTalkDays));
-        var rows = store.Talks(from, programs);
+        var keys = programs.ToList();
+        var rows = store.Talks(from, keys);
+        var sites = store.Sites(from, keys);
+        var provider = Provider.Now;
         return new
         {
-            On = on, Ready = Owners.Ready, From = from.ToString("yyyy-MM-dd"), First = store.TalksFirst(),
-            Owners = rows.GroupBy(r => (r.Owner, r.Country)).Select(g => new { g.Key.Owner, g.Key.Country, Sent = g.Sum(r => r.Sent), Received = g.Sum(r => r.Received) })
+            On = on, Ready = Owners.Ready, Browser = keys.Any(Browses), From = from.ToString("yyyy-MM-dd"), First = store.TalksFirst(),
+            Owners = rows.GroupBy(r => (r.Owner, r.Country)).Select(g => new { g.Key.Owner, g.Key.Country, Sent = g.Sum(r => r.Sent), Received = g.Sum(r => r.Received),
+                Provider = provider != null && provider.Name == g.Key.Owner && provider.Country == g.Key.Country,
+                Sites = sites.Where(s => s.Owner == g.Key.Owner && s.Country == g.Key.Country).OrderByDescending(s => s.N).Select(s => s.Site).Take(5) })
                 .OrderByDescending(o => o.Sent + o.Received).Take(100),
             Trackers = rows.Where(r => r.Tracker.Length > 0).GroupBy(r => r.Tracker).Select(g => new { Name = g.Key, g.First().Owner, Sent = g.Sum(r => r.Sent), Received = g.Sum(r => r.Received) })
                 .OrderByDescending(t => t.Sent).Take(200),

@@ -164,6 +164,7 @@ try
         Check("nobody's addresses stay nobody's", new[] { "192.0.2.200", "198.51.100.1", "10.0.0.1", "255.255.255.255", "2001:db8:1::1" }.All(a => Owners.Of(ip(a)) == null));
         Check("trackers by name, with everything under it", Owners.IsTracker("track.example") && Owners.IsTracker("a.b.count.example") && Owners.IsTracker("x.telemetry.maker.example"));
         Check("not a tracker: a like name, one page, one other site, an exception", !new[] { "mytrack.example", "example", "shop.example", "news.example", "pics.example", "good.example", "" }.Any(Owners.IsTracker));
+        Check("the handle before a company name is left out", Owners.Company("A1XX_NET A1 Example EAD") == "A1 Example" && Owners.Company("EXAMPLE-AS1 Example Mail EOOD") == "Example Mail" && Owners.Company("EXAMPLENET - Example Cloud, Inc.") == "Example Cloud");
         var kept = false;
         try { Owners.Install(Gz("b4", v4), Gz("b6", v6), Names("nothing"), least: 1000); } catch (InvalidDataException) { kept = true; }
         Check("a list that is cut short is not taken", kept && Owners.Of(ip("192.0.2.5"))?.Name == "Example Cloud");
@@ -188,8 +189,25 @@ try
             Check("the other end is the one that counts", rows.Where(r => r.Owner == "Example Mail" && r.Tracker == "").Sum(r => r.Received) == 11);
             Check("a tracker, also behind a name of the site itself", rows.Where(r => r.Tracker != "").Select(r => r.Tracker).Order().SequenceEqual(new[] { "metrics.shop.example", "www.track.example" }));
             Check("counted for the Traffic page", store.TrackersByProgram(DateTime.Today)[@"c:\apps\talker.exe"] == 2);
+            string[] talker = { @"c:\apps\talker.exe" }, brave = { @"c:\apps\brave.exe" };
+            Messiah.Core.Names.Remember("192.0.2.20", "api.files.example");
+            Messiah.Core.Names.Remember("192.0.2.21", "secret-hobby.example", byBrowser: true);
+            Messiah.Core.Names.Remember("203.0.113.21", "stats.secret-hobby.example", leadsToTracker: true, byBrowser: true);
+            var browser = Start(e, 0, @"C:\Apps\brave.exe");
+            foreach (var who in new[] { app, browser })
+                foreach (var to in new[] { "192.0.2.20", "192.0.2.21", "203.0.113.21" })
+                    e.OnSend(who, to, 443, 10);
+            e.Traffic.Save(store, now: true);
+            Check("the sites of a program under the company", store.Sites(DateTime.Today, talker).Any(s => s is { Owner: "Example Cloud", Country: "US", Site: "files.example", N: 10 }));
+            Check("sites opened in a browser are written nowhere", store.Sites(DateTime.Today, brave).Count == 0 && !store.Sites(DateTime.Today, talker).Any(s => s.Site.Contains("hobby")) &&
+                !store.Talks(DateTime.Today, talker.Concat(brave)).Any(r => r.Tracker.Contains("hobby")) && store.Talks(DateTime.Today, brave).Any(r => r.Tracker == "*"));
+            Check("a site is the end of the name", Messiah.Core.Names.Site("192.0.2.20") == "files.example" && Messiah.Core.Names.Site("192.0.2.77") == null);
+            Provider.Set(new("Example Mail", "BG"));
+            var view = System.Text.Json.JsonSerializer.Serialize(e.Traffic.With(store, 1, brave, true));
+            Provider.Set(null);
+            Check("your provider is marked, a browser is said to be one", view.Contains("\"Browser\":true") && view.Split("\"Provider\":true").Length == 2);
             store.Clean(DateTime.Now.AddDays(40));
-            Check("kept for a month", store.Talks(DateTime.Today, new[] { @"c:\apps\talker.exe" }).Count == 0);
+            Check("kept for a month", store.Sites(DateTime.Today, talker).Count == 0 && store.Talks(DateTime.Today, new[] { @"c:\apps\talker.exe" }).Count == 0);
         });
     }
 

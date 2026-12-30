@@ -113,6 +113,7 @@ Messiah does not read the content of your traffic and sends nothing about you an
 | Asks GitHub if there is a new release ([Updates](#-updates-and-signatures)) | once a day | ✅ Settings → Update |
 | Downloads public lists of known-bad network addresses; the comparison happens on your PC, nothing is sent | twice a day | ✅ the rule `bad-address` |
 | Downloads two public lists: whose each address is ([iptoasn.com](https://iptoasn.com/)) and which sites track ([EasyPrivacy](https://easylist.to/) by The EasyList authors); the lookup happens on your PC, nothing is sent | once a week | ✅ Settings → Updates |
+| Finds out who your internet provider is: a few tiny packets towards 1.1.1.1 that are meant to run out inside the provider's network | once a day | ✅ Settings → Updates |
 | Looks up the SHA-256 of an unsigned program (never the file) with a file-checking service | only if you add your own key | ✅ remove the key |
 | **Advisor**: explains a signal with an AI model you choose (a local model, or Claude). You see the facts first, your user and computer names are removed, nothing is sent until you press **Send** | only when you ask | ✅ off by default |
 | **MCP server** (`Messiah.exe --mcp`): read-only access to Messiah's findings for an AI tool | only with a token you create | ✅ off by default |

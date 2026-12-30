@@ -42,6 +42,7 @@ internal sealed class CoreService : BackgroundService
         etw = new EtwMonitor(bus, store, guard, () => config);
         AiTools.Mark(config.AiPrograms);
         dns.Asked = Asks.Heard;
+        dns.IsBrowser = pid => etw.ImageOf(pid) is not { Length: > 0 } image || Traffic.Browses(image); // when unsure: yes
         watchers = new List<Watcher>
         {
             new AutorunWatcher(bus), new DefenderWatcher(bus), new FirewallWatcher(bus), new ProxyWatcher(bus),
@@ -118,6 +119,7 @@ internal sealed class CoreService : BackgroundService
             updater.Tick();
             BadList.Tick(config);
             Owners.Tick(config);
+            Provider.Tick(config);
             doors.Tick(config, DateTime.Now);
             etw.Activity.Save(store);
             try

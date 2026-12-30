@@ -502,6 +502,7 @@ ul.startup { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid va
 .talks li:first-child { border-top: 0; }
 .talks .who { overflow-wrap: anywhere; min-width: 0; }
 .talks .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.talks .more { flex-basis: 100%; overflow-wrap: anywhere; }
 .talks-track { margin: 4px 0; color: var(--muted); }
 .talks-track.some { color: var(--ink); }
 .talks-box { max-width: 720px; margin: 18px 0; }

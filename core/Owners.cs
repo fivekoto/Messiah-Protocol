@@ -314,6 +314,8 @@ internal static class Owners
 
     private static readonly Regex Legal = new(@"[\s,]+(inc|llc|ltd|limited|corp|corporation|co|company|gmbh|ag|sa|s\.a|b\.v|bv|pbc|plc|ab|as|oy|srl|s\.r\.l|sp\. z o\.o|pte|pty|ead|ad|eood|ood|international)\.?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // "A1XX_NET A1 Example": the handle only says the start of the name again.
+    private static readonly Regex Same = new(@"^([A-Z0-9]{2,})[A-Z0-9_.-]* (?=(?i:\1)\b)", RegexOptions.Compiled);
     private static readonly Regex Handle = new(@"^[A-Z0-9][A-Z0-9_.-]*(-[A-Z0-9_.-]+|\d) (?=\S)", RegexOptions.Compiled);
 
     /// <summary>"CLOUDFLARENET - Cloudflare, Inc." → "Cloudflare"; "AKAMAI-ASN1 Akamai International B.V." → "Akamai".</summary>
@@ -324,7 +326,7 @@ internal static class Owners
         if (dash > 0 && dash + 3 < name.Length)
             name = name[(dash + 3)..].Trim();
         else
-            name = Handle.Replace(name, "");
+            name = Same.IsMatch(name) ? Same.Replace(name, "") : Handle.Replace(name, "");
         for (var i = 0; i < 3; i++)
         {
             var shorter = Legal.Replace(name, "").TrimEnd(',', ' ');

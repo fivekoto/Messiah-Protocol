@@ -22,15 +22,21 @@ internal static class Names
     private static readonly ConcurrentDictionary<string, DateTime> asked = new();
     // Addresses whose name only leads to a tracker: a site can give one a name of its own (metrics.shop.example).
     private static readonly ConcurrentDictionary<string, bool> disguised = new();
+    // Names a browser asked for: they are the sites you visit, so they are never written next to another program.
+    private static readonly ConcurrentDictionary<string, bool> browsed = new();
     private static readonly SemaphoreSlim lookups = new(2);
 
     /// <summary>From a DNS answer: this address belongs to that name.</summary>
-    public static void Remember(string ip, string name, bool leadsToTracker = false)
+    public static void Remember(string ip, string name, bool leadsToTracker = false, bool byBrowser = false)
     {
         name = name.Trim().TrimEnd('.').ToLowerInvariant();
         if (name.Length == 0 || name.Length > 253)
             return;
         known[ip] = (name, DateTime.UtcNow);
+        if (byBrowser)
+            browsed[ip] = true;
+        else
+            browsed.TryRemove(ip, out _);
         if (leadsToTracker)
             disguised[ip] = true;
         else
@@ -45,15 +51,36 @@ internal static class Names
         {
             known.TryRemove(old, out _);
             disguised.TryRemove(old, out _);
+            browsed.TryRemove(old, out _);
         }
     }
 
-    /// <summary>The tracker behind this address, if its name says so. Nothing is looked up.</summary>
+    public const string Hidden = "*";
+
+    /// <summary>
+    /// The tracker behind this address, if its name says so. Nothing is looked up. One that hides behind the name of
+    /// a site you opened in a browser is only counted: its name would say which site it was.
+    /// </summary>
     public static string? Tracker(string ip) =>
-        known.TryGetValue(ip, out var k) && (disguised.ContainsKey(ip) || Owners.IsTracker(k.Name)) ? k.Name : null;
+        !known.TryGetValue(ip, out var k) ? null : Owners.IsTracker(k.Name) ? k.Name :
+        !disguised.ContainsKey(ip) ? null : browsed.ContainsKey(ip) ? Hidden : k.Name;
 
     /// <summary>The name of an address if a program asked for it. Nothing is looked up.</summary>
     public static string? Known(string ip) => known.TryGetValue(ip, out var k) ? k.Name : null;
+
+    /// <summary>
+    /// The site behind an address ("api.github.com" → "github.com"), unless only a browser asked for it.
+    /// </summary>
+    public static string? Site(string ip)
+    {
+        if (browsed.ContainsKey(ip) || Known(ip) is not { } name)
+            return null;
+        var parts = name.Split('.');
+        if (parts.Length < 2 || name.EndsWith(".arpa") || name.EndsWith(".local") || parts[^1].All(char.IsDigit))
+            return null;
+        var keep = parts.Length > 2 && parts[^1].Length == 2 && parts[^2].Length <= 3 ? 3 : 2; // example.co.uk
+        return string.Join('.', parts[^keep..]);
+    }
 
     /// <summary>The name of an address, if known. An unknown public address is looked up in the background.</summary>
     public static string? Of(string ip)
@@ -120,6 +147,7 @@ internal sealed class DnsListener : IDisposable
     private const int WmiAsked = 11;
     /// <summary>A program asked Windows about the computer: its process and the question.</summary>
     public Action<int, string>? Asked;
+    public Func<int, bool> IsBrowser = _ => false;
     private TraceEventSession? session;
     public long Answers;
 
@@ -155,12 +183,13 @@ internal sealed class DnsListener : IDisposable
             // "type:  5 cname.example.net;::ffff:1.2.3.4;2606:50c0::153;" — addresses, sometimes an alias first.
             var parts = results.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var tracker = parts.Any(p => p.StartsWith("type:", StringComparison.Ordinal) && Owners.IsTracker(p[(p.LastIndexOf(' ') + 1)..]));
+            var byBrowser = IsBrowser(e.ProcessID);
             foreach (var part in parts)
             {
                 var text = part.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase) ? part[7..] : part;
                 if (IPAddress.TryParse(text, out var ip))
                 {
-                    Names.Remember(ip.ToString(), name, tracker);
+                    Names.Remember(ip.ToString(), name, tracker, byBrowser);
                     Interlocked.Increment(ref Answers);
                 }
             }
