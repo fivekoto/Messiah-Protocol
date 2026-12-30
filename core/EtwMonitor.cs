@@ -859,7 +859,7 @@ internal sealed partial class EtwMonitor : IDisposable
         }
         var home = Traffic.IsHome(addr) && (other == null || Traffic.IsHome(other));
         lock (gate)
-            Traffic.Add(Named(pid), size, sent: false, home);
+            Traffic.Add(Named(pid), size, sent: false, home, addr, other);
     }
 
     /// <summary>The process, with its full path if Windows still gives one.</summary>
@@ -877,7 +877,7 @@ internal sealed partial class EtwMonitor : IDisposable
         // Messiah's own traffic counts here too: it hides nothing about itself.
         if (pid > 0 && size > 0 && !Traffic.IsThisComputer(addr))
             lock (gate)
-                Traffic.Add(Named(pid), size, sent: true, home: Rules.IsLocalAddress(addr));
+                Traffic.Add(Named(pid), size, sent: true, home: Rules.IsLocalAddress(addr), System.Net.IPAddress.TryParse(addr, out var to) ? to : null);
         if (pid <= 0 || pid == ownPid || size <= 0)
             return;
         if (Traffic.IsThisComputer(addr))

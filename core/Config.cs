@@ -58,6 +58,9 @@ internal sealed class Config
     /// <summary>Ask GitHub once a day whether there is a new signed release. Installing always waits for you.</summary>
     public bool UpdateCheck { get; set; } = true;
 
+    /// <summary>Download once a week the public lists that say whose an address is and which names track you (see Owners).</summary>
+    public bool AddressLists { get; set; } = true;
+
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,

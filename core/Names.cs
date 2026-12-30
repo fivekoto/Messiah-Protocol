@@ -20,15 +20,21 @@ internal static class Names
     private const int Max = 20_000;
     private static readonly ConcurrentDictionary<string, (string Name, DateTime At)> known = new();
     private static readonly ConcurrentDictionary<string, DateTime> asked = new();
+    // Addresses whose name only leads to a tracker: a site can give one a name of its own (metrics.shop.example).
+    private static readonly ConcurrentDictionary<string, bool> disguised = new();
     private static readonly SemaphoreSlim lookups = new(2);
 
     /// <summary>From a DNS answer: this address belongs to that name.</summary>
-    public static void Remember(string ip, string name)
+    public static void Remember(string ip, string name, bool leadsToTracker = false)
     {
         name = name.Trim().TrimEnd('.').ToLowerInvariant();
         if (name.Length == 0 || name.Length > 253)
             return;
         known[ip] = (name, DateTime.UtcNow);
+        if (leadsToTracker)
+            disguised[ip] = true;
+        else
+            disguised.TryRemove(ip, out _);
         if (known.Count > Max)
             Prune();
     }
@@ -36,8 +42,15 @@ internal static class Names
     private static void Prune()
     {
         foreach (var old in known.OrderBy(kv => kv.Value.At).Take(Max / 4).Select(kv => kv.Key).ToList())
+        {
             known.TryRemove(old, out _);
+            disguised.TryRemove(old, out _);
+        }
     }
+
+    /// <summary>The tracker behind this address, if its name says so. Nothing is looked up.</summary>
+    public static string? Tracker(string ip) =>
+        known.TryGetValue(ip, out var k) && (disguised.ContainsKey(ip) || Owners.IsTracker(k.Name)) ? k.Name : null;
 
     /// <summary>The name of an address, if known. An unknown public address is looked up in the background.</summary>
     public static string? Of(string ip)
@@ -124,12 +137,14 @@ internal sealed class DnsListener : IDisposable
             if (e.PayloadByName("QueryName") is not string name || e.PayloadByName("QueryResults") is not string results)
                 return;
             // "type:  5 cname.example.net;::ffff:1.2.3.4;2606:50c0::153;" — addresses, sometimes an alias first.
-            foreach (var part in results.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            var parts = results.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var tracker = parts.Any(p => p.StartsWith("type:", StringComparison.Ordinal) && Owners.IsTracker(p[(p.LastIndexOf(' ') + 1)..]));
+            foreach (var part in parts)
             {
                 var text = part.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase) ? part[7..] : part;
                 if (IPAddress.TryParse(text, out var ip))
                 {
-                    Names.Remember(ip.ToString(), name);
+                    Names.Remember(ip.ToString(), name, tracker);
                     Interlocked.Increment(ref Answers);
                 }
             }

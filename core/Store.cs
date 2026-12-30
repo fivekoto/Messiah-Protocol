@@ -47,6 +47,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS traffic(
               day TEXT NOT NULL, program TEXT NOT NULL, image TEXT NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL,
               homeSent INTEGER NOT NULL, homeReceived INTEGER NOT NULL, PRIMARY KEY(day, program)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS talks(
+              day TEXT NOT NULL, program TEXT NOT NULL, owner TEXT NOT NULL, country TEXT NOT NULL, tracker TEXT NOT NULL,
+              sent INTEGER NOT NULL, received INTEGER NOT NULL, PRIMARY KEY(day, program, owner, country, tracker)) WITHOUT ROWID;
             """);
         // Added after the first release: whether you have looked at the signal.
         try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
@@ -242,6 +245,30 @@ internal sealed class Store : IDisposable
         }
     }
 
+    public void AddTalks(DateTime day, IEnumerable<(string Program, string Owner, string Country, string Tracker, long Sent, long Received)> rows)
+    {
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+                Exec("INSERT INTO talks(day, program, owner, country, tracker, sent, received) VALUES($d, $p, $o, $c, $t, $s, $r) " +
+                     "ON CONFLICT(day, program, owner, country, tracker) DO UPDATE SET sent=sent+excluded.sent, received=received+excluded.received",
+                    ("$d", day.ToString("yyyy-MM-dd")), ("$p", r.Program), ("$o", r.Owner), ("$c", r.Country), ("$t", r.Tracker), ("$s", r.Sent), ("$r", r.Received));
+            tx.Commit();
+        }
+    }
+
+    public string? TalksFirst() => Scalar<string>("SELECT MIN(day) FROM talks");
+
+    public List<(string Owner, string Country, string Tracker, long Sent, long Received)> Talks(DateTime from, IEnumerable<string> programs) =>
+        programs.Distinct().SelectMany(p => Rows("SELECT owner, country, tracker, SUM(sent) AS sent, SUM(received) AS received FROM talks WHERE day >= $f AND program = $p GROUP BY 1, 2, 3",
+            ("$f", from.ToString("yyyy-MM-dd")), ("$p", p)))
+            .Select(r => ((string)r["owner"]!, (string)r["country"]!, (string)r["tracker"]!, (long)r["sent"]!, (long)r["received"]!)).ToList();
+
+    public Dictionary<string, long> TrackersByProgram(DateTime from) =>
+        Rows("SELECT program, COUNT(DISTINCT tracker) AS n FROM talks WHERE day >= $f AND tracker <> '' GROUP BY 1", ("$f", from.ToString("yyyy-MM-dd")))
+            .ToDictionary(r => (string)r["program"]!, r => (long)r["n"]!);
+
     private const string TrafficSums = "SUM(sent) AS sent, SUM(received) AS received, SUM(homeSent) AS homeSent, SUM(homeReceived) AS homeReceived";
 
     public string? TrafficFirst() => Scalar<string>("SELECT MIN(day) FROM traffic");
@@ -262,13 +289,14 @@ internal sealed class Store : IDisposable
 
     /// <summary>
     /// Old records go, so the database stops growing: stories, gray and learned signals after 90 days, yellow and red
-    /// after a year, traffic after 13 months. What you marked normal and when a start-up entry first came stay.
+    /// after a year, traffic after 13 months, whom a program talked to after one. What you marked normal and when a start-up entry first came stay.
     /// </summary>
     public (int Signals, int Stories, int Traffic) Clean(DateTime now)
     {
         const string kept = " AND kind <> 'autorun' AND NOT EXISTS (SELECT 1 FROM normal n WHERE n.key = signals.key)";
         lock (gate)
         {
+            Delete("DELETE FROM talks WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
                           Delete("DELETE FROM signals WHERE ts < $t" + kept, now.AddYears(-1).ToString("O"));
             return (signals, Delete("DELETE FROM stories WHERE ts < $t", now.AddDays(-90).ToString("O")),

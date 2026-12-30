@@ -530,6 +530,7 @@ async function viewTraffic(box) {
   box.append(el("div", { class: "cards" }, card("download", t("traffic.received"), kb(sum(got))), card("upload", t("traffic.sent"), kb(sum(sent)))));
   if (!rows.length) { box.append(el("p", { class: "muted", text: t("traffic.empty") })); return; }
   if (o.days > 1) box.append(trafficChart(d, sent, got));
+  if (one && !o.home) box.append(await talksOf(one.program, o.days));
 
   const head = (key, text) => el("th", { class: "num", "aria-sort": o.order === key ? "descending" : null },
     el("button", { class: "link sort" + (o.order === key ? " on" : ""), text: text + (o.order === key ? " ↓" : ""), onclick: () => change({ order: key }) }));
@@ -545,6 +546,7 @@ async function viewTraffic(box) {
       return el("tr", { tabindex: 0, class: p.program === o.program ? "picked" : null, onclick: () => pick(p), onkeydown: e => { if (e.key === "Enter") pick(p); } },
         el("td", { class: "wide" }, el("div", { class: "p-name", text: p.name }),
           el("div", { class: "muted small cut", title: p.image, text: known ? t(known) : p.image }),
+          !o.home && p.trackers > 0 && el("div", { class: "small talks-track some", text: t(p.trackers === 1 ? "talks.tracker" : "talks.trackers", { n: p.trackers }) }),
           el("div", { class: "share", "aria-hidden": "true" }, a, b)),
         el("td", { class: "num", text: kb(got(p)) }), el("td", { class: "num", text: kb(sent(p)) }), el("td", { class: "num", text: kb(sent(p) + got(p)) }));
     }))));
@@ -552,6 +554,28 @@ async function viewTraffic(box) {
 }
 
 /** One column a day (a month, over a year): received below, sent above it. Days without data stay empty. */
+/// The companies behind the addresses a program talks to, and the trackers among them.
+function country(code) {
+  try { return code ? new Intl.DisplayNames([lang], { type: "region" }).of(code) : ""; } catch { return code; }
+}
+function talksList(d, few) {
+  if (!d.on) return [el("p", { class: "muted small", text: t("talks.off") })];
+  if (!d.owners.length) return [el("p", { class: "muted small", text: t(d.ready ? "talks.none" : "talks.wait") })];
+  const line = (name, place, x) => el("li", null, el("span", { class: "who" }, el("strong", { text: name }), place && el("span", { class: "muted", text: " · " + place })),
+    el("span", { class: "muted small amount", text: "↓ " + kb(x.received) + "  ↑ " + kb(x.sent) }));
+  const rest = d.owners.length - few;
+  return [el("ul", { class: "talks" }, d.owners.slice(0, few).map(o => line(o.owner || t("talks.unknown"), country(o.country), o))),
+    rest > 0 && el("p", { class: "muted small", text: t("talks.more", { n: rest }) }),
+    el("p", { class: "small talks-track" + (d.trackers.length ? " some" : ""), text: d.trackers.length ? t(d.trackers.length === 1 ? "talks.tracker" : "talks.trackers", { n: d.trackers.length }) : t("talks.noTrackers") })];
+}
+async function talksOf(program, days) {
+  const d = await call("talks", { keys: [program], days });
+  return el("section", { class: "talks-box" }, el("h3", { text: t("talks.title") }), el("p", { class: "help", text: t("talks.help") }),
+    days > 31 && el("p", { class: "muted small", text: t("talks.month") }), talksList(d, 12).filter(Boolean),
+    d.trackers.length > 0 && el("ul", { class: "talks" }, d.trackers.slice(0, 40).map(x => el("li", null, el("span", { class: "who" }, el("span", { class: "mono", text: x.name }),
+      x.owner && el("span", { class: "muted", text: " · " + x.owner })), el("span", { class: "muted small amount", text: "↓ " + kb(x.received) + "  ↑ " + kb(x.sent) })))));
+}
+
 function trafficChart(d, sent, got) {
   const known = Object.fromEntries(d.days.map(x => [x.day, x]));
   const slots = [];
@@ -1210,6 +1234,10 @@ async function tabUpdate(box) {
     el("div", null, el("strong", { text: t("update.daily") }), el("span", { class: "muted", text: t("update.dailyNote") })),
     el("label", { class: "switch" }, el("input", { type: "checkbox", checked: u.checkOn, onchange: async e => {
       try { await call("update.setCheck", { on: e.target.checked }); } catch (err) { fail(err); }
+    } }), el("i"))), el("li", null,
+    el("div", null, el("strong", { text: t("talks.lists") }), el("span", { class: "muted", text: t("talks.listsNote") })),
+    el("label", { class: "switch" }, el("input", { type: "checkbox", checked: (await call("talks", { keys: [], days: 1 })).on, onchange: async e => {
+      try { await call("talks.set", { on: e.target.checked }); } catch (err) { fail(err); }
     } }), el("i")))));
 
   if (busy) {
@@ -1417,6 +1445,8 @@ const Check = {
     for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
     if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
     await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
+    await this.go("traffic program again", () => show("traffic"));
+    need("whom a program talks to", document.querySelectorAll("#view .talks li").length > 3);
     await this.go("traffic home", () => { Object.assign(trafficOpts, { home: true, program: null }); return show("traffic"); });
     await this.go("devices", () => show("devices"));
     await this.go("startup", () => show("startup"));
@@ -1503,7 +1533,7 @@ const Demo = {
           days.push({ day: x.getFullYear() + "-" + two(x.getMonth() + 1) + (n > 31 ? "" : "-" + two(x.getDate())), sent: k * sumOut * G, received: k * sumIn * G, homeSent: k * sumOut * G / 9, homeReceived: k * sumIn * G / 20 });
           if (n > 31) x.setMonth(x.getMonth() + 1); else x.setDate(x.getDate() + 1);
         }
-        return { first: from, from, months: n > 31, days, programs: list.map(([image, i, o]) => ({ program: image.toLowerCase(), image, name: image.split("\\").pop(),
+        return { first: from, from, months: n > 31, days, programs: list.map(([image, i, o]) => ({ program: image.toLowerCase(), image, name: image.split("\\").pop(), trackers: image.includes("rowser") ? 2 : 0,
           received: all * i * G, sent: all * o * G, homeReceived: all * i * G / 20, homeSent: all * o * G / 9 })) };
       },
       live: () => {
@@ -1614,6 +1644,10 @@ const Demo = {
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
       "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
+      "talks.set": () => true,
+      talks: () => ({ on: true, ready: true, owners: a.keys.length ? [["Example Cloud", "US", 9e5, 6.1e6], ["Example Video", "IE", 2.1e5, 4.4e7], ["Example Hosting", "DE", 7.3e6, 8e4], ["", "", 4e4, 9e4], ["Example Mail", "BG", 1e4, 3e4]]
+        .map(([owner, country, sent, received]) => ({ owner, country, sent, received })).sort((x, y) => y.sent + y.received - x.sent - x.received) : [],
+        trackers: a.keys.length ? [{ name: "metrics.example.net", owner: "Example Cloud", sent: 5e4, received: 9e3 }, { name: "telemetry.example.org", owner: "Example Hosting", sent: 2e4, received: 4e3 }] : [] }),
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
       "ai.settings": () => this._ai || (this._ai = { mode: "claude", localUrl: "", localModel: "", claudeModel: "claude-opus-5-5", hasKey: true, mcpOn: true, hasToken: true, mcpCommand: "C:\\Program Files\\Messiah\\Messiah.exe" }),
       "ai.change": () => Object.assign(this._ai, a),

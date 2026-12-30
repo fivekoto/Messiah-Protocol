@@ -107,6 +107,7 @@ Messiah does not read the content of your traffic and sends nothing about you an
 |---|---|---|
 | Asks GitHub if there is a new release ([Updates](#-updates-and-signatures)) | once a day | ✅ Settings → Update |
 | Downloads public lists of known-bad network addresses; the comparison happens on your PC, nothing is sent | twice a day | ✅ the rule `bad-address` |
+| Downloads two public lists: whose each address is ([iptoasn.com](https://iptoasn.com/)) and which sites track ([EasyPrivacy](https://easylist.to/) by The EasyList authors); the lookup happens on your PC, nothing is sent | once a week | ✅ Settings → Updates |
 | Looks up the SHA-256 of an unsigned program (never the file) with a file-checking service | only if you add your own key | ✅ remove the key |
 | **Advisor**: explains a signal with an AI model you choose (a local model, or Claude). You see the facts first, your user and computer names are removed, nothing is sent until you press **Send** | only when you ask | ✅ off by default |
 | **MCP server** (`Messiah.exe --mcp`): read-only access to Messiah's findings for an AI tool | only with a token you create | ✅ off by default |
@@ -168,6 +169,7 @@ All commands are run with `"C:\Program Files\Messiah\Core\Messiah.Core.exe"`:
 | `startup` | lists everything that starts with Windows, with a mark when something looks wrong |
 | `device-names` | lists the devices on your network with the names they give |
 | `bad-address <ip>` | looks an address up in the downloaded block lists |
+| `owners <ip or name>` | says whose an address is, or whether a site is on the tracking list |
 | `uninstall` | removes Messiah (as administrator) |
 
 </details>

@@ -113,6 +113,7 @@ internal sealed class CoreService : BackgroundService
             }
             updater.Tick();
             BadList.Tick(config);
+            Owners.Tick(config);
             doors.Tick(config, DateTime.Now);
             etw.Activity.Save(store);
             try

@@ -85,6 +85,11 @@ internal static class UiCheck
                 (@"c:\test\python.exe", @"C:\Test\python.exe", 40_000_000L + ago, 900_000_000L, 1_000L, 2_000L),
                 ("system", "System", 5_000L, 7_000L, 3_000_000L, 9_000_000L), ("", "", 100L, 0L, 0L, 0L),
             });
+        core.Store.AddTalks(DateTime.Today, new[]
+        {
+            (@"c:\test\python.exe", "Example Cloud", "US", "", 30_000_000L, 800_000_000L), (@"c:\test\python.exe", "Example Mail", "BG", "metrics.example.net", 9_000L, 1_000L),
+            (@"c:\test\python.exe", "", "", "", 500L, 0L), (@"c:\test\python.exe", "Example Hosting", "DE", "", 10_000L, 20_000L),
+        });
         // Two programs at work, for the living start page.
         core.Etw.Started(5001, 0, @"C:\Test\python.exe", "python.exe", DateTime.Now, isNew: true);
         core.Etw.OnReceive(5001, IPAddress.Parse("203.0.113.5"), null, 50_000);

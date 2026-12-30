@@ -16,7 +16,15 @@ internal sealed class Traffic
     {
         public string Image = "";
         public long Sent, Received, HomeSent, HomeReceived;
+        /// <summary>How much went to and came from each address on the internet since the last save.</summary>
+        public readonly Dictionary<IPAddress, (long Sent, long Received)> With = new();
     }
+
+    /// <summary>Whom a program talks to is kept by day, but not as long as the amounts.</summary>
+    public const int KeepTalkDays = 31;
+    // A peer-to-peer program meets thousands: the rest is counted together, as unknown.
+    private const int MaxAddresses = 1000;
+    private HashSet<IPAddress> own = OwnAddresses();
 
     private readonly Dictionary<string, Flow> flows = new();
     private readonly object gate = new();
@@ -39,7 +47,7 @@ internal sealed class Traffic
     private int hour;
 
     /// <summary>Versions of a program are one program; its path is worked out once per process.</summary>
-    public void Add(Proc p, long bytes, bool sent, bool home)
+    public void Add(Proc p, long bytes, bool sent, bool home, IPAddress? with = null, IPAddress? other = null)
     {
         var key = KeyOf(p);
         lock (gate)
@@ -53,7 +61,37 @@ internal sealed class Traffic
             else if (home) f.HomeReceived += bytes;
             else if (sent) f.Sent += bytes;
             else f.Received += bytes;
+            if (home)
+                return;
+            // Windows may give either end first: the one that is this computer or the home network is not who it talks to.
+            if (with == null || other != null && (IsHome(with) || own.Contains(with)))
+                with = other;
+            if (with == null || !f.With.ContainsKey(with) && f.With.Count >= MaxAddresses)
+                with = IPAddress.None;
+            var w = f.With.GetValueOrDefault(with);
+            f.With[with] = sent ? (w.Sent + bytes, w.Received) : (w.Sent, w.Received + bytes);
         }
+    }
+
+    // By company, country and tracker: that is what you are shown, and far fewer rows than addresses.
+    private static IEnumerable<(string Program, string Owner, string Country, string Tracker, long Sent, long Received)> Talks(IEnumerable<KeyValuePair<string, Flow>> flows) =>
+        flows.SelectMany(f => f.Value.With.Select(w =>
+        {
+            var ip = w.Key.IsIPv4MappedToIPv6 ? w.Key.MapToIPv4() : w.Key;
+            var o = Owners.Of(ip);
+            return (Program: f.Key, Owner: o?.Name ?? "", Country: o?.Country ?? "", Tracker: Names.Tracker(ip.ToString()) ?? "", w.Value.Sent, w.Value.Received);
+        }))
+        .GroupBy(t => (t.Program, t.Owner, t.Country, t.Tracker))
+        .Select(g => (g.Key.Program, g.Key.Owner, g.Key.Country, g.Key.Tracker, g.Sum(t => t.Sent), g.Sum(t => t.Received)));
+
+    private static HashSet<IPAddress> OwnAddresses()
+    {
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => new IPAddress(a.Address.GetAddressBytes())).ToHashSet();
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { return new(); }
     }
 
     public static string KeyOf(Proc p)
@@ -150,6 +188,9 @@ internal sealed class Traffic
                 return;
             // What was counted until now belongs to the day it was counted in.
             store.AddTraffic(day, flows.Select(f => (f.Key, f.Value.Image, f.Value.Sent, f.Value.Received, f.Value.HomeSent, f.Value.HomeReceived)));
+            if (Owners.Ready)
+                store.AddTalks(day, Talks(flows));
+            own = OwnAddresses();
             flows.Clear();
             SaveHours(store, date);
             day = date;
@@ -181,6 +222,22 @@ internal sealed class Traffic
     public static bool IsThisComputer(string addr) =>
         addr.StartsWith("127.") || addr == "::1" || addr.StartsWith("::ffff:127.", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>For the window: the companies and the trackers these programs talk to. Kept for a month.</summary>
+    public object With(Store store, int days, IEnumerable<string> programs, bool on)
+    {
+        Save(store, now: true);
+        var from = DateTime.Today.AddDays(1 - Math.Clamp(days, 1, KeepTalkDays));
+        var rows = store.Talks(from, programs);
+        return new
+        {
+            On = on, Ready = Owners.Ready, From = from.ToString("yyyy-MM-dd"), First = store.TalksFirst(),
+            Owners = rows.GroupBy(r => (r.Owner, r.Country)).Select(g => new { g.Key.Owner, g.Key.Country, Sent = g.Sum(r => r.Sent), Received = g.Sum(r => r.Received) })
+                .OrderByDescending(o => o.Sent + o.Received).Take(100),
+            Trackers = rows.Where(r => r.Tracker.Length > 0).GroupBy(r => r.Tracker).Select(g => new { Name = g.Key, g.First().Owner, Sent = g.Sum(r => r.Sent), Received = g.Sum(r => r.Received) })
+                .OrderByDescending(t => t.Sent).Take(200),
+        };
+    }
+
     /// <summary>For the window: the programs over a period, and the whole (or one program) by day; a year goes by month.</summary>
     public object View(Store store, int days, string? program)
     {
@@ -193,8 +250,12 @@ internal sealed class Traffic
             _ => new DateTime(today.Year, today.Month, 1).AddMonths(-11),
         };
         var programs = store.TrafficPrograms(from);
+        var trackers = store.TrackersByProgram(from);
         foreach (var p in programs)
+        {
+            p["trackers"] = trackers.GetValueOrDefault((string)p["program"]!);
             p["name"] = p["image"] is string { Length: > 0 } image ? Path.GetFileName(image) : T("непозната програма");
+        }
         return new { First = store.TrafficFirst(), From = from.ToString("yyyy-MM-dd"), Months = days > 31, Days = store.TrafficDays(from, days > 31, program), Programs = programs };
     }
 }

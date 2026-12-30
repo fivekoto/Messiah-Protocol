@@ -143,6 +143,56 @@ try
         Check("a restarted event stream does not lose what is known", e.Find(top)!.TreeSent == 5000);
     });
 
+    // --- Whose the addresses are, and who tracks ---
+    {
+        string Gz(string name, string text)
+        {
+            var path = Path.Combine(temp, name);
+            using var to = new System.IO.Compression.GZipStream(File.Create(path), System.IO.Compression.CompressionLevel.Fastest);
+            to.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            return path;
+        }
+        string Names(string text) { var path = Path.Combine(temp, "names.new"); File.WriteAllText(path, text); return path; }
+        const string v4 = "192.0.2.0\t192.0.2.127\t64500\tUS\tEXAMPLENET - Example Cloud, Inc.\n192.0.2.128\t192.0.2.255\t0\tNone\tNot routed\n203.0.113.0\t203.0.113.255\t64501\tBG\tEXAMPLE-AS1 Example Mail EOOD\n";
+        const string v6 = "2001:db8::\t2001:db8:0:ffff:ffff:ffff:ffff:ffff\t64500\tUS\tEXAMPLENET - Example Cloud, Inc.\n2001:db8:1::\tffff::\t0\tNone\tNot routed\n";
+        const string names = "! comment\n||track.example^\n||count.example^$third-party\n||shop.example^$domain=other.example\n||news.example/pixel\n||pics.example^$image\n@@||good.example^\n";
+        System.Net.IPAddress ip(string a) => System.Net.IPAddress.Parse(a);
+        Check("no lists yet: nobody is known", Owners.Of(ip("192.0.2.5")) == null && !Owners.IsTracker("track.example"));
+        Owners.Install(Gz("a4", v4), Gz("a6", v6), Names(names), least: 5);
+        Check("an address has its owner and country", Owners.Of(ip("192.0.2.5")) is { Name: "Example Cloud", Country: "US" } && Owners.Of(ip("203.0.113.255")) is { Name: "Example Mail", Country: "BG" });
+        Check("the same address written as IPv6, and a real IPv6 one", Owners.Of(ip("::ffff:192.0.2.5"))?.Name == "Example Cloud" && Owners.Of(ip("2001:db8::7"))?.Name == "Example Cloud");
+        Check("nobody's addresses stay nobody's", new[] { "192.0.2.200", "198.51.100.1", "10.0.0.1", "255.255.255.255", "2001:db8:1::1" }.All(a => Owners.Of(ip(a)) == null));
+        Check("trackers by name, with everything under it", Owners.IsTracker("track.example") && Owners.IsTracker("a.b.count.example") && Owners.IsTracker("x.telemetry.maker.example"));
+        Check("not a tracker: a like name, one page, one other site, an exception", !new[] { "mytrack.example", "example", "shop.example", "news.example", "pics.example", "good.example", "" }.Any(Owners.IsTracker));
+        var kept = false;
+        try { Owners.Install(Gz("b4", v4), Gz("b6", v6), Names("nothing"), least: 1000); } catch (InvalidDataException) { kept = true; }
+        Check("a list that is cut short is not taken", kept && Owners.Of(ip("192.0.2.5"))?.Name == "Example Cloud");
+
+        With((e, count) =>
+        {
+            using var store = new Store(Path.Combine(temp, "talks.db"));
+            var app = Start(e, 0, @"C:\Apps\talker.exe");
+            Messiah.Core.Names.Remember("192.0.2.9", "www.track.example");
+            Messiah.Core.Names.Remember("203.0.113.9", "metrics.shop.example", leadsToTracker: true);
+            e.OnSend(app, "192.0.2.5", 443, 1000);
+            e.OnReceive(app, ip("192.0.2.5"), null, 300);
+            e.OnSend(app, "192.0.2.9", 443, 50);
+            e.OnSend(app, "203.0.113.9", 443, 70);
+            e.OnSend(app, "198.51.100.1", 443, 7);
+            e.OnSend(app, "192.168.77.5", 443, 5000);
+            e.OnReceive(app, ip("192.168.77.2"), ip("203.0.113.8"), 11); // this computer's end first
+            e.Traffic.Save(store, now: true);
+            var rows = store.Talks(DateTime.Today, new[] { @"c:\apps\talker.exe" });
+            Check("what went to each company", rows.Where(r => r.Owner == "Example Cloud").Sum(r => r.Sent) == 1050 && rows.Where(r => r.Owner == "Example Cloud").Sum(r => r.Received) == 300);
+            Check("an unknown owner is said to be unknown; home is not counted", rows.Where(r => r.Owner == "").Sum(r => r.Sent) == 7 && rows.Sum(r => r.Sent) == 1127);
+            Check("the other end is the one that counts", rows.Where(r => r.Owner == "Example Mail" && r.Tracker == "").Sum(r => r.Received) == 11);
+            Check("a tracker, also behind a name of the site itself", rows.Where(r => r.Tracker != "").Select(r => r.Tracker).Order().SequenceEqual(new[] { "metrics.shop.example", "www.track.example" }));
+            Check("counted for the Traffic page", store.TrackersByProgram(DateTime.Today)[@"c:\apps\talker.exe"] == 2);
+            store.Clean(DateTime.Now.AddDays(40));
+            Check("kept for a month", store.Talks(DateTime.Today, new[] { @"c:\apps\talker.exe" }).Count == 0);
+        });
+    }
+
     // --- A browser's own downloads are not your files ---
     With((e, count) =>
     {

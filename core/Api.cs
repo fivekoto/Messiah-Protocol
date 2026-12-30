@@ -84,6 +84,8 @@ internal sealed class Api
             ["touched"] = a => etw.Touched(Str(a, "id") ?? ""),
             ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
+            ["talks"] = a => etw.Traffic.With(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), Keys(a), core.Config.AddressLists),
+            ["talks.set"] = a => { core.ChangeConfig(c => c.AddressLists = Bool(a, "on")); return true; },
             ["story"] = a => (object?)etw.Story((int)Long(a, "pid"), a["start"]?.GetValue<string>()) ?? store.StoriesFor(Str(a, "image"), 5),
             ["devices"] = _ => Devices(),
             ["nameDevice"] = a =>

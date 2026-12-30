@@ -493,6 +493,16 @@ ul.startup { list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid va
 .tip i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
 .share { display: flex; gap: 2px; height: 6px; margin-top: 6px; max-width: 420px; }
 .share span { display: block; border-radius: 2px; min-width: 0; }
+.talks { list-style: none; margin: 8px 0; padding: 0; }
+.talks li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; padding: 6px 0; border-top: 1px solid var(--line); }
+.talks li:first-child { border-top: 0; }
+.talks .who { overflow-wrap: anywhere; min-width: 0; }
+.talks .amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.talks-track { margin: 4px 0; color: var(--muted); }
+.talks-track.some { color: var(--ink); }
+.talks-box { max-width: 720px; margin: 18px 0; }
+.live-talks h3 { margin: 4px 0; font-size: 14px; }
+.live-talks { font-size: 14px; }
 .grid td.wide { width: 60%; max-width: 0; }
 .grid tr.picked { background: var(--soft); }
 button.sort { color: inherit; font-weight: 600; }

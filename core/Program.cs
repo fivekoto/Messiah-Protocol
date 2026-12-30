@@ -91,6 +91,8 @@ internal static class Program
             return RouterDoors.Cli();
         if (args.Length >= 1 && args[0] == "bad-address")
             return BadList.Cli(args[1..]);
+        if (args.Length >= 1 && args[0] == "owners")
+            return Owners.Cli(args[1..]);
         if (args.Length >= 2 && args[0] == "ui-check")
             return UiCheck.Run(args[1]);
         if (args.Contains("--self-check"))
