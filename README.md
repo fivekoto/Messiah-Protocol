@@ -82,7 +82,8 @@ folder.
   lifting a block) needs administrator rights: Windows asks you first.
 - 🪟 **The window** (`app/`, `Messiah.exe`) sits by the clock. It shows the signals, the story of each program, the
   devices on your network and what Windows does in the background. It talks to the guard over a local named pipe
-  that answers only the installed window.
+  that answers only the installed window. Its Programs page also lists who asked Windows for the serial number of the
+  disk, the computer or the processor (only questions through WMI are seen; there are other ways).
 - 🪶 **Built to stay light**: the window keeps its web view only while it is open; the guard does its work in the
   background with as little memory as it can.
 

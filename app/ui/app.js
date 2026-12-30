@@ -618,10 +618,21 @@ function trafficChart(d, sent, got) {
     el("div", { class: "plot" }, chart, tip), under);
 }
 
+/// Who asks for the numbers this computer is known by. A list to look at, not a warning.
+const askTimes = n => t(n === 1 ? "asks.once" : "asks.times", { n });
+async function asksList() {
+  const rows = await call("asks", { keys: [] });
+  return el("section", { class: "talks-box asks-box" }, el("h3", { text: t("asks.title") }), el("p", { class: "help", text: t("asks.help") }),
+    rows.length ? el("ul", { class: "talks" }, rows.map(p => el("li", null,
+      el("span", { class: "who" }, el("strong", { text: p.name }), el("div", { class: "muted small mono", text: p.image })),
+      el("div", { class: "small" }, p.items.map(i => el("div", { text: t("asks." + i.what) + ": " + askTimes(i.times) }))))))
+      : el("p", { class: "muted small", text: t("asks.none") }));
+}
+
 async function viewPrograms(box) {
   box.append(el("p", { class: "help", text: t("programs.help") }));
-  const rows = await call("programs");
-  if (!rows.length) { box.append(el("p", { class: "muted", text: t("programs.empty") })); return; }
+  const [rows, asks] = await Promise.all([call("programs"), asksList()]);
+  if (!rows.length) { box.append(el("p", { class: "muted", text: t("programs.empty") }), asks); return; }
   box.append(el("table", { class: "grid" },
     el("thead", null, el("tr", null,
       el("th", { text: t("programs.col.program") }), el("th", { class: "num", text: t("programs.col.sent") }),
@@ -633,7 +644,7 @@ async function viewPrograms(box) {
         el("div", { class: "muted small", text: p.parent || "" })),
       el("td", { class: "num", text: kb(p.sent) }), el("td", { class: "num", text: p.places || "" }),
       el("td", { class: "num", text: p.personal || "" }), el("td", { class: "num" + (p.secrets ? " hot" : ""), text: p.secrets || "" }),
-      el("td", { class: "num", text: (p.changed + p.deleted) || "" }))))));
+      el("td", { class: "num", text: (p.changed + p.deleted) || "" }))))), asks);
 }
 
 async function openStory(pid, start, image) {
@@ -1442,6 +1453,7 @@ const Check = {
       if (first.pid) { await this.go("story", () => openStory(first.pid, null, first.image)); closeDrawer(); }
     } else this.errors.push("signals: an empty list in spite of the sample signals");
     await this.go("programs", () => show("programs"));
+    need("who asks for the numbers", document.querySelectorAll("#view .asks-box li").length > 1);
     for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
     if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
     await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
@@ -1645,6 +1657,8 @@ const Demo = {
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
       "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
       "talks.set": () => true,
+      asks: () => [{ program: "a", image: "C:\\Program Files\\Drawing\\update.exe", name: "update.exe", items: [{ what: "disk", times: 340, today: 28 }, { what: "computer", times: 210, today: 17 }] },
+        { program: "b", image: "C:\\Program Files\\Browser\\browser.exe", name: "browser.exe", items: [{ what: "processor", times: 1, today: 1 }] }].filter(p => !a.keys.length || p.program === "b" && a.keys.some(k => k.includes("rowser"))),
       talks: () => ({ on: true, ready: true, owners: a.keys.length ? [["Example Cloud", "US", 9e5, 6.1e6], ["Example Video", "IE", 2.1e5, 4.4e7], ["Example Hosting", "DE", 7.3e6, 8e4], ["", "", 4e4, 9e4], ["Example Mail", "BG", 1e4, 3e4]]
         .map(([owner, country, sent, received]) => ({ owner, country, sent, received })).sort((x, y) => y.sent + y.received - x.sent - x.received) : [],
         trackers: a.keys.length ? [{ name: "metrics.example.net", owner: "Example Cloud", sent: 5e4, received: 9e3 }, { name: "telemetry.example.org", owner: "Example Hosting", sent: 2e4, received: 4e3 }] : [] }),

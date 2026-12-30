@@ -113,6 +113,10 @@ internal sealed class DnsListener : IDisposable
     private const string SessionName = "Messiah-Dns";
     private static readonly Guid DnsClient = new("1C95126E-7EEA-49A9-A3FE-A378B03DDB4D"); // Microsoft-Windows-DNS-Client
     private const int QueryCompleted = 3008;
+    private static readonly Guid Wmi = new("1418EF04-B0B4-4623-BF7E-D74AB47BBDAA"); // Microsoft-Windows-WMI-Activity
+    private const int WmiAsked = 11;
+    /// <summary>A program asked Windows about the computer: its process and the question.</summary>
+    public Action<int, string>? Asked;
     private TraceEventSession? session;
     public long Answers;
 
@@ -121,6 +125,9 @@ internal sealed class DnsListener : IDisposable
     {
         session = new TraceEventSession(SessionName) { StopOnDispose = true };
         session.EnableProvider(DnsClient, TraceEventLevel.Informational);
+        // The names matter more: without the questions the listener still runs.
+        try { session.EnableProvider(Wmi, TraceEventLevel.Informational, options: new TraceEventProviderOptions { EventIDsToEnable = new[] { WmiAsked } }); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
         var parser = new RegisteredTraceEventParser(session.Source);
         parser.All += OnEvent;
         session.Source.Process();
@@ -128,10 +135,16 @@ internal sealed class DnsListener : IDisposable
 
     private void OnEvent(TraceEvent e)
     {
-        if ((int)e.ID != QueryCompleted)
-            return;
         try
         {
+            if (e.ProviderGuid == Wmi)
+            {
+                if ((int)e.ID == WmiAsked && e.PayloadByName("Operation") is string operation && e.PayloadByName("ClientProcessId") is { } pid)
+                    Asked?.Invoke(Convert.ToInt32(pid), operation);
+                return;
+            }
+            if ((int)e.ID != QueryCompleted)
+                return;
             if (e.PayloadByName("QueryStatus") is { } status && Convert.ToInt64(status) != 0)
                 return;
             if (e.PayloadByName("QueryName") is not string name || e.PayloadByName("QueryResults") is not string results)

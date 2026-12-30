@@ -50,6 +50,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS talks(
               day TEXT NOT NULL, program TEXT NOT NULL, owner TEXT NOT NULL, country TEXT NOT NULL, tracker TEXT NOT NULL,
               sent INTEGER NOT NULL, received INTEGER NOT NULL, PRIMARY KEY(day, program, owner, country, tracker)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS asks(
+              day TEXT NOT NULL, program TEXT NOT NULL, what TEXT NOT NULL, image TEXT NOT NULL, times INTEGER NOT NULL,
+              PRIMARY KEY(day, program, what)) WITHOUT ROWID;
             """);
         // Added after the first release: whether you have looked at the signal.
         try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
@@ -258,6 +261,24 @@ internal sealed class Store : IDisposable
         }
     }
 
+    public void AddAsks(DateTime day, IEnumerable<(string Program, string Image, string What, long Times)> rows)
+    {
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+                Exec("INSERT INTO asks(day, program, what, image, times) VALUES($d, $p, $w, $i, $n) " +
+                     "ON CONFLICT(day, program, what) DO UPDATE SET times=times+excluded.times, image=excluded.image",
+                    ("$d", day.ToString("yyyy-MM-dd")), ("$p", r.Program), ("$w", r.What), ("$i", r.Image), ("$n", r.Times));
+            tx.Commit();
+        }
+    }
+
+    public List<(string Program, string Image, string What, long Times, long Today)> Asks(DateTime from, DateTime today) =>
+        Rows("SELECT program, what, MAX(image) AS image, SUM(times) AS times, SUM(CASE WHEN day >= $t THEN times ELSE 0 END) AS today FROM asks WHERE day >= $f GROUP BY 1, 2",
+            ("$f", from.ToString("yyyy-MM-dd")), ("$t", today.ToString("yyyy-MM-dd")))
+            .Select(r => ((string)r["program"]!, (string)r["image"]!, (string)r["what"]!, (long)r["times"]!, (long)r["today"]!)).ToList();
+
     public string? TalksFirst() => Scalar<string>("SELECT MIN(day) FROM talks");
 
     public List<(string Owner, string Country, string Tracker, long Sent, long Received)> Talks(DateTime from, IEnumerable<string> programs) =>
@@ -297,6 +318,7 @@ internal sealed class Store : IDisposable
         lock (gate)
         {
             Delete("DELETE FROM talks WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
+            Delete("DELETE FROM asks WHERE day < $t", now.AddDays(-Messiah.Core.Asks.KeepDays).ToString("yyyy-MM-dd"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
                           Delete("DELETE FROM signals WHERE ts < $t" + kept, now.AddYears(-1).ToString("O"));
             return (signals, Delete("DELETE FROM stories WHERE ts < $t", now.AddDays(-90).ToString("O")),

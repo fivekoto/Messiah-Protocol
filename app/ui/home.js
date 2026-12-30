@@ -502,6 +502,10 @@ const Home = {
         talks.replaceChildren(...[el("h3", { text: t("talks.today") }), ...talksList(d, 4),
           d.owners.length > 0 && p.keys.length === 1 && el("button", { class: "live-link small", text: t("talks.all"), onclick: () => { Object.assign(trafficOpts, { days: 1, home: false, program: p.keys[0] }); show("traffic"); } })].filter(Boolean));
       }).catch(() => {});
+      call("asks", { keys: p.keys }).then(d => {
+        const today = d.flatMap(x => x.items).filter(i => i.today > 0);
+        if (today.length) guards.parentNode.append(el("dt", { text: t("asks.today") }), el("dd", null, today.map(i => el("div", { text: t("asks." + i.what) + ": " + askTimes(i.today) }))));
+      }).catch(() => {});
       call("touched", { id: p.id }).then(d => {
         const some = (n, dd) => { dd.textContent = n ? t("live.files.n", { n }) : t(d.uncounted ? "live.files.reader" : "live.files.none"); };
         some(d.personal, files); some(d.secrets, secrets);

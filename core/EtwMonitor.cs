@@ -863,6 +863,15 @@ internal sealed partial class EtwMonitor : IDisposable
     }
 
     /// <summary>The process, with its full path if Windows still gives one.</summary>
+    /// <summary>The program behind a process, also shortly after its end. Unlike Get it adds nothing to the list.</summary>
+    internal string ImageOf(int pid)
+    {
+        string known;
+        lock (gate)
+            known = live.TryGetValue(pid, out var p) ? p.Image : justEnded.TryGetValue(pid, out var late) ? late.P.Image : "";
+        return known.Contains('\\') ? known : Native.ImagePath(pid) is { Length: > 0 } full ? full : known;
+    }
+
     private Proc Named(int pid)
     {
         var p = Get(pid);

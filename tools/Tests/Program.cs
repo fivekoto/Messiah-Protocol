@@ -193,6 +193,40 @@ try
         });
     }
 
+    // --- Who asks for the computer's numbers ---
+    {
+        const string ask = @"Start IWbemServices::ExecQuery - ROOT\CIMV2 : ";
+        Check("a question for the disk's serial number", Asks.What(ask + "SELECT SerialNumber FROM Win32_DiskDrive WHERE Index=0") == "disk" && Asks.What(ask + "select Model, serialnumber from win32_diskdrive") == "disk");
+        Check("a question for the computer's number", Asks.What(ask + "SELECT UUID FROM Win32_ComputerSystemProduct") == "computer" && Asks.What(ask + "SELECT * FROM Win32_BIOS") == "computer");
+        Check("the processor's number, but not its name", Asks.What(ask + "SELECT ProcessorId FROM Win32_Processor") == "processor" && Asks.What(ask + "Select Name From Win32_Processor") == null && Asks.What(ask + "SELECT * FROM Win32_Processor") == null);
+        Check("other questions about the computer do not count", new[] { "SELECT Model FROM Win32_DiskDrive", "select ChassisTypes from Win32_SystemEnclosure", "Select BIOSVersion From Win32_BIOS", "SELECT * FROM Win32_ComputerSystem", "SELECT * FROM MSFT_NetAdapter", "" }.All(q => Asks.What(ask + q) == null));
+        Check("a number only in the condition is not asked for", Asks.What(ask + "SELECT Model FROM Win32_DiskDrive WHERE SerialNumber='x'") == null);
+        Check("listed without a question", Asks.What(@"Start IWbemServices::CreateInstanceEnum - root\cimv2 : Win32_BaseBoard") == "computer" && Asks.What(@"Start IWbemServices::GetObject - root\cimv2 : Win32_DiskDrive") == null
+            && Asks.What(@"Start IWbemServices::GetObject - root\cimv2 : Win32_DiskDrive.DeviceID=""x""") == "disk");
+
+        With((e, count) =>
+        {
+            using var store = new Store(Path.Combine(temp, "asks.db"));
+            var app = Start(e, 0, @"C:\Apps\asker.exe");
+            var asks = new Asks();
+            asks.Heard(app, ask + "SELECT SerialNumber FROM Win32_DiskDrive");
+            asks.Heard(app, ask + "SELECT SerialNumber FROM Win32_DiskDrive");
+            asks.Heard(app, ask + "SELECT Name FROM Win32_Processor");
+            asks.Save(store, e.ImageOf);
+            e.Stopped(app, DateTime.Now); // over before anyone looked who it was
+            asks.Save(store, e.ImageOf, now: true);
+            asks.Save(store, e.ImageOf, now: true);
+            var rows = store.Asks(DateTime.Today, DateTime.Today);
+            Check("counted for a program that has already ended, once", rows is [{ Program: @"c:\apps\asker.exe", Image: @"C:\Apps\asker.exe", What: "disk", Times: 2, Today: 2 }]);
+            asks.Heard(app, ask + "SELECT SerialNumber FROM Win32_DiskDrive");
+            asks.Save(store, e.ImageOf, now: true);
+            Check("today and before are told apart", store.Asks(DateTime.Today, DateTime.Today.AddDays(1)) is [{ Times: 3, Today: 0 }]);
+            Check("no signal for it", count("asks", Severity.Yellow) == 0 && store.Signals(0, 0, 10, 0, true).Count == 0);
+            store.Clean(DateTime.Now.AddDays(40));
+            Check("the questions are kept for a month", store.Asks(DateTime.Today, DateTime.Today).Count == 0);
+        });
+    }
+
     // --- A browser's own downloads are not your files ---
     With((e, count) =>
     {
