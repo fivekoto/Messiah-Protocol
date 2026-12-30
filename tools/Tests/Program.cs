@@ -158,13 +158,18 @@ try
         const string names = "! comment\n||track.example^\n||count.example^$third-party\n||shop.example^$domain=other.example\n||news.example/pixel\n||pics.example^$image\n@@||good.example^\n";
         System.Net.IPAddress ip(string a) => System.Net.IPAddress.Parse(a);
         Check("no lists yet: nobody is known", Owners.Of(ip("192.0.2.5")) == null && !Owners.IsTracker("track.example"));
+        var earlier = Path.Combine(Paths.DataDir, "owners", "owners.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(earlier)!);
+        File.WriteAllBytes(earlier, System.Text.Encoding.ASCII.GetBytes("MSO1").Concat(new byte[60]).ToArray());
+        Owners.Open();
+        Check("a list made by an earlier version is dropped, to be made anew", !Owners.Ready && !File.Exists(earlier));
         Owners.Install(Gz("a4", v4), Gz("a6", v6), Names(names), least: 5);
         Check("an address has its owner and country", Owners.Of(ip("192.0.2.5")) is { Name: "Example Cloud", Country: "US" } && Owners.Of(ip("203.0.113.255")) is { Name: "Example Mail", Country: "BG" });
         Check("the same address written as IPv6, and a real IPv6 one", Owners.Of(ip("::ffff:192.0.2.5"))?.Name == "Example Cloud" && Owners.Of(ip("2001:db8::7"))?.Name == "Example Cloud");
         Check("nobody's addresses stay nobody's", new[] { "192.0.2.200", "198.51.100.1", "10.0.0.1", "255.255.255.255", "2001:db8:1::1" }.All(a => Owners.Of(ip(a)) == null));
         Check("trackers by name, with everything under it", Owners.IsTracker("track.example") && Owners.IsTracker("a.b.count.example") && Owners.IsTracker("x.telemetry.maker.example"));
         Check("not a tracker: a like name, one page, one other site, an exception", !new[] { "mytrack.example", "example", "shop.example", "news.example", "pics.example", "good.example", "" }.Any(Owners.IsTracker));
-        Check("the handle before a company name is left out", Owners.Company("A1XX_NET A1 Example EAD") == "A1 Example" && Owners.Company("EXAMPLE-AS1 Example Mail EOOD") == "Example Mail" && Owners.Company("EXAMPLENET - Example Cloud, Inc.") == "Example Cloud");
+        Check("the handle before a company name is left out", Owners.Company("A1XX_NET A1 Example EAD") == "A1 Example" && Owners.Company("A1XX A1 Example EAD") == "A1 Example" && Owners.Company("EXAMPLE-AS1 Example Mail EOOD") == "Example Mail" && Owners.Company("EXAMPLENET - Example Cloud, Inc.") == "Example Cloud");
         var kept = false;
         try { Owners.Install(Gz("b4", v4), Gz("b6", v6), Names("nothing"), least: 1000); } catch (InvalidDataException) { kept = true; }
         Check("a list that is cut short is not taken", kept && Owners.Of(ip("192.0.2.5"))?.Name == "Example Cloud");

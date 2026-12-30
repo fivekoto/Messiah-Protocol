@@ -143,9 +143,10 @@ internal static class Owners
                 : map?.Find6(BinaryPrimitives.ReadUInt64BigEndian(b)); // networks are given out by /64 or bigger
     }
 
-    // The file: "MSO1", how many v4, v6 and owners; then v4 (start, owner), v6 (start, owner), where each owner's
+    // The number at the end goes up when names are written differently: an older file is then dropped and made anew.
+    // The file: "MSO2", how many v4, v6 and owners; then v4 (start, owner), v6 (start, owner), where each owner's
     // text starts, and the texts ("US\tCloudflare"). A range goes on until the next one starts; owner 0 is nobody.
-    private const uint Magic = 0x314F534D;
+    private const uint Magic = 0x324F534D;
 
     private sealed class Map : IDisposable
     {
