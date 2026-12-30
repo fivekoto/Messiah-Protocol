@@ -1464,8 +1464,8 @@ Windows went from build {0} to {1}. Put back as they were: {2}. New or changed: 
 In a big upgrade Windows changes many of its entries at once. Instead of a signal for each, they are gathered here; red signals come on their own, as always.
 Прегледай списъка за програма, която не познаваш. Всеки запис поотделно е в „Сигнали“, сред сивите.
 Look through the list for a program you do not know. Each entry is also on its own under Signals, among the gray ones.
-„Това е нормално“ вече важи за отделен скрипт: махнати са {0} стари записа за всички скриптове на една програма.
-“This is normal” now holds for one script: {0} old marks that covered every script of a program were removed.
+„Това е нормално“ вече важи за отделен скрипт или папка: махнати са {0} стари записа, които важаха за цяла програма.
+“This is normal” now holds for one script or folder: {0} old marks that covered a whole program were removed.
 
 Грешен адрес на устройство.
 Wrong device address.
@@ -1768,3 +1768,23 @@ Nothing, if you use it and trust it.
  · version {0} from {1}
 Може да: 
 It can: 
+Отворен и прочетен файл се различават на този компютър.
+An opened file and a read one can be told apart on this computer.
+Отворен и прочетен файл не се различават на този компютър (отворен: {0}, прочетен: {1}, през паметта: {2}). Всеки отворен файл се брои за прочетен.
+An opened file and a read one cannot be told apart on this computer (opened: {0}, read: {1}, through memory: {2}). Every opened file counts as read.
+Проверката отворен или прочетен файл не стана: {0}
+The check for opened or read files did not work: {0}
+{0} изпрати данни след отваряне на твои файлове
+{0} sent data after opening files of yours
+Отворен файл още не е прочетен: така програмите гледат датата и размера. Казваме ти го, защото може да го прочетат по-късно.
+An opened file is not yet a read one: programs look at the date and size this way. You are told because they may read it later.
+\n\nФайловете само са отворени и затворени. Не е видяно да е четено съдържанието им.
+\n\nThe files were only opened and closed. No reading of their contents was seen.
+\n\nФайлът само е отворен и затворен. Не е видяно да е четено съдържанието му.
+\n\nThe file was only opened and closed. No reading of its contents was seen.
+\n\nПрочетени: {0}. Останалите {1} само са отворени и затворени, без да е видяно четене.
+\n\nRead: {0}. The other {1} were only opened and closed, no reading was seen.
+ Но не всичките заедно: общо са {0}, а са изпратени {1}. Цели може да са излезли най-много {2} от тях.
+ But not all of them together: they are {0} in all, and {1} was sent. At most {2} of them can have gone out whole.
+, само отворен
+, only opened

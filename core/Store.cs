@@ -116,18 +116,38 @@ internal sealed class Store : IDisposable
 
     public bool IsNormal(string key) => Scalar<long>("SELECT COUNT(*) FROM normal WHERE key=$k", ("$k", key)) > 0;
 
-    public void MarkNormal(string key, string how) =>
+    public void MarkNormal(string key, string how)
+    {
         Exec("INSERT OR IGNORE INTO normal(key,since,how) VALUES($k,$t,$h)", ("$k", key), ("$t", DateTime.Now.ToString("O")), ("$h", how));
+        leakMarks = null;
+    }
+
+    private volatile Dictionary<string, List<LeakKey.Mark>>? leakMarks;
+
+    /// <summary>The folders of yours that are normal for this program to read and send from. Asked often, so it is remembered.</summary>
+    public IReadOnlyList<LeakKey.Mark> LeakMarks(string program)
+    {
+        var all = leakMarks ??= Rows("SELECT key FROM normal WHERE key LIKE 'leak|%'").Select(r => LeakKey.Parse((string)r["key"]!))
+            .Where(m => m != null).GroupBy(m => m!.Value.Program, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.SelectMany(m => m!.Value.Marks).ToList(), StringComparer.OrdinalIgnoreCase);
+        return all.TryGetValue(program, out var marks) ? marks : Array.Empty<LeakKey.Mark>();
+    }
 
     /// <summary>
     /// Before 2.0.11 "this is normal" for python.exe and the like meant every script. Those marks no longer count
-    /// for anything, so they do not stay in the list. Returns how many went.
+    /// for anything, so they do not stay in the list. The same for a leak marked before 2.0.13, which meant every file
+    /// of yours and not a folder. Returns how many went.
     /// </summary>
     public int DropBroadNormals()
     {
         var n = 0;
         foreach (var row in Rows("SELECT key FROM normal"))
-            if (row["key"] is string key && key.Split('|') is { Length: > 1 } parts &&
+            if (row["key"] is string old && old.StartsWith("leak|") && LeakKey.Parse(old) == null)
+            {
+                NormalRemove(old);
+                n++;
+            }
+            else if (row["key"] is string key && key.Split('|') is { Length: > 1 } parts &&
                 parts[0] is "sweep" or "secret" or "mass-change" or "bad-address" or "scan" or "leak" or "usb-copy" or "guard" or "bait" &&
                 key.Split('|')[1].EndsWith(".exe") && ScriptId.Runs(Path.GetFileName(key.Split('|')[1])))
             {
@@ -481,7 +501,11 @@ internal sealed class Store : IDisposable
         Rows("SELECT n.key, n.since, n.how, (SELECT title FROM signals s WHERE s.key=n.key ORDER BY id DESC LIMIT 1) AS title " +
              "FROM normal n ORDER BY n.since DESC");
 
-    public void NormalRemove(string key) => Exec("DELETE FROM normal WHERE key=$k", ("$k", key));
+    public void NormalRemove(string key)
+    {
+        Exec("DELETE FROM normal WHERE key=$k", ("$k", key));
+        leakMarks = null;
+    }
 
     public long AddMeasure(string kind, string target, string detail)
     {

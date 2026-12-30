@@ -47,7 +47,7 @@ internal static class UiCheck
             core.Store.AddSignal(new Signal
             {
                 Time = DateTime.Now, Kind = "leak", Severity = Severity.Red, Title = T($"{program} изнася данни"), What = "", Why = "", Todo = "",
-                Key = "leak|again", Process = program, Image = @"C:\Test\" + program,
+                Key = @"leak|c:\test\python.exe|Red|now|C:\Test\Documents\Work", Process = program, Image = @"C:\Test\" + program,
             }, false);
             return Math.Max(bg, Serve(core, uiDir, edge, temp, "en"));
         }

@@ -264,6 +264,100 @@ try
         Check("three files make it red", count("leak", Severity.Red) == 1);
     });
 
+    // --- Opened is not read ---
+    With((e, count) =>
+    {
+        ulong h = 100;
+        int Yellow() => count("leak", Severity.Yellow);
+        int Red() => count("leak", Severity.Red);
+        void Open(int p, string f, ulong file, bool read = false, bool map = false, bool late = false)
+        {
+            e.Read(p, f); e.OpenedAs(++h, p, f);
+            if (read) e.OnRead(h);
+            if (map) e.OnMapped(p, file);
+            e.OnClosed(h, file);
+            if (late) e.OnMapped(p, file);
+        }
+        e.Tells = true;
+        var look = Start(e, 0, @"C:\Apps\look.exe");
+        for (var i = 0; i < 9; i++) Open(look, docs + $"look{i}.txt", 500u + (ulong)i);
+        e.OnSend(look, Out1, 443, 200_000);
+        Check("files only opened are yellow, not red", Red() == 0 && Yellow() == 1 && Lang.Pick((string)last!["what"]!, "en").Contains("only opened and closed"));
+        for (var i = 0; i < 3; i++) Open(look, docs + $"look{i}.txt", 500u + (ulong)i, read: true);
+        e.OnSend(look, Out1, 443, 1);
+        Check("when they are read after all it becomes red", Red() == 1);
+
+        var kinds = Red();
+        foreach (var (name, read, map, late) in new[] { ("read", true, false, false), ("map", false, true, false), ("late", false, false, true) })
+        {
+            var p = Start(e, 0, $@"C:\Apps\{name}.exe");
+            for (var i = 0; i < 3; i++) Open(p, docs + $"{name}{i}.txt", 900u + h, read, map, late);
+            e.OnSend(p, Out1, 443, 200_000);
+            Check($"a file taken by '{name}' is read", Red() == ++kinds);
+        }
+        var held = Start(e, 0, @"C:\Apps\held.exe");
+        for (var i = 0; i < 3; i++) { e.Read(held, docs + $"held{i}.txt"); e.OpenedAs(++h, held, docs + $"held{i}.txt"); }
+        e.OnSend(held, Out1, 443, 200_000);
+        Check("a file still open counts as read", Red() == ++kinds);
+        var key = Start(e, 0, @"C:\Apps\key.exe");
+        Open(key, @"D:\w\.env", 77);
+        e.OnSend(key, Out1, 443, 200_000);
+        Check("a secret that was only opened is still red", Red() == ++kinds);
+        // A child that only looked is forgotten; the program that started it takes over what is known.
+        var top = Start(e, 0, @"C:\Apps\top.exe");
+        var child = Start(e, top, @"C:\Apps\find.exe");
+        for (var i = 0; i < 5; i++) Open(child, docs + $"child{i}.txt", 7000u + (ulong)i);
+        e.Stopped(child, DateTime.Now); e.Forget(DateTime.Now.AddMinutes(1));
+        e.OnSend(top, Out1, 443, 200_000);
+        Check("what a finished child only opened stays only opened", Red() == kinds);
+        e.Tells = false;
+        var blind = Start(e, 0, @"C:\Apps\blind.exe");
+        for (var i = 0; i < 3; i++) Open(blind, docs + $"blind{i}.txt", 8000u + (ulong)i);
+        e.OnSend(blind, Out1, 443, 200_000);
+        Check("where it cannot be told, opened counts as read", Red() == ++kinds);
+    });
+
+    // --- "This is normal" on a leak holds for the folder ---
+    With((e, count) =>
+    {
+        var root = People.PersonalRoots.First(r => r.Label == "Документи").Root;
+        int Red() => count("leak", Severity.Red);
+        int Yellow() => count("leak", Severity.Yellow);
+        void Reads(int p, string folder, int n, string tag) { for (var i = 0; i < n; i++) e.Read(p, root + folder + tag + i + ".txt"); }
+        var game = Start(e, 0, @"C:\Apps\game.exe");
+        Reads(game, @"messiah-game\replays\", 5, "r"); e.OnSend(game, Out1, 443, 200_000);
+        Check("the game is told once", Red() == 1);
+        e.Normal((string)last!["key"]!);
+        var again = Start(e, 0, @"C:\Apps\game.exe");
+        Reads(again, @"messiah-game\other\", 5, "s"); e.OnSend(again, Out1, 443, 200_000);
+        Check("its own folder is quiet from then on", Red() == 1 && Yellow() == 0);
+        Reads(again, @"messiah-work\", 3, "w"); e.OnSend(again, Out1, 443, 200_000);
+        Check("another folder is told, by the same running program", Red() == 2 && Lang.Pick((string)last!["what"]!, "en").Contains("opened 3 of your files"));
+        var mix = Start(e, 0, @"C:\Apps\game.exe");
+        Reads(mix, @"messiah-game\", 5, "m"); Reads(mix, @"messiah-work\", 1, "m"); e.OnSend(mix, Out1, 443, 200_000);
+        Check("one other file among many normal ones is told alone", Red() == 2 && Yellow() == 1);
+        var other = Start(e, 0, @"C:\Apps\other.exe");
+        Reads(other, @"messiah-game\", 5, "o"); e.OnSend(other, Out1, 443, 200_000);
+        Check("the same folder is not normal for another program", Red() == 3);
+        var yellow = Start(e, 0, @"C:\Apps\one.exe");
+        Reads(yellow, @"messiah-one\", 1, "y"); e.OnSend(yellow, Out1, 443, 200_000);
+        var had = Yellow(); e.Normal((string)last!["key"]!);
+        var more = Start(e, 0, @"C:\Apps\one.exe");
+        Reads(more, @"messiah-one\", 1, "z"); e.OnSend(more, Out1, 443, 200_000);
+        Check("a yellow marked normal is quiet", Yellow() == had && Red() == 3);
+        Reads(more, @"messiah-one\", 4, "q"); e.OnSend(more, Out1, 443, 200_000);
+        Check("but does not hide a red one", Red() == 4);
+
+        Check("a file directly in Documents covers only those", LeakKey.Scope(root + "a.pdf", null) == root + "*" && LeakKey.Scope(root + @"x\a.pdf", null) == root + "x");
+        Check("each game under My Games is on its own", LeakKey.Scope(root + @"My Games\A\s\1.sav", null) == root + @"My Games\A");
+        Check("a secret is only that file", LeakKey.Scope(@"D:\w\.env", "KEYS") == @"D:\w\.env");
+        var wide = LeakKey.Build("p", Severity.Red, false, Enumerable.Range(0, 50).Select(i => $@"C:\f{i}"));
+        Check("what a mark does not name it does not cover", LeakKey.Parse(wide)!.Value.Marks.Count == 20);
+        Check("a mark from an older version names no folder", LeakKey.Parse(@"leak|c:\a.exe|Red") == null && LeakKey.Parse(@"leak|c:\a.exe|Red|away") == null);
+        var marks = LeakKey.Parse(LeakKey.Build("p", Severity.Red, false, new[] { @"C:\F" }))!.Value.Marks;
+        Check("normal while you are there is not normal while you are away", LeakKey.Covers(marks, @"c:\f", Severity.Red, false) && !LeakKey.Covers(marks, @"c:\f", Severity.Red, true));
+    });
+
     // --- Ports: does the firewall let others in? ---
     {
         const string app = @"C:\Apps\server.exe", shop = @"C:\Program Files\WindowsApps\Maker.App_1.2.3.0_x64__abc123\app.exe";
@@ -680,7 +774,7 @@ try
     {
         int Script(string name) { var p = Start(e, 0, @"C:\Py\python.exe", "python.exe " + name); for (var i = 0; i < 3; i++) e.Read(p, docs + i + ".txt"); e.OnSend(p, Out1, 443, 200_000); return p; }
         Script("good.py");
-        e.Normal(@"leak|c:\py\python.exe › good.py|Red");
+        e.Normal((string)last!["key"]!);
         Script("good.py");
         Check("a script marked normal is quiet", count("leak", Severity.Red) == 1);
         Script("other.py");
@@ -769,6 +863,11 @@ try
         var team = Lang.Pick(LeakText.What("sh.exe", "sh.exe", new[] { F("k.env", 10, "KEYS") }, sent, new[] { "x" }, who, null), "en");
         Check("who opened and who sent is told", team.Contains("sh.exe and the programs it started") &&
             team.Contains("• reader.exe – files opened: 1, sent 29 KB\n• sender.exe – sent 90 KB, opened none"));
+        var crowd = Say(sent, Enumerable.Range(0, 60).Select(i => F(i + ".jpg", 40 * 1024)).ToArray());
+        Check("each may fit and still not all together", crowd.Contains("any of these files may") && crowd.Contains("not all of them together") && !many.Contains("not all of them together"));
+        Check("how many can have gone together", LeakText.Together(Enumerable.Range(0, 9).Select(i => F(i + ".jpg", 50 * 1024)), sent) == 2);
+        var half = Say(sent, F("r.pdf", 1000), F("o.pdf", 1000) with { Unread = true });
+        Check("read and only opened are told apart", half.Contains("Read: 1. The other 1 were only opened") && half.Contains("o.pdf – 1 KB, only opened") && half.IndexOf("r.pdf") < half.IndexOf("o.pdf"));
         Check("a program that did it all alone gets no list", !many.Contains("Who did what"));
         Check("the program that started it is told", many.Contains("Started by: b.exe → a.exe"));
     }

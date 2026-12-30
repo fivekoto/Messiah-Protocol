@@ -54,7 +54,7 @@ Ask yourself: **do I know this program, and was I doing this just now?**
 If passwords or keys were opened by a program you do not know, change those passwords, best from another device. Then
 check the computer with your antivirus: Messiah stops a program but does not remove it.
 
-> **Careful with "This is normal".** The same thing will not raise a signal again. Press it only when you are sure. You can take
+> **Careful with "This is normal".** The same thing will not raise a signal again. For "sent data out" it holds only for the folder the program read. Press it only when you are sure. You can take
 > it back in **Settings → Normal**.
 
 ## Protect a folder

@@ -452,7 +452,7 @@ const Home = {
       for (const s of all) { const k = s.severity + s.title; if (!same.has(k)) same.set(k, { s, n: 0, keys: new Set() }); const g = same.get(k); g.n++; g.keys.add(s.key); }
       return el("ul", { class: "live-feed all" }, [...same.values()].map(g => el("li", { class: sevClass(g.s) },
         el("button", { class: "live-link", onclick: () => openSignal(g.s.id) }, g.s.title + (g.n > 1 ? " ×" + g.n : ""), el("span", { class: "muted small", text: " · " + when(g.s.ts) })),
-        normal && g.s.severity === 1 && g.s.key && g.keys.size === 1 && el("button", { class: "btn quiet small live-normal", onclick: () => normal(g.s) }, icon("check"), t("act.normal")))));
+        normal && g.s.severity === 1 && g.s.key && g.keys.size === 1 && canBeNormal(g.s.key) && el("button", { class: "btn quiet small live-normal", onclick: () => normal(g.s) }, icon("check"), t("act.normal")))));
     }
     async function lookedAt(op, args) {
       try { await call(op, args); await loadStatus(); await poll(true); } catch (e) { fail(e); }

@@ -478,7 +478,7 @@ async function openSignal(id) {
   if ((s.kind === "guard" || s.kind === "bait") && s.image) actions.append(btn("", "folderLock", t("act.allowHere"), async () => {
     try { const name = await call("allowGuard", { signal: s.id }); toast(t("guards.allowedDone", { name })); } catch (e) { fail(e); }
   }));
-  if (s.severity > 0 && !s.learned) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id, s.key)));
+  if (s.severity > 0 && !s.learned && canBeNormal(s.key)) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id, s.key)));
   actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ signal: s.id }, s.title)));
 
   openDrawer(el("div", { class: "detail" },
@@ -512,10 +512,21 @@ async function noStart(id) {
   try { await call("noStart", { id }); toast(t("done.noStart")); loadStatus(); } catch (e) { fail(e); }
 }
 
+/// A leak is normal for the program and the folders it read. One from an older version does not say which folders.
+const canBeNormal = key => !(key || "").startsWith("leak|") || leakFolders(key) !== null;
+function leakFolders(key) {
+  const parts = key.split("|");
+  if (parts[0] !== "leak" || parts.length < 5) return null;
+  const base = p => p.split("\\").pop();
+  const names = parts.slice(4).map(p => p.startsWith("#") ? t("normal.more") : p.endsWith("\\*") ? t("normal.direct", { f: base(p.slice(0, -2)) }) : base(p));
+  return names.length > 6 ? names.slice(0, 5).join(", ") + " +" + (names.length - 5) : names.join(", ");
+}
+
 async function markNormal(id, key) {
   // For python.exe and the like it holds for one script only: say which.
   const script = ((key || "").split(" › ")[1] || "").split("|")[0];
-  const what = !script ? t("confirm.normal") : /^[#?]/.test(script) ? t("confirm.normalCommand") : t("confirm.normalScript", { s: script });
+  const folders = leakFolders(key || "");
+  const what = folders ? t("confirm.normalLeak", { s: folders }) : !script ? t("confirm.normal") : /^[#?]/.test(script) ? t("confirm.normalCommand") : t("confirm.normalScript", { s: script });
   if (!await ask(what, t("act.normal"))) return false;
   try { await call("normal", { id }); toast(t("done.normal")); closeDrawer(); refresh(true); return true; } catch (e) { fail(e); return false; }
 }
@@ -1183,6 +1194,8 @@ async function tabNormal(box) {
 
 /// What tells one remembered thing from another of the same kind: "порт 24571", "Работен плот", "parsecd.exe".
 function keyDetail(key) {
+  const folders = leakFolders(key);
+  if (folders) return key.split("|")[1].split(" › ").map(p => p.split("\\").pop()).join(" › ") + " · " + folders;
   const parts = key.split("|").slice(1).filter(p => p && !/^\d{15,}$/.test(p));
   if (key.startsWith("listen|") && /^\d+$/.test(parts[parts.length - 1] || "")) return t("normal.port", { p: parts[parts.length - 1] });
   const short = p => p.includes("\\") ? p.split("\\").pop() : p;
@@ -1529,7 +1542,7 @@ const Demo = {
       { id: 12, ts: this.ago(3), kind: "leak", severity: 2, learned: 0, acked: 0, pid: 9120, process: "python.exe", image: "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
         title: "python.exe изнася данни", what: "python.exe отвори 42 твои файла и след това изпрати 2.4 MB в интернет. Пуснат е от ИИ инструмента Cursor.exe.\n\nВнимание, сред тях има: файл с ключове (.env).\n\nПо размер всеки от тези файлове може да е изпратен цял.\n\nФайлове:\n• <Документи>\\Проекти\\.env – 1 KB\n• <Документи>\\договор.pdf – 310 KB\n• и още 40\n\nИзпратено най-много към:\n• 185.199.110.4:443 – 2.4 MB\n\nКой го е пуснал: Cursor.exe → python.exe",
         why: "Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.", todo: "Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.",
-        facts: JSON.stringify({ "процес": "python.exe (9120)", "път": "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe", "команда": "python helper.py --sync", "пуснат от": "explorer.exe → Cursor.exe", "ИИ инструмент": "Cursor.exe" }), key: "leak|…|Red" },
+        facts: JSON.stringify({ "процес": "python.exe (9120)", "път": "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe", "команда": "python helper.py --sync", "пуснат от": "explorer.exe → Cursor.exe", "ИИ инструмент": "Cursor.exe" }), key: "leak|C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe › helper.py|Red|now|C:\\Users\\Ivan\\Documents\\*|C:\\Users\\Ivan\\Documents\\Проекти" },
       { id: 11, ts: this.ago(40), kind: "autorun", severity: 1, learned: 0, acked: 0, pid: 0, process: "", image: "",
         title: "Нов запис за старт с Windows", what: "В регистъра (Run): \"C:\\Program Files\\Zoom\\bin\\Zoom.exe\" --autostart", why: "Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните.",
         todo: "Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е.", facts: "{}", key: "autorun|run|…" },

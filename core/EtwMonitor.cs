@@ -29,7 +29,7 @@ internal sealed partial class EtwMonitor : IDisposable
     private readonly List<Proc> dead = new();
     private readonly Dictionary<ulong, (Proc P, string Path)> pendingCreates = new();
     // "Open, or create if missing": a read only if the file was already there.
-    private readonly Dictionary<ulong, (Proc P, string Path)> pendingOpenIf = new();
+    private readonly Dictionary<ulong, (Proc P, string Path, ulong Handle)> pendingOpenIf = new();
     // Opened only to be deleted when closed ("del" does it so): there is no separate event for the deletion.
     private readonly Dictionary<ulong, (int Pid, string Path)> pendingDeletes = new();
     private readonly JustMade justMade = new();
@@ -77,6 +77,7 @@ internal sealed partial class EtwMonitor : IDisposable
             KernelTraceEventParser.Keywords.Thread |
             KernelTraceEventParser.Keywords.FileIOInit |
             KernelTraceEventParser.Keywords.FileIO |
+            KernelTraceEventParser.Keywords.VAMap |
             KernelTraceEventParser.Keywords.NetworkTCPIP);
 
         var k = session.Source.Kernel;
@@ -85,6 +86,9 @@ internal sealed partial class EtwMonitor : IDisposable
         k.ProcessStop += OnProcessStop;
         k.FileIOCreate += OnCreate;
         k.FileIOOperationEnd += OnOpEnd;
+        k.FileIORead += d => OnRead(d.FileObject);
+        k.FileIOMapFile += d => OnMapped(d.ProcessID, d.FileKey);
+        k.FileIOCleanup += d => OnClosed(d.FileObject, d.FileKey);
         k.FileIOWrite += d => OnChange(d.ProcessID, d.FileName, "write");
         k.FileIORename += d => OnChange(d.ProcessID, d.FileName, "rename");
         k.FileIODelete += d => OnChange(d.ProcessID, d.FileName, "delete");
@@ -98,6 +102,9 @@ internal sealed partial class EtwMonitor : IDisposable
         k.UdpIpRecvIPV6 += d => OnReceive(d.ProcessID, d.daddr, d.saddr, d.size);
         k.TcpIpAccept += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
         k.TcpIpAcceptIPV6 += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
+        lock (gate)
+            contents.Clear();
+        new Thread(() => CheckReading()) { IsBackground = true, Name = "read-check" }.Start();
         try { session.Source.Process(); }
         finally { session.Dispose(); }
     }
@@ -417,6 +424,10 @@ internal sealed partial class EtwMonitor : IDisposable
         Interlocked.Increment(ref FileEvents);
         var path = d.FileName;
         var pid = d.ProcessID;
+        if (contents.Follows(d.FileObject))
+            contents.Reused(d.FileObject);
+        if (pid == ownPid && probe is { } me && path.Contains(ProbeName) && (int)d.CreateDisposition is 1 or 3)
+            pendingOpenIf[d.IrpPtr] = (me, Path.Combine(Paths.DataDir, Path.GetFileName(path)), d.FileObject);
         if (pid <= 0 || pid == ownPid || string.IsNullOrEmpty(path))
             return;
         // A folder named with a trailing "\" is a folder, not a file. Listing a folder shows names, not contents:
@@ -476,7 +487,7 @@ internal sealed partial class EtwMonitor : IDisposable
             // Open, or open-if: it is a read only if the file was there. Wait for the end of the create to know:
             // a file that does not exist was asked for, not read (a scan asking a web server for .env).
             if (disposition is 1 or 3)
-                pendingOpenIf[d.IrpPtr] = (p, path);
+                pendingOpenIf[d.IrpPtr] = (p, path, d.FileObject);
         }
     }
 
@@ -571,7 +582,11 @@ internal sealed partial class EtwMonitor : IDisposable
             if (pendingOpenIf.Remove(d.IrpPtr, out var open))
             {
                 if (d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
-                    Read(open.P, open.Path, Rules.IsPersonalData(open.Path));
+                {
+                    if (open.P != probe)
+                        Read(open.P, open.Path, Rules.IsPersonalData(open.Path));
+                    OpenedAs(open.Handle, open.P, open.Path);
+                }
                 else if (d.NtStatus == 0 && (ulong)d.ExtraInfo == FileCreated)
                     open.P.Created.Add(open.Path);
                 else if (d.NtStatus != 0 && Rules.MaybeSecret(open.Path))
@@ -1059,12 +1074,15 @@ internal sealed partial class EtwMonitor : IDisposable
         var fresh = opened.GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => KeyValuePair.Create(g.Key, g.First().Value.Secret)).ToList();
         var secrets = fresh.Where(kv => kv.Value != null).Select(kv => kv.Value!).Distinct().ToList();
-        // The same file read by several processes of a program is one file.
-        var files = Math.Max(1, fresh.Count);
+        // The same file read by several processes of a program is one file. One that was only opened gave nothing away;
+        // a secret counts all the same.
+        var telling = Tells;
+        var unread = fresh.Where(kv => telling && kv.Value == null && OnlyOpened(tree, kv.Key)).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = fresh.Count == 0 ? 1 : fresh.Count - unread.Count;
         // Even one file can be the important one, so it is always raised. Secrets or many files make it red;
         // one or two files are yellow and never learned silently: only you can say "this is normal".
         // Nobody at the computer: whatever reads your files and sends them out is not you.
-        var away = Idle() is { } idle && idle >= Away;
+        var away = files > 0 && Idle() is { } idle && idle >= Away;
         var severity = away || secrets.Count > 0 || files >= redFiles ? Severity.Red : Severity.Yellow;
         bool Told(Proc a)
         {
@@ -1075,6 +1093,33 @@ internal sealed partial class EtwMonitor : IDisposable
         }
         if (Told(over) || Told(at))
             return;
+        var program = at.KeyProgram;
+        var scopes = fresh.Select(kv => (Path: kv.Key, Scope: LeakKey.Scope(kv.Key, kv.Value))).ToList();
+        if (store.LeakMarks(program) is { Count: > 0 } marks)
+        {
+            var normal = scopes.Where(s => LeakKey.Covers(marks, s.Scope, Severity.Red, away)).Select(s => s.Path).ToList();
+            if (normal.Count > 0)
+            {
+                // What you called normal does not count, and does not keep quiet about the rest.
+                foreach (var t in tree)
+                    foreach (var path in normal)
+                        if (t.Fresh.Remove(path))
+                            foreach (var a in t.SelfAndAncestors())
+                                a.TreeRead = Math.Max(0, a.TreeRead - 1);
+                if (normal.Count == fresh.Count)
+                    at.CloseIncident();
+                else
+                    CheckLeak(p);
+                return;
+            }
+            if (severity == Severity.Yellow && scopes.Count > 0 && scopes.All(s => LeakKey.Covers(marks, s.Scope, Severity.Yellow, away)))
+            {
+                // Counted on: with more files it can still become red.
+                foreach (var a in at.SelfAndAncestors())
+                    a.LeakRaised ??= Severity.Yellow;
+                return;
+            }
+        }
         var above = over.SentAfter - at.SentAfter;
         var labels = Labels.Apart(over.SelfAndAncestors().Concat(tree).Select(t => t.Image));
         string Called(Proc a) => labels.TryGetValue(a.Image, out var l) ? l.StartsWith(a.Name, StringComparison.OrdinalIgnoreCase) ? l : $"{l} ({a.Name})" : a.Name;
@@ -1109,10 +1154,14 @@ internal sealed partial class EtwMonitor : IDisposable
         bus.Raise(new Signal
         {
             Kind = "leak", Severity = severity, Learnable = false,
-            Title = (severity == Severity.Red ? T($"{Called(at)} изнася данни") : T($"{Called(at)} изпрати данни след четене на твой файл")) +
+            Title = (severity == Severity.Red ? T($"{Called(at)} изнася данни")
+                        : files == 0 ? T($"{Called(at)} изпрати данни след отваряне на твои файлове")
+                        : T($"{Called(at)} изпрати данни след четене на твой файл")) +
                     (away ? T(", докато те нямаше") : ""),
-            What = LeakText.What(at.Name, at.Chain(Called), LeakText.Measure(fresh), sentAfter, dest, who, at.Ai is { } ai ? Called(ai) : null, carried, served, Called(at), above),
-            Why = browser
+            What = LeakText.What(at.Name, at.Chain(Called), LeakText.Measure(fresh, unread), sentAfter, dest, who, at.Ai is { } ai ? Called(ai) : null, carried, served, Called(at), above),
+            Why = files == 0
+                ? T("Отворен файл още не е прочетен: така програмите гледат датата и размера. Казваме ти го, защото може да го прочетат по-късно.")
+                : browser
                 ? T("Браузърите редовно пращат малко данни и сами. Но може и да е качен твой файл: от теб (прикачен файл, облак) или от нещо друго.")
                 : at.Ai != null
                     ? T("ИИ инструментите пращат към своята услуга всичко, което прочетат. Провери дали ти си му дал този файл.")
@@ -1120,7 +1169,7 @@ internal sealed partial class EtwMonitor : IDisposable
             Todo = severity == Severity.Red
                 ? T("Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.")
                 : T("Ако ти си поискал това (прикачен файл, задача на ИИ), натисни „Това е нормално“. Ако не — спри програмата."),
-            Key = $"leak|{at.KeyProgram}|{severity}{(away ? "|away" : "")}",
+            Key = LeakKey.Build(program, severity, away, scopes.Select(s => s.Scope)),
             Pid = at.Pid, Process = at.Name, Image = at.Image, Facts = at.Facts(),
         });
     }

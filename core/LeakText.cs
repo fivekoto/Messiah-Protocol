@@ -9,7 +9,7 @@ namespace Messiah.Core;
 internal static class LeakText
 {
     /// <summary>Size is null when it is not known (deleted, not allowed, on another computer).</summary>
-    internal sealed record Item(string Path, string? Secret, long? Size);
+    internal sealed record Item(string Path, string? Secret, long? Size, bool Unread = false);
 
     /// <summary>What one program did: how many of the files it opened and how much it sent itself.</summary>
     internal sealed record Part(string Name, int Opened, long Sent);
@@ -24,8 +24,9 @@ internal static class LeakText
         ".heic", ".zip", ".7z", ".rar", ".gz", ".docx", ".xlsx", ".pptx",
     };
 
-    public static List<Item> Measure(IEnumerable<KeyValuePair<string, string?>> files) =>
-        files.OrderBy(f => f.Value == null).Select((f, i) => new Item(f.Key, f.Value, i < Measured ? SizeOf(f.Key) : null)).ToList();
+    public static List<Item> Measure(IEnumerable<KeyValuePair<string, string?>> files, IReadOnlySet<string>? unread = null) =>
+        files.OrderBy(f => f.Value == null).ThenBy(f => unread?.Contains(f.Key) == true)
+            .Select((f, i) => new Item(f.Key, f.Value, i < Measured ? SizeOf(f.Key) : null, unread?.Contains(f.Key) == true)).ToList();
 
     /// <summary>First the ones that opened files, then the ones that sent the most.</summary>
     public static List<Part> Who(IEnumerable<(string Path, string By)> opened, IReadOnlyDictionary<string, long> sent)
@@ -50,8 +51,24 @@ internal static class LeakText
     }
 
     /// <summary>Could the whole file be inside this many bytes? Unknown counts as yes.</summary>
-    public static bool Fits(Item file, long sent) =>
-        file.Size is not { } size || size <= (Packed.Contains(Path.GetExtension(file.Path)) ? sent : sent * 20);
+    public static bool Fits(Item file, long sent) => file.Size == null || Least(file) <= sent;
+
+    /// <summary>The least it can take when sent whole: a text can be packed first, a video cannot. Unknown is 0.</summary>
+    private static long Least(Item file) => Packed.Contains(Path.GetExtension(file.Path)) ? file.Size ?? 0 : (file.Size ?? 0) / 20;
+
+    /// <summary>How many of them can have gone out whole together, the smallest first.</summary>
+    public static int Together(IEnumerable<Item> files, long sent)
+    {
+        var n = 0;
+        foreach (var least in files.Select(Least).Order())
+        {
+            sent -= least;
+            if (sent < 0)
+                break;
+            n++;
+        }
+        return n;
+    }
 
     public static string What(string name, string chain, IReadOnlyList<Item> files, long sent, IReadOnlyList<string> to,
         IReadOnlyList<Part> who, string? ai, IReadOnlyCollection<string>? carried = null, bool served = false, string? called = null, long above = 0)
@@ -98,17 +115,28 @@ internal static class LeakText
         if (secrets.Count > 0)
             text.Append(T("\n\nВнимание, сред тях има: ")).Append(string.Join(", ", secrets)).Append('.');
 
-        var fit = files.Where(f => Fits(f, sent)).ToList();
+        var read = files.Where(f => !f.Unread).ToList();
+        var fit = read.Where(f => Fits(f, sent)).ToList();
         if (files.Count > 0)
         {
-            text.Append("\n\n").Append(
+            if (read.Count == 0)
+                text.Append(files.Count > 1
+                    ? T("\n\nФайловете само са отворени и затворени. Не е видяно да е четено съдържанието им.")
+                    : T("\n\nФайлът само е отворен и затворен. Не е видяно да е четено съдържанието му."));
+            else if (read.Count < files.Count)
+                text.Append(T($"\n\nПрочетени: {read.Count}. Останалите {files.Count - read.Count} само са отворени и затворени, без да е видяно четене."));
+            if (read.Count > 0)
+                text.Append("\n\n").Append(
                 fit.Count == 0 ? T($"Изпратеното до този момент ({kb}) е твърде малко, за да побере цял някой от файловете. Може да е пратена част от файл.")
-                : fit.Count == files.Count ? T("По размер всеки от тези файлове може да е изпратен цял.")
-                : T($"По размер {fit.Count} от файловете може да са изпратени цели. Останалите {files.Count - fit.Count} са твърде големи, за да са пратени цели до този момент."));
-            text.Append(fit.Count > 0 && fit.Count < files.Count ? T("\n\nФайлове (първо тези, които се побират):") : T("\n\nФайлове:"));
-            foreach (var f in files.OrderBy(f => f.Secret == null).ThenBy(f => !Fits(f, sent)).Take(Shown))
+                : fit.Count == read.Count ? T("По размер всеки от тези файлове може да е изпратен цял.")
+                : T($"По размер {fit.Count} от файловете може да са изпратени цели. Останалите {read.Count - fit.Count} са твърде големи, за да са пратени цели до този момент."));
+            if (fit.Count > 1 && Together(fit, sent) is var most && most < fit.Count)
+                text.Append(T($" Но не всичките заедно: общо са {Rules.Kb(fit.Sum(f => f.Size ?? 0))}, а са изпратени {kb}. Цели може да са излезли най-много {most} от тях."));
+            text.Append(fit.Count > 0 && fit.Count < read.Count ? T("\n\nФайлове (първо тези, които се побират):") : T("\n\nФайлове:"));
+            foreach (var f in files.OrderBy(f => f.Secret == null).ThenBy(f => f.Unread).ThenBy(f => !Fits(f, sent)).Take(Shown))
                 text.Append("\n• ").Append(People.Short(f.Path)).Append(" – ")
-                    .Append(f.Size is { } size ? Rules.Kb(Math.Max(1024, size)) : T("неизвестен размер"));
+                    .Append(f.Size is { } size ? Rules.Kb(Math.Max(1024, size)) : T("неизвестен размер"))
+                    .Append(f.Unread && read.Count > 0 ? T(", само отворен") : "");
             if (files.Count > Shown)
                 text.Append(T($"\n• и още {files.Count - Shown}"));
         }

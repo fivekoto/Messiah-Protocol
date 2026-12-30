@@ -78,7 +78,7 @@ internal sealed class CoreService : BackgroundService
                  (bus.Learning ? T($" · учи кое е нормално ({config.LearningDays} дни от инсталирането)") : ""));
         bus.Upgrade.Begin(Environment.OSVersion.Version.Build, DateTime.Now);
         if (store.DropBroadNormals() is > 0 and var dropped)
-            bus.Info(T($"„Това е нормално“ вече важи за отделен скрипт: махнати са {dropped} стари записа за всички скриптове на една програма."));
+            bus.Info(T($"„Това е нормално“ вече важи за отделен скрипт или папка: махнати са {dropped} стари записа, които важаха за цяла програма."));
         CheckLastStop();
         CheckRulesOff();
         Setup.RegisterIfInstalled();

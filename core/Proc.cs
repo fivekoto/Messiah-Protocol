@@ -58,6 +58,9 @@ internal sealed class Proc
     /// <summary>Your files it opened, by name alone: a new file with the same name is probably a copy.</summary>
     public readonly Dictionary<string, string> ByName = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Of the files counted for a leak: true when it was read, false when it was closed without reading. Not here: not known, so read.</summary>
+    public readonly Dictionary<string, bool> Contents = new(StringComparer.OrdinalIgnoreCase);
+
     public void Noticed(string path)
     {
         if (ByName.Count < 5000)
@@ -149,7 +152,14 @@ internal sealed class Proc
                 return;
             if (!parent.IsRoot)
                 foreach (var (path, opened) in p.Fresh)
+                {
+                    var unread = p.Contents.TryGetValue(path, out var read) && !read;
+                    if (!unread)
+                        parent.Contents[path] = true;
+                    else if (!parent.Fresh.ContainsKey(path))
+                        parent.Contents.TryAdd(path, false);
                     parent.Remember(path, opened);
+                }
             if (!parent.IsRoot && parent.Carried.Count < 20)
                 parent.Carried.UnionWith(p.Carried);
         }
@@ -214,6 +224,7 @@ internal sealed class Proc
             t.SentAfterTo.Clear();
             t.SentAfterBy.Clear();
             t.Fresh.Clear();
+            t.Contents.Clear();
         }
     }
 
@@ -226,6 +237,8 @@ internal sealed class Proc
                 set.Clear();
         if (Secrets.Count > max)
             Secrets.Clear();
+        if (Contents.Count > max)
+            Contents.Clear();
         if (ByName.Count >= 5000)
             ByName.Clear();
         if (OwnRenamed.Count > 1000)
