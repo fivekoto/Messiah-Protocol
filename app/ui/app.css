@@ -681,3 +681,4 @@ button.sort.on { color: var(--ink); }
   .ai-detail { padding: 16px; } .ai-folders th, .ai-folders td { padding-left: 10px; }
   .ai-bars li { grid-template-columns: 1fr 76px; } .ai-bars .track { grid-row: 2; grid-column: 1 / -1; }
 }
+.ai-local { max-width: 70ch; margin: 16px 0 0; }

@@ -241,6 +241,26 @@ try
         Check("services by name, never by likeness", AiTools.Service("api.deepseek.com") is ("DeepSeek", "CN") && AiTools.Service("API.Mistral.ai")?.Country == "FR" && AiTools.Service("api.platform.preferredai.jp")?.Country == "JP" &&
             AiTools.Service("notdeepseek.com") == null && AiTools.Service("deepseek.com.example.org") == null && AiTools.Service("www.googleapis.com") == null && AiTools.Service(null) == null);
 
+        const string py = @"C:\Python\python.exe";
+        string? In(string folder, string command, string image = py) => AiTools.Of(image, command, () => folder)?.Id;
+        Check("Python is known by the folder it works in", In(@"D:\AI\ComfyUI", "python main.py") == "comfyui" && In(@"D:\SillyTavern-1.13", "node server.js", @"C:\node\node.exe") == "sillytavern" && In(@"D:\koboldcpp", "python x.py", @"C:\Python\python3.12.exe") == "kobold");
+        Check("your own project with a similar name is not a tool", In(@"D:\work\claude-notes", "python main.py") == null && In(@"D:\work\films", "python main.py") == null && In(@"C:\Users\Jan\work", "python main.py") == null && In(@"D:\AI\ComfyUI", "x", @"C:\Apps\editor.exe") == null);
+        Check("a script is told by its whole path", AiTools.ScriptOf(py, "python main.py --x", @"D:\a") == @"script:d:\a\main.py" && AiTools.ScriptOf(py, @"python -u ""D:\my tool\Run.py""", "") == @"script:d:\my tool\run.py" &&
+            AiTools.ScriptOf(py, "python -m server", @"D:\a") == @"script:d:\a\-m server" && AiTools.ScriptOf(py, "python main.py", "") == null && AiTools.ScriptOf(py, "python -c \"print(1)\"", @"D:\a") == null && AiTools.ScriptOf(py, "python", @"D:\a") == null);
+        AiTools.Mark(new[] { @"script:d:\a\main.py" });
+        Check("marking one script marks only it", In(@"D:\a", "python main.py --port 1") == @"script:d:\a\main.py" && In(@"D:\b", "python main.py") == null && In(@"D:\a", "python other.py") == null && AiTools.ById(@"script:d:\a\main.py").Name == "main.py · a");
+        AiTools.Mark(Array.Empty<string>());
+        {
+            var work = Path.Combine(temp, "работна папка");
+            Directory.CreateDirectory(work);
+            using var there = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/k") { WorkingDirectory = work, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
+            Thread.Sleep(300);
+            var found = Native.WorkingFolder(there.Id);
+            there.Kill();
+            there.WaitForExit();
+            Check($"Windows tells the folder a process works in ({found})", found.Equals(work, StringComparison.OrdinalIgnoreCase) && Native.WorkingFolder(there.Id) == "" && Native.WorkingFolder(-5) == "");
+        }
+
         With((e, count) =>
         {
             var store = e.Bus.Store;

@@ -139,6 +139,50 @@ internal static class AiTools
     public static void Mark(IEnumerable<string> programs) => marked = new(programs, StringComparer.OrdinalIgnoreCase);
     public static bool IsMarked(string image) => marked.Count > 0 && marked.Contains(Rules.Stable(image));
 
+    // Models on your own computer: made to run from a folder of their own, often as plain "python main.py".
+    private static readonly HashSet<string> Local = new()
+        { "ollama", "lmstudio", "jan", "gpt4all", "llama", "kobold", "openwebui", "anythingllm", "comfyui", "pinokio", "textgen", "sillytavern", "stability" };
+    public static bool IsLocal(string id) => Local.Contains(id);
+
+    public const string ScriptPrefix = "script:";
+
+    /// <summary>Which script this is, for marking it alone and not everything Python will ever run; null when it cannot be told.</summary>
+    public static string? ScriptOf(string image, string commandLine, string folder)
+    {
+        if (ScriptId.Script(Path.GetFileName(image), commandLine) is not { } s)
+            return null;
+        try
+        {
+            if (!s.Module && Path.IsPathFullyQualified(s.Name))
+                return ScriptPrefix + Rules.Stable(Path.GetFullPath(s.Name));
+            return folder.Length == 0 ? null : ScriptPrefix + Rules.Stable(s.Module ? folder + @"\-m " + s.Name : Path.GetFullPath(s.Name, folder));
+        }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// <summary>"main.py · comfy": the script and the folder it is in.</summary>
+    private static string ScriptName(string id)
+    {
+        var parts = id[ScriptPrefix.Length..].Split('\\');
+        return parts[^1] + (parts.Length > 2 ? " · " + parts[^2] : "");
+    }
+
+    /// <summary>With the folder it works in, also a script that says nothing about itself in its command.</summary>
+    public static Tool? Of(string image, string commandLine, Func<string> folder)
+    {
+        if (Of(image, commandLine) is { } known)
+            return known;
+        var name = Path.GetFileName(image);
+        if (!ScriptId.IsPython(name) && !name.Equals("node.exe", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var at = folder();
+        if (marked.Count > 0 && ScriptOf(image, commandLine, at) is { } script && marked.Contains(script))
+            return ById(script);
+        // Only whole names of tools that run on your computer: "cursor-theme" or "claude-notes" is a project of yours.
+        var where = Person.Replace(at, "$1");
+        return All.FirstOrDefault(e => Local.Contains(e.Tool.Id) && Words.TryGetValue(e.Tool.Id, out var w) && w.IsMatch(where))?.Tool;
+    }
+
     public static Tool? Of(string image, string commandLine)
     {
         if (image.Length == 0)
@@ -169,7 +213,7 @@ internal static class AiTools
 
     /// <summary>The tool behind an id from the records; an unknown id is a program you marked.</summary>
     public static Tool ById(string id) =>
-        All.FirstOrDefault(e => e.Tool.Id == id)?.Tool ?? new Tool(id, Path.GetFileNameWithoutExtension(id), "", "");
+        All.FirstOrDefault(e => e.Tool.Id == id)?.Tool ?? new Tool(id, id.StartsWith(ScriptPrefix) ? ScriptName(id) : Path.GetFileNameWithoutExtension(id), "", "");
 
     // --- Services: where a question to a model goes ------------------------------------------------
 

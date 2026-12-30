@@ -23,6 +23,9 @@ internal sealed class Proc
     public Proc? Ai;
     /// <summary>The AI tool its work is counted for (see AiWork). A browser an AI tool only opened works for you.</summary>
     public string? AiTool;
+    private string? folder;
+    /// <summary>The folder it works in, asked once when first needed.</summary>
+    public string Folder { get => folder ??= Native.WorkingFolder(Pid); set => folder = value; }
 
     public readonly HashSet<string> Personal = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<string, string> Secrets = new(StringComparer.OrdinalIgnoreCase);

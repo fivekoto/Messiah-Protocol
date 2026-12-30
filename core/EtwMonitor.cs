@@ -230,7 +230,7 @@ internal sealed partial class EtwMonitor : IDisposable
     private void SetAi(Proc p)
     {
         var inherited = p.Parent?.Ai;
-        var tool = AiTools.Of(p.Image, p.CommandLine);
+        var tool = AiTools.Of(p.Image, p.CommandLine, () => p.Folder);
         p.Ai = tool != null && (inherited == null || !Rules.Interpreters.Contains(p.Name)) ? p : inherited;
         // A link pressed in an AI tool may be what starts your browser: all you do in it is not the tool's work.
         var yours = Rules.Browsers.Contains(p.Name) && !p.CommandLine.Contains("--headless", StringComparison.OrdinalIgnoreCase) &&

@@ -95,6 +95,41 @@ internal static class Native
         }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ReadProcessMemory(IntPtr process, IntPtr at, byte[] into, IntPtr size, out IntPtr read);
+
+    /// <summary>The folder a process works in, without the last "\"; "" when it is gone or may not be asked.</summary>
+    public static string WorkingFolder(int pid)
+    {
+        const uint readMemory = 0x10;
+        if (IntPtr.Size != 8)
+            return "";
+        var h = OpenProcess(ProcessQueryLimited | readMemory, false, pid);
+        if (h == IntPtr.Zero)
+            return "";
+        var buffer = Marshal.AllocHGlobal(48);
+        try
+        {
+            // Basic information → the block of the process → its parameters → the current folder.
+            if (NtQueryInformationProcess(h, 0, buffer, 48, out _) != 0 ||
+                Read(Marshal.ReadIntPtr(buffer, 8) + 0x20, 8) is not { } block || Read((IntPtr)BitConverter.ToInt64(block) + 0x38, 16) is not { } text)
+                return "";
+            var bytes = BitConverter.ToUInt16(text);
+            return bytes > 0 && Read((IntPtr)BitConverter.ToInt64(text, 8), bytes) is { } path ? Encoding.Unicode.GetString(path).TrimEnd('\\') : "";
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            CloseHandle(h);
+        }
+
+        byte[]? Read(IntPtr at, int size)
+        {
+            var into = new byte[size];
+            return at.ToInt64() > 0xffff && ReadProcessMemory(h, at, into, size, out var read) && read.ToInt64() == size ? into : null;
+        }
+    }
+
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", SetLastError = true)]

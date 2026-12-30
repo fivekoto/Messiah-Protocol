@@ -269,7 +269,7 @@ internal sealed class AiWork
                     .OrderByDescending(s => s["severity"]).ThenByDescending(s => s["id"]).Take(20).ToList();
                 return new
                 {
-                    tool.Id, tool.Name, tool.Maker, tool.Country,
+                    tool.Id, tool.Name, tool.Maker, tool.Country, Local = AiTools.IsLocal(tool.Id),
                     Marked = config.AiPrograms.Contains(tool.Id), Now = working.Contains(tool.Id), Last = Sum("last"),
                     Read = Sum("read"), Changed = Sum("changed"), Deleted = Sum("deleted"), Sent = Sum("sent"), Received = Sum("received"),
                     Folders = g.Where(r => r.Kind is "read" or "changed" or "deleted").GroupBy(r => r.Place).Select(f => new

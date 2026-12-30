@@ -537,15 +537,15 @@ async function markNormal(id, key) {
 
 const aiOpts = { days: 7, tool: null };
 
-async function markAi(image, on) {
-  try { await call("aiTools.mark", { image, on }); toast(t(on ? "tools.done" : "tools.undone")); return true; } catch (e) { fail(e); return false; }
+async function markAi(image, on, pid) {
+  try { await call("aiTools.mark", { image, on, pid }); toast(t(on ? "tools.done" : "tools.undone")); return true; } catch (e) { fail(e); return false; }
 }
 
 async function viewAi(box) {
   const o = aiOpts, d = await call("aiTools", { days: o.days });
   const change = c => { Object.assign(o, c); return show("ai"); };
   const num = n => n.toLocaleString(lang === "en" ? "en-GB" : "bg-BG");
-  const from = x => [x.maker && x.maker !== x.name && x.maker, country(x.country)].filter(Boolean).join(" · ");
+  const from = x => [x.maker && x.maker !== x.name && x.maker, country(x.country), x.local && t("tools.local")].filter(Boolean).join(" · ");
   const place = x => x.name ? x.name + (x.country ? " · " + country(x.country) : "") : t("tools.unknown");
   const one = d.tools.find(x => x.id === o.tool) || d.tools[0];
   const pick = async (id, scroll) => { await change({ tool: id }); const to = document.querySelector(scroll ? ".ai-detail" : ".ai-tool.on"); if (scroll) to?.scrollIntoView({ block: "nearest" }); else to?.focus(); };
@@ -576,6 +576,7 @@ async function viewAi(box) {
         el("span", { class: "muted small", text: t("tools.did", { r: num(x.read), c: num(x.changed), d: num(x.deleted), s: kb(x.sent) }) })))))),
     el("section", { class: "ai-detail", "aria-label": one.name }, el("h2", { text: one.name }), el("p", { class: "muted small", text: [from(one), t("tools.with")].filter(Boolean).join(" · ") }),
       el("dl", { class: "ai-figures" }, [["read", num(one.read)], ["changed", num(one.changed)], ["deleted", num(one.deleted)], ["sent", kb(one.sent)]].map(([k, v]) => el("div", null, el("dt", { text: t("tools." + k) }), el("dd", { text: v })))),
+      one.local && el("p", { class: "ai-local", text: t(one.sent ? "tools.localSent" : "tools.localNone", { s: kb(one.sent) }) }),
       el("h3", { text: t("tools.where") }),
       one.folders.length ? el("div", { class: "ai-scroll" }, el("table", { class: "ai-folders" }, el("thead", null, el("tr", null, el("th", { scope: "col", text: t("tools.folder") }), ["read", "changed", "deleted"].map(k => el("th", { scope: "col", class: "num", text: t("tools." + k) })))),
         el("tbody", null, one.folders.map(f => el("tr", null, el("td", null, f.path, f.personal && el("div", { class: "small ai-personal", text: t("tools.personal") })), cell(f.read), cell(f.changed), cell(f.deleted))))))
@@ -1765,19 +1766,20 @@ const Demo = {
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
       "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
-      "aiTools.mark": () => true, "aiTools.not": () => true, "aiTools.may": () => ({ may: /sync/.test(a.image), marked: false }),
+      "aiTools.mark": () => true, "aiTools.not": () => true, "aiTools.may": () => ({ may: /sync|python/.test(a.image), marked: false, script: /python/.test(a.image) ? "main.py · tool" : null }),
       aiTools: async () => {
         const bg = lang === "bg", many = { 1: 1, 7: 5, 30: 17 }[a.days] || 5, red = (await this.call("signals", { limit: 50, learned: false })).filter(s => s.severity > 0).slice(0, 2);
         const tool = (id, name, maker, country, now, last, folders, to, ran, events) => {
           folders = folders.map(([path, read, changed, deleted, personal]) => ({ path, personal: !!personal, read: read * many, changed: changed * many, deleted: deleted * many }));
           const sum = k => folders.reduce((s, f) => s + f[k], 0);
-          return { id, name, maker, country, marked: id.includes("\\"), now, last: Date.now() / 1000 - last * 60, read: sum("read"), changed: sum("changed"), deleted: sum("deleted"), sent: to.reduce((s, x) => s + x[2], 0) * many * 1048576, received: 0, folders,
+          return { id, name, maker, country, marked: id.includes("\\"), local: id === "four", now, last: Date.now() / 1000 - last * 60, read: sum("read"), changed: sum("changed"), deleted: sum("deleted"), sent: to.reduce((s, x) => s + x[2], 0) * many * 1048576, received: 0, folders,
             to: to.map(([name, country, mb]) => ({ name, country, sent: mb * many * 1048576 })), ran: ran.map(([name, n]) => ({ name, times: n * many })), events };
         };
         return { first: this.ago(4 * 1440).slice(0, 10), tools: [
           tool("one", "Example Code", "Example AI", "US", true, 1, [[bg ? "C:\\Users\\Ivan\\Documents\\Бележки" : "C:\\Users\\Ivan\\Documents\\Notes", 2, 0, 0, true], ["F:\\my-game", 212, 64, 3], ["F:\\website", 41, 9, 0]], [["Example AI", "US", 61], ["Example Hosting", "DE", 4], ["", "", .3]], [["git.exe", 38], ["node.exe", 21], ["powershell.exe", 12]], red),
           tool("two", "Example Agent", "Sample Models", "CN", false, 95, [["F:\\my-game", 88, 52, 0]], [["Sample Models", "CN", 32]], [["node.exe", 14]], []),
           tool("three", "Example Studio", "Sample Lab", "JP", false, 1500, [["F:\\website", 12, 4, 1]], [["Sample Lab", "JP", 7], ["Example Cloud", "FR", 2]], [], []),
+          tool("four", "Example Local", "", "", false, 2100, [["F:\\models", 9, 2, 0]], [["Example Hosting", "DE", .4]], [["python.exe", 2]], []),
           tool("c:\\tools\\local model\\run.exe", "run", "", "", false, 2900, [["F:\\models", 6, 1, 0]], [], [], [])],
           maybe: [{ image: "C:\\Tools\\helper.exe", name: "helper.exe", services: [{ name: "Sample Models", country: "CN" }] }] };
       },

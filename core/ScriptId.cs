@@ -50,6 +50,16 @@ internal static class ScriptId
             : "#" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', args))))[..16].ToLowerInvariant();
     }
 
+    /// <summary>The script or module that Python or Node was given, as written in the command; null when there is none.</summary>
+    internal static (string Name, bool Module)? Script(string name, string commandLine)
+    {
+        var args = Split(commandLine).Skip(1).ToList();
+        var end = IsPython(name) ? Python(args) : name.Equals("node.exe", StringComparison.OrdinalIgnoreCase) ? Node(args) : 0;
+        return end > 0 ? (args[end - 1], IsPython(name) && end > 1 && args[end - 2] == "-m") : null;
+    }
+
+    internal static bool IsPython(string name) => name.StartsWith("python", StringComparison.OrdinalIgnoreCase) && Runs(name) || name.Equals("py.exe", StringComparison.OrdinalIgnoreCase);
+
     // Each returns how many arguments lead up to and include the script; 0 when there is none.
 
     private static int Python(List<string> args)

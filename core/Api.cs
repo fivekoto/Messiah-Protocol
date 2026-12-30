@@ -87,13 +87,14 @@ internal sealed class Api
             ["talks"] = a => etw.Traffic.With(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), Keys(a), core.Config.AddressLists),
             ["asks"] = a => core.Asks.View(store, etw.ImageOf, Keys(a)),
             ["aiTools"] = a => etw.Work.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), core.Config),
-            ["aiTools.may"] = a => new { May = AiWork.MayBeTool(Str(a, "image")), Marked = AiTools.IsMarked(Str(a, "image")) },
+            ["aiTools.may"] = a =>
+            {
+                var key = AiKey(a);
+                return new { May = key != null, Marked = key != null && core.Config.AiPrograms.Contains(key), Script = key?.StartsWith(AiTools.ScriptPrefix) == true ? AiTools.ById(key).Name : null };
+            },
             ["aiTools.mark"] = a =>
             {
-                var image = Str(a, "image");
-                if (Bool(a, "on") && !AiWork.MayBeTool(image))
-                    throw new ArgumentException(T("Тази програма не може да се отбележи като ИИ инструмент."));
-                var program = Rules.Stable(image);
+                var program = Bool(a, "on") ? AiKey(a) ?? throw new ArgumentException(T("Тази програма не може да се отбележи като ИИ инструмент.")) : AiKey(a) ?? Str(a, "image");
                 core.ChangeConfig(c =>
                 {
                     c.AiPrograms.RemoveAll(p => p.Equals(program, StringComparison.OrdinalIgnoreCase));
@@ -430,6 +431,18 @@ internal sealed class Api
         };
         Lang.AddTo(o, lang); // every text goes out in one language
         return o;
+    }
+
+    /// <summary>What marking this program as an AI tool would mark: the program, or for Python and Node only the script it runs. Null: cannot be.</summary>
+    private string? AiKey(JsonObject a)
+    {
+        var image = Str(a, "image");
+        if (AiTools.IsMarked(image) || AiWork.MayBeTool(image))
+            return Rules.Stable(image);
+        if (a["pid"] == null || etw.Find((int)Long(a, "pid")) is not { End: null } p || !p.Image.Equals(image, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var script = AiTools.ScriptOf(p.Image, p.CommandLine, p.Folder);
+        return script != null && (p.AiTool == null || p.AiTool == script) ? script : null;
     }
 
     private static HashSet<string> Keys(JsonObject a) =>
