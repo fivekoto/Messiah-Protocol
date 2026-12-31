@@ -266,7 +266,7 @@ internal sealed partial class EtwMonitor : IDisposable
                        (inner != null ? $" ({inner.Value.Text})." : ""),
                 Why = T("Кодираният текст не се вижда в списъка с процеси. Така зловредните програми крият какво правят."),
                 Todo = inner != null
-                    ? T("Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала.")
+                    ? Rules.Advice(inner.Value.Text).Todo
                     : T("Прочети разчетения текст. Ако програмата, която го пусна, е позната, натисни „Това е нормално“."),
                 Key = $"hidden|{parent?.KeyImage}|{inner?.Text}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
@@ -283,8 +283,8 @@ internal sealed partial class EtwMonitor : IDisposable
                 Kind = "command", Severity = danger.Sev,
                 Title = T($"{p.Name} изпълни опасна команда"),
                 What = $"{p.Chain()}: {danger.Text}.",
-                Why = T("Така зловредни програми свалят и пускат код, без да оставят файл, или отслабват защитата."),
-                Todo = T("Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала."),
+                Why = Rules.Advice(danger.Text).Why,
+                Todo = Rules.Advice(danger.Text).Todo,
                 Key = $"command|{parent?.KeyImage}|{danger.Text}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
             });

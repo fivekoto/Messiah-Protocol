@@ -1409,11 +1409,13 @@ async function tabFiles(box) {
 
 /// The "Check the file" button in a drawer: the answer goes under the buttons.
 function checkFileButton(path, holder) {
+  const say = r => holder.replaceChildren(el("p", { class: r.bad > 0 ? "bad" : "muted", text: (r.text || t("files.noAnswer")) + (r.checked ? " " + t("files.when", { t: when(r.checked) }) : "") }));
+  // An answer from before is shown at once; nobody is asked for it.
+  call("filecheck.known", { path }).then(r => { if (r && !holder.firstChild) say(r); }).catch(() => {});
   return btn("quiet", "shield", t("act.checkFile"), async () => {
     holder.replaceChildren(el("p", { class: "muted", text: t("files.checking") }));
     try {
-      const r = await call("filecheck.check", { path });
-      holder.replaceChildren(el("p", { class: r.bad > 0 ? "bad" : "muted", text: r.text || t("files.noAnswer") }));
+      say(await call("filecheck.check", { path }));
     } catch (e) { holder.replaceChildren(el("p", { class: "bad", text: e.message })); }
   });
 }
@@ -1783,6 +1785,7 @@ const Demo = {
       "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
+      "filecheck.known": () => null,
       "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
       "aiTools.mark": () => true, "aiTools.not": () => true, "aiTools.may": () => ({ may: /sync|python/.test(a.image), marked: false, script: /python/.test(a.image) ? "main.py · tool" : null }),
       aiTools: async () => {

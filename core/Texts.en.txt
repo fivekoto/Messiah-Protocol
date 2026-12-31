@@ -159,8 +159,8 @@ Data leaving
 A program read your files and sent data out.
 Опасни команди
 Dangerous commands
-Сваляне и пускане на код, отслабване на Defender, триене на резервни копия.
-Downloading and running code, weakening Defender, deleting backups.
+Сваляне и пускане на код, отслабване на Defender, триене на резервни копия, заключване на диск с BitLocker.
+Downloading and running code, weakening Defender, deleting backups, locking a disk with BitLocker.
 Скрити команди
 Hidden commands
 PowerShell с кодиран текст (Messiah го разчита и показва).
@@ -882,6 +882,12 @@ regsvr32 loads a script from an address
 a command that weakens Windows Defender
 изтрива резервните копия на Windows (типично за криптиращ вирус)
 deletes Windows' backup copies (typical of ransomware)
+заключва диск с BitLocker или сменя ключовете му
+locks a disk with BitLocker or changes its keys
+Има вируси за откуп, които не носят свое шифроване, а включват BitLocker и сменят ключа, за да не можеш да отвориш диска си. Самият инструмент е истински, от Microsoft.
+Some ransomware brings no encryption of its own: it turns on BitLocker and changes the key, so that you cannot open your disk. The tool itself is real, from Microsoft.
+Ако си ти, няма проблем: запази ключа за възстановяване извън компютъра. Ако не си ти, спри програмата, която го пусна, и не рестартирай. Докато дискът е отворен, копирай важното на друг диск и си запиши ключа от настройките на BitLocker.
+If it was you, all is well: keep the recovery key somewhere outside this computer. If not, stop the program that started it and do not restart. While the disk is open, copy what matters to another disk and write down the key from BitLocker's settings.
 (не може да бъде разчетена)
 (cannot be decoded)
 кодове за възстановяване на акаунт

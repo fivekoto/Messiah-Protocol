@@ -77,7 +77,12 @@ internal sealed class Inspector : IDisposable
         var signer = SignerOf(image, written);
         bus.Store.SetProgram(image, file.Length, stamp, signer);
         if (before == null || baseline)
+        {
+            // New here and nobody signed it: is it known as harmful? Not every bad program goes online.
+            if (before == null && !baseline && signer == null)
+                FileCheck.Later(image, p, start: true);
             return;
+        }
         if (signer == null)
             FileCheck.Later(image, p);
 

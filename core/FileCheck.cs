@@ -9,7 +9,7 @@ namespace Messiah.Core;
 /// <summary>
 /// Optional, with your own key: a program's fingerprint (SHA-256) is looked up at a public file-checking service,
 /// where many antivirus engines have already looked at files seen around the world. Only the fingerprint is sent,
-/// never the file. Unsigned programs are checked on their first connection to the internet, and any program on
+/// never the file. Unsigned programs are checked when they first start or first reach the internet, and any program on
 /// request. Free keys allow 4 lookups a minute and 500 a day; Messiah stays well under that.
 /// </summary>
 internal static class FileCheck
@@ -23,6 +23,15 @@ internal static class FileCheck
     private static readonly Queue<DateTime> Recent = new();
     private static readonly object Gate = new();
     private static int today, todayCount;
+
+    /// <summary>Asks the service about one fingerprint; the tests answer in its place.</summary>
+    internal static Func<string, string, (HttpStatusCode Status, string Body)> Ask = (sha, key) =>
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        http.DefaultRequestHeaders.Add("x-apikey", key);
+        using var res = http.GetAsync(LookupUrl + sha).GetAwaiter().GetResult();
+        return (res.StatusCode, res.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+    };
 
     private static string KeyFile => Path.Combine(Paths.DataDir, "filecheck.key");
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Messiah.FileCheck");
@@ -57,10 +66,15 @@ internal static class FileCheck
 
     public static object State() => new { HasKey, Today = todayCount, KeyPage };
 
+    // Someone who builds programs starts new ones all day: these leave the rest of the day's lookups to programs that go online.
+    internal const int StartsPerDay = 250;
+
     /// <summary>On its own: an unsigned program, once per path while the guard runs.</summary>
-    public static void Later(string path, Proc? p)
+    public static void Later(string path, Proc? p, bool start = false)
     {
         if (bus == null || !HasKey || bus.CurrentConfig.IsOff("known-bad-file"))
+            return;
+        if (start && today == DateTime.Today.DayOfYear && todayCount + Queue.Count >= StartsPerDay)
             return;
         lock (Asked)
             if (!Asked.Add(path))
@@ -78,6 +92,15 @@ internal static class FileCheck
         return Describe(Look(path, fresh: true), path);
     }
 
+    /// <summary>What is already known about this very file, without asking anyone; null when it was never checked or has changed since.</summary>
+    public static Dictionary<string, object?>? Known(Store store, string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || store.GetFilePrint(path) is not { } print || print.Size != file.Length || print.Written != file.LastWriteTimeUtc.ToString("O"))
+            return null;
+        return store.GetFileCheck(print.Sha) is { } r ? Describe(r, path) : null;
+    }
+
     private static void Work()
     {
         foreach (var (path, p) in Queue.GetConsumingEnumerable())
@@ -88,7 +111,13 @@ internal static class FileCheck
                 if (r != null && (int)(long)r["bad"]! > 0)
                     Raise(path, p, r);
             }
-            catch (Exception ex) { bus?.Info(T($"Проверка по отпечатък на {Path.GetFileName(path)}: {ex.Message}")); }
+            catch (Exception) when (!File.Exists(path)) { } // a program that was there for a moment only
+            catch (Exception ex)
+            {
+                lock (Asked)
+                    Asked.Remove(path); // no answer this time: the next occasion asks again
+                bus?.Info(T($"Проверка по отпечатък на {Path.GetFileName(path)}: {ex.Message}"));
+            }
         }
     }
 
@@ -96,28 +125,30 @@ internal static class FileCheck
     private static Dictionary<string, object?>? Look(string path, bool fresh)
     {
         string sha;
+        var file = new FileInfo(path);
+        var (size, written) = (file.Length, file.LastWriteTimeUtc.ToString("O"));
         using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             sha = Convert.ToHexString(SHA256.HashData(f)).ToLowerInvariant();
         var store = bus!.Store;
+        store.SetFilePrint(path, sha, size, written);
         if (store.GetFileCheck(sha) is { } known && DateTime.TryParse((string)known["checked"]!, out var at) &&
             DateTime.Now - at < (fresh ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7)))
             return known;
         if (Key() is not { } key)
             return null;
         WaitForTurn();
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        http.DefaultRequestHeaders.Add("x-apikey", key);
-        using var res = http.GetAsync(LookupUrl + sha).GetAwaiter().GetResult();
-        if (res.StatusCode == HttpStatusCode.NotFound)
+        var (status, body) = Ask(sha, key);
+        if (status == HttpStatusCode.NotFound)
             store.SetFileCheck(sha, known: false, 0, 0, 0, null);
-        else if (res.StatusCode == HttpStatusCode.Unauthorized)
+        else if (status == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException(T("Ключът не е приет. Провери го в Настройки → Проверка на файлове."));
-        else if ((int)res.StatusCode == 429)
+        else if ((int)status == 429)
             throw new InvalidOperationException(T("Лимитът на ключа за днес е изчерпан."));
         else
         {
-            res.EnsureSuccessStatusCode();
-            var a = JsonNode.Parse(res.Content.ReadAsStringAsync().GetAwaiter().GetResult())?["data"]?["attributes"];
+            if ((int)status is < 200 or > 299)
+                throw new HttpRequestException($"HTTP {(int)status}");
+            var a = JsonNode.Parse(body)?["data"]?["attributes"];
             var stats = a?["last_analysis_stats"];
             int N(string name) => stats?[name]?.GetValue<int>() ?? 0;
             var engines = N("malicious") + N("suspicious") + N("harmless") + N("undetected");

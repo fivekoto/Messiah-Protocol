@@ -92,6 +92,8 @@ internal static class Rules
 
     // --- Commands that fetch and run code -------------------------------------------------------
 
+    private static readonly string LocksDisk = T("заключва диск с BitLocker или сменя ключовете му");
+
     private static readonly (Regex Rx, Severity Sev, string Text)[] Commands =
     {
         (new(@"(iex|invoke-expression).{0,80}(downloadstring|invoke-webrequest|iwr\b|irm\b|invoke-restmethod|net\.webclient)|" +
@@ -115,7 +117,20 @@ internal static class Rules
             T("команда, която отслабва Windows Defender")),
         (new(@"vssadmin(\.exe)?\s+delete\s+shadows|wbadmin(\.exe)?\s+delete|bcdedit(\.exe)?.*recoveryenabled\s+no", RegexOptions.IgnoreCase), Severity.Red,
             T("изтрива резервните копия на Windows (типично за криптиращ вирус)")),
+        // Some ransomware brings no encryption of its own: it turns on BitLocker and keeps the key. Asking (-status, -protectors -get) is fine.
+        (new(@"manage-bde(\.exe)?[""']?\s+[-/](on|lock|changekey|ck|changepassword|cpw|changepin|cp|forcerecovery|fr)\b|" +
+             @"manage-bde(\.exe)?[""']?\s+[-/]protectors\s[^|;&\r\n]{0,80}?[-/](add|delete)\b|" +
+             @"\b(enable-bitlocker|lock-bitlocker|add-bitlockerkeyprotector|remove-bitlockerkeyprotector)\b|" +
+             @"win32_encryptablevolume.{0,400}\b(encrypt|lock|protectkeywith\w+|deletekeyprotectors?|changepassphrase)\b", RegexOptions.IgnoreCase | RegexOptions.Singleline), Severity.Red,
+            LocksDisk),
     };
+
+    /// <summary>What to say about a dangerous command: a locked disk needs other advice than a download.</summary>
+    public static (string Why, string Todo) Advice(string danger) => danger == LocksDisk
+        ? (T("Има вируси за откуп, които не носят свое шифроване, а включват BitLocker и сменят ключа, за да не можеш да отвориш диска си. Самият инструмент е истински, от Microsoft."),
+           T("Ако си ти, няма проблем: запази ключа за възстановяване извън компютъра. Ако не си ти, спри програмата, която го пусна, и не рестартирай. Докато дискът е отворен, копирай важното на друг диск и си запиши ключа от настройките на BitLocker."))
+        : (T("Така зловредни програми свалят и пускат код, без да оставят файл, или отслабват защитата."),
+           T("Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала."));
 
     private static readonly Regex Encoded =
         new(@"\s[-/\u2013\u2014\u2015](?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)[\s:]+[""']?([A-Za-z0-9+/=]{16,})", RegexOptions.IgnoreCase);

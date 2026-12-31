@@ -44,6 +44,8 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS filechecks(
               sha TEXT PRIMARY KEY, checked TEXT NOT NULL, known INTEGER NOT NULL, bad INTEGER NOT NULL, odd INTEGER NOT NULL,
               engines INTEGER NOT NULL, name TEXT);
+            CREATE TABLE IF NOT EXISTS fileprints(
+              path TEXT PRIMARY KEY, sha TEXT NOT NULL, size INTEGER NOT NULL, written TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS traffic(
               day TEXT NOT NULL, program TEXT NOT NULL, image TEXT NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL,
               homeSent INTEGER NOT NULL, homeReceived INTEGER NOT NULL, PRIMARY KEY(day, program)) WITHOUT ROWID;
@@ -207,6 +209,14 @@ internal sealed class Store : IDisposable
     public void SetProgram(string path, long size, string written, string? signer) =>
         Exec("INSERT OR REPLACE INTO programs(path, size, written, signer, checked) VALUES($p, $s, $w, $g, $c)",
             ("$p", path.ToLowerInvariant()), ("$s", size), ("$w", written), ("$g", signer), ("$c", DateTime.Now.ToString("O")));
+
+    public (string Sha, long Size, string Written)? GetFilePrint(string path) =>
+        Rows("SELECT sha, size, written FROM fileprints WHERE path=$p", ("$p", path.ToLowerInvariant())).FirstOrDefault() is { } r
+            ? ((string)r["sha"]!, (long)r["size"]!, (string)r["written"]!) : null;
+
+    public void SetFilePrint(string path, string sha, long size, string written) =>
+        Exec("INSERT OR REPLACE INTO fileprints(path, sha, size, written) VALUES($p, $h, $s, $w)",
+            ("$p", path.ToLowerInvariant()), ("$h", sha), ("$s", size), ("$w", written));
 
     public Dictionary<string, object?>? GetFileCheck(string sha) =>
         Rows("SELECT sha, checked, known, bad, odd, engines, name FROM filechecks WHERE sha=$s", ("$s", sha)).FirstOrDefault();
@@ -386,6 +396,7 @@ internal sealed class Store : IDisposable
             Delete("DELETE FROM sites WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM aiwork WHERE day < $t", now.AddDays(-AiWork.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM asks WHERE day < $t", now.AddDays(-Messiah.Core.Asks.KeepDays).ToString("yyyy-MM-dd"));
+            Delete("DELETE FROM fileprints WHERE sha NOT IN (SELECT sha FROM filechecks WHERE checked >= $t)", now.AddDays(-90).ToString("O"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
                           Delete("DELETE FROM signals WHERE ts < $t" + kept, now.AddYears(-1).ToString("O"));
             return (signals, Delete("DELETE FROM stories WHERE ts < $t", now.AddDays(-90).ToString("O")),

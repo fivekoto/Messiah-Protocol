@@ -149,6 +149,7 @@ internal sealed class Api
             ["update.state"] = _ => updater.State(),
             ["filecheck.state"] = _ => FileCheck.State(),
             ["filecheck.setKey"] = a => { FileCheck.SetKey(Opt(a, "key")); return FileCheck.State(); },
+            ["filecheck.known"] = a => FileCheck.Known(core.Store, Str(a, "path")),
             ["filecheck.check"] = a => FileCheck.Now(Str(a, "path")),
             ["update.check"] = _ => updater.CheckNow(),
             ["update.install"] = _ => updater.Install(),
