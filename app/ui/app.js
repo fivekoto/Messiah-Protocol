@@ -1148,6 +1148,8 @@ async function tabNotify(box) {
       el("span", { class: "muted small", text: t("notify.week", { n: d.week[m] }) }),
       d.mode === m ? el("span", { class: "chosen small", text: "✓ " + t("notify.chosen") }) : null))));
   box.append(el("p", { class: "help", text: t("notify.ask") }));
+  box.append(el("h2", { text: t("notify.levels") }), el("ul", { class: "levels" }, ["now", "later", "info"].map(l =>
+    el("li", null, el("i", { class: "dot " + l }), el("strong", { text: t("notify.level." + l) }), el("span", { class: "muted", text: t("notify.level." + l + ".what") })))));
   box.append(el("h2", { text: t("notify.each") }), el("p", { class: "help", text: t("notify.eachHelp") }));
   for (const g of ["files", "commands", "net", "system", "devices", "messiah"]) {
     const rs = d.rules.filter(r => (r.group || "messiah") === g);
@@ -1667,6 +1669,7 @@ const Check = {
         for (let i = 0; i < 60 && !document.querySelector(".visit-names li"); i++) await new Promise(r => setTimeout(r, 50));
         need("the names of the files read there are not shown", /paper\.pdf/.test(document.querySelector(".visit-names li")?.textContent));
       }
+      if (tab === "notify") need("the three levels are not explained", document.querySelectorAll(".levels li").length === 3);
       if (tab === "files") need("no three steps to the key", document.querySelectorAll(".steps li").length === 3);
     }
     const holder = el("div"), check = checkFileButton("C:\\Test\\python.exe", holder);

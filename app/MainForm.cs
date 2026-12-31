@@ -404,16 +404,14 @@ internal sealed class MainForm : Form
             Push(new JsonObject { ["type"] = "changed" });
             foreach (var x in fresh["data"] as JsonArray ?? new JsonArray())
                 items.Add(new(x!["id"]!.GetValue<long>(), x["severity"]!.GetValue<long>(), x["popup"]?.GetValue<string>() ?? "now",
-                    x["title"]!.GetValue<string>(), x["what"]?.GetValue<string>() ?? ""));
+                    x["title"]!.GetValue<string>(), x["what"]?.GetValue<string>() ?? "", x["kind"]?.GetValue<string>() ?? ""));
         }
         if (popups.Next(items, Environment.TickCount64) is not { } popup)
             return;
         balloonSignal = popup.Top.Id;
         balloonUpdate = false;
-        tray.ShowBalloonTip(10000,
-            popup.Count == 1 ? popup.Top.Title : T($"{popup.Count} нови сигнала", $"{popup.Count} new signals"),
-            Cut(popup.Count == 1 ? popup.Top.What : popup.Top.Title + "\n" + popup.Top.What, 220),
-            popup.Top.Severity == 2 ? ToolTipIcon.Error : ToolTipIcon.Warning);
+        var (title, text) = PopupWords.Words(popup, Speech.Language == "en");
+        tray.ShowBalloonTip(10000, title, text, PopupWords.Level(popup.Top) == "now" ? ToolTipIcon.Warning : ToolTipIcon.Info);
     }
 
     /// <summary>

@@ -12,5 +12,6 @@
     <!-- Reads the source, to find every text. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
     <ProjectReference Include="..\..\core\Messiah.Core.csproj" />
+    <Compile Include="..\..\app\PopupWords.cs" Link="PopupWords.cs" />
   </ItemGroup>
 </Project>

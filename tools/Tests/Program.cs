@@ -902,6 +902,17 @@ try
         Check("not chosen: nothing", popups.Next(Of((6, 1, "no")), 300 * Min) == null);
         popups.Next(Of((7, 1, "later")), 400 * Min); popups.Next(Of((8, 1, "later")), 401 * Min); popups.Clear();
         Check("what you have seen in the window does not pop up later", popups.Next(Of(), 500 * Min) == null);
+
+        (string Title, string Text) Say(int n, long severity, string kind, bool en = false, string title = "app.exe направи нещо", string what = "Първи ред.\nВтори ред.") =>
+            PopupWords.Words(new(new(1, severity, "now", title, what, kind), n), en);
+        Check("a red one: now, with what happened", Say(1, 2, "leak") is ("Погледни сега", "app.exe направи нещо\nПърви ред."));
+        Check("a yellow one: when you can", Say(1, 1, "autorun") is { Title: "Погледни, когато можеш" } y && y.Text.Contains("Не е спешно") && y.Text.StartsWith("app.exe"));
+        Check("the camera: just so you know", Say(1, 1, "camera").Title == "Само за сведение" && Say(1, 2, "camera").Title == "Погледни сега");
+        Check("several", Say(3, 1, "dns").Text.StartsWith("3 нови сигнала.") && Say(2, 2, "leak").Text.EndsWith("И още 1 сигнал.") && Say(4, 2, "leak", true).Text.EndsWith("And 3 more signals."));
+        Check("the English one has no Bulgarian", new[] { "leak", "camera", "dns" }.All(k => new[] { 1, 2, 5 }.All(n => new[] { 1L, 2L }.All(s =>
+            Say(n, s, k, true, "app.exe did something", "First line.") is var w && !(w.Title + w.Text).Any(c => c is >= 'А' and <= 'я')))));
+        Check("never longer than Windows shows", new[] { "leak", "camera", "dns" }.All(k => new[] { 1, 2, 99 }.All(n => new[] { 1L, 2L }.All(s => new[] { true, false }.All(en =>
+            Say(n, s, k, en, new string('x', 400), new string('y', 900)) is var w && w.Title.Length <= 63 && w.Text.Length <= 255)))));
     }
 
     // --- "This is normal" for programs that run scripts ---

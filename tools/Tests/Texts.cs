@@ -20,7 +20,7 @@ internal static class Texts
         "Messiah е обновен до {0}.", "Обновяването до {0} не успя ({1}). Старата версия е върната.",
     };
     // These have their own two-language texts (the installer, the check before a release, the window's frame).
-    private static readonly string[] Own = { "Setup.cs", "UiCheck.cs", "Lang.cs", "Uninstall.cs", "MainForm.cs" };
+    private static readonly string[] Own = { "Setup.cs", "UiCheck.cs", "Lang.cs", "Uninstall.cs", "MainForm.cs", "PopupWords.cs" };
 
     public static void Run(Action<string, bool> check, string repo)
     {

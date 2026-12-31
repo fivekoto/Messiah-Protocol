@@ -691,3 +691,7 @@ button.sort.on { color: var(--ink); }
 .visits summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .visits ul { margin-top: 6px; }
 .rules .visits li { display: block; padding: 0; border: 0; }
+.levels { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 8px; }
+.levels li { display: grid; grid-template-columns: 10px minmax(0, 210px) minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.levels .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); } .levels .dot.now { background: var(--red); } .levels .dot.later { background: var(--yellow); }
+@media (max-width: 760px) { .levels li { grid-template-columns: 10px 1fr; } .levels li .muted { grid-column: 2; } }
