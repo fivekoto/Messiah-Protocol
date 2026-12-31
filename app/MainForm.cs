@@ -215,11 +215,6 @@ internal sealed class MainForm : Form
             try { reply = new JsonObject { ["ok"] = true, ["data"] = await AiOp(op, args as JsonObject ?? new JsonObject()) }; }
             catch (Exception ex) { reply = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
         }
-        else if (op == "app.leaked")
-        {
-            try { reply = new JsonObject { ["ok"] = true, ["data"] = new JsonArray((await Leaked.Ask(args?["start"]?.GetValue<string>() ?? "")).Select(r => (JsonNode)r).ToArray()) }; }
-            catch (Exception) { reply = new JsonObject { ["ok"] = false, ["error"] = T("Сега не може да се провери: няма отговор. Това не значи, че паролата е безопасна.", "It cannot be checked now: no answer. That does not mean the password is safe.") }; }
-        }
         else if (op.StartsWith("app."))
         {
             try { reply = new JsonObject { ["ok"] = true, ["data"] = Local(op, args as JsonObject ?? new JsonObject()) }; }
@@ -315,7 +310,7 @@ internal sealed class MainForm : Form
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.virustotal.com/gui/" + page) { UseShellExecute = true });
                 return true;
             case "app.openLeakPage":
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://haveibeenpwned.com/" + (args["alert"]?.GetValue<bool>() == true ? "NotifyMe" : "")) { UseShellExecute = true });
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://haveibeenpwned.com/") { UseShellExecute = true });
                 return true;
             case "app.sampleNotice":
                 balloonSignal = 0;

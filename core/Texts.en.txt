@@ -1810,3 +1810,45 @@ An opened file is not yet a read one: programs look at the date and size this wa
  (made by {0})
 Тази програма не може да се отбележи като ИИ инструмент.
 This program cannot be marked as an AI tool.
+пароли
+passwords
+банкови карти
+bank cards
+банкови сметки
+bank accounts
+лични документи
+identity documents
+имейли
+e-mail addresses
+телефони
+phone numbers
+адреси
+home addresses
+рождени дати
+dates of birth
+лични съобщения
+private messages
+Напиши адреса на сайта, например example.com.
+Type the site's address, for example example.com.
+Повече от 300 сайта не се помнят.
+No more than 300 sites are kept.
+Изтекли са данни от {0}
+Data has leaked from {0}
+Изтекли са: {0}.
+What leaked: {0}.
+Не се знае точно какво е изтекло.
+It is not known exactly what leaked.
+ Станало е през {0}.
+ It happened in {0}.
+ Още не е потвърдено.
+ It is not confirmed yet.
+Отбелязал си, че имаш профил там. Каквото изтече от един сайт, се пробва и в другите.
+You marked that you have an account there. What leaks from one site is tried at the others too.
+Смени си паролата там и навсякъде, където е същата. Влизай от самия сайт, не от линк в писмо.
+Change your password there and everywhere it is the same. Go to the site yourself, not through a link in an e-mail.
+Паролите не са сред изтеклото. Внимавай с писма и обаждания от хора, които знаят неща за теб.
+Passwords are not among what leaked. Be careful with e-mails and calls from people who know things about you.
+Изтекли данни от твой сайт
+Data leaked from a site of yours
+Сайт, в който си отбелязал, че имаш профил, е в списъка с известните течове.
+A site where you marked an account is in the list of known leaks.

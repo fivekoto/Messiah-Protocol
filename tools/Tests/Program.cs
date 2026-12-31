@@ -916,12 +916,36 @@ try
         Check("the colour says how urgent", Colour(2, "camera") == "now" && Colour(1, "camera") == "info" && Colour(1, "autorun") == "later");
     }
 
-    // --- Leaked passwords: only five characters may go out ---
-    bool Refuses(Action a) { try { a(); return false; } catch (Exception x) when (x is ArgumentException or InvalidDataException) { return true; } }
-    Check("five characters are asked for", Leaked.Address("5BAA6").EndsWith("/range/5BAA6"));
-    Check("a whole fingerprint, a word or a path is refused", new[] { "", "5BAA", "5BAA61", "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", "secret", "../..", "5baa6", "5BAA6\n" }.All(s => Refuses(() => Leaked.Address(s))));
-    Check("a list is read", Leaked.Rows("0018A45C4D1DEF81644B54AB7F969B88D65:3\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:0\r\n").Length == 2);
-    Check("a page that is not a list is not 'not found'", Refuses(() => Leaked.Rows("")) && Refuses(() => Leaked.Rows("<html>sign in to the hotel's Wi-Fi</html>")));
+    // --- Your sites: what leaked, without asking for a password ---
+    using (var store = new Store(Path.Combine(temp, "sites.db")))
+    {
+        string Leak(string name, string domain, string classes = "\"Passwords\",\"Email addresses\",\"Genders\"", string more = "") =>
+            $"{{\"Name\":\"{name}\",\"Title\":\"{name} Inc\",\"Domain\":\"{domain}\",\"BreachDate\":\"2024-05-12\",\"DataClasses\":[{classes}],\"IsVerified\":true{more}}}";
+        System.Text.Json.Nodes.JsonArray Mine() => System.Text.Json.JsonSerializer.SerializeToNode(Sites.State(store, false))!["Sites"]!.AsArray();
+        Check("the name of a site, however it is typed", new[] { "Example.com", " https://www.example.com/login?x=1 ", "me@example.com", "example.com:443" }.All(s => Sites.Clean(s) == "example.com") && Sites.Clean("поща.бг") == "поща.бг");
+        Check("what is not a site", new[] { "", "example", "..", "a b.com", "1.2.3.4", "<b>.com", ".com" }.All(s => Sites.Clean(s) == null));
+        Check("a part of a site is the site, a like name is not", Sites.Same("mail.example.com", "example.com") && Sites.Same("example.com", "forum.example.com") && !Sites.Same("badexample.com", "example.com"));
+
+        Sites.Add(store, "early.test"); // before there is any list
+        Sites.Install("[" + string.Join(",", Leak("Early", "early.test"), Leak("Shop", "shop.test"), Leak("Phones", "phones.test", "\"Phone numbers\""), Leak("Fake", "fake.test", more: ",\"IsFabricated\":true"), Leak("Spam", "spam.test", more: ",\"IsSpamList\":true"), Leak("NoSite", "")) + "]", least: 3);
+        Sites.Add(store, "www.shop.test"); Sites.Add(store, "shop.test"); Sites.Add(store, "calm.test");
+        Check("each site once, the leaked first", Mine().Select(m => (string)m!["Domain"]!).SequenceEqual(new[] { "early.test", "shop.test", "calm.test" }));
+        Check("what leaked, only what matters", Mine()[1]!["Leaks"]![0]!["Lost"]!.AsArray().Select(x => (string)x!).SequenceEqual(new[] { "password", "mail" }));
+        Check("what is known already is no signal", Sites.News(store).Count == 0);
+        Sites.Done(store, "shop.test", true);
+        Check("you changed the password", (bool)Mine().Single(m => (string)m!["Domain"]! == "shop.test")!["Done"]!);
+        string Second() => "[" + string.Join(",", Leak("Early", "early.test"), Leak("Shop", "shop.test"), Leak("Shop2", "shop.test"), Leak("Calm", "eu.calm.test", "\"Phone numbers\""), Leak("Other", "other.test")) + "]";
+        Sites.Install(Second(), least: 3);
+        var news = Sites.News(store);
+        Check("a new leak of your sites is told, once, others are not", news.Count == 2 && Sites.News(store).Count == 0 && news.All(n => n is { Kind: "site-leak", Severity: Severity.Yellow }));
+        Check("it says to change the password only when passwords leaked", news.Single(n => n.Key.Contains("|shop.test|")).Todo.Contains("Смени") && !news.Single(n => n.Key.Contains("|calm.test|")).Todo.Contains("Смени"));
+        Check("a later leak waits for you again", !(bool)Mine().Single(m => (string)m!["Domain"]! == "shop.test")!["Done"]!);
+        Sites.Remove(store, "shop.test");
+        Check("removed", Mine().Count == 2);
+        Check("a list cut short is not taken", Throws(() => Sites.Install("[" + Leak("One", "one.test") + "]")) && Throws(() => Sites.Install("<html>")) && Mine()[0]!["Leaks"]!.AsArray().Count == 1);
+        Check("nothing to say about an unknown name", Throws(() => Sites.Add(store, "my secret password")));
+        static bool Throws(Action a) { try { a(); return false; } catch { return true; } }
+    }
 
     // --- "This is normal" for programs that run scripts ---
     string Id(string command, string image = @"C:\Py\python.exe") => ScriptId.Key(image, command, 1, default);
