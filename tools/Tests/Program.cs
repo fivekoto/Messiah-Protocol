@@ -947,6 +947,47 @@ try
         static bool Throws(Action a) { try { a(); return false; } catch { return true; } }
     }
 
+    // --- Your e-mail address: asked about only when you say so ---
+    {
+        var asked = new List<string>();
+        string Leak(string name, string site, string lost, string year = "2024") => $"{{\"breach\":\"{name}\",\"domain\":\"{site}\",\"xposed_date\":\"{year}\",\"verified\":\"Yes\",\"xposed_data\":\"{lost}\"}}";
+        string Found(params string[] leaks) => "{\"BreachesSummary\":{\"site\":\"x\"},\"ExposedBreaches\":{\"breaches_details\":[" + string.Join(",", leaks) + "]}}";
+        const string None = "{\"BreachMetrics\":null,\"BreachesSummary\":{\"site\":\"\"},\"ExposedBreaches\":null}";
+        var old = Leak("Old", "old.test", "Email addresses;Genders", "unknown"); var shop = Leak("Shop", "shop.test", "Email addresses;Passwords");
+        (System.Net.HttpStatusCode, string) reply = (System.Net.HttpStatusCode.OK, Found(old, shop));
+        var (real, bin) = (Mails.Ask, Path.Combine(temp, "mails.bin"));
+        Mails.Ask = a => { asked.Add(a); return reply; };
+        try
+        {
+            Check("an address, tidied", Mails.Clean("  Me.You+x@Mail.Example.com ") == "me.you+x@mail.example.com" && Mails.Clean("me@x.com") == "me@x.com");
+            Check("what is not an address", new[] { "", "me", "me@", "@example.com", "a@b", "a b@example.com", "a@b@example.com", "a/b@example.com", "my secret password" }.All(s => Mails.Clean(s) == null));
+            var a1 = Mails.Read(System.Net.HttpStatusCode.OK, Found(old, shop));
+            Check("the leak with a password first, an unknown date is empty", a1.State == "leaked" && a1.Leaks[0] is { Site: "shop.test", Date: "2024" } && a1.Leaks[1].Date == "" && a1.Leaks[1].Lost.SequenceEqual(new[] { "mail" }));
+            Check("clean only when the service says so", Mails.Read(System.Net.HttpStatusCode.OK, None).State == "clean" && Mails.Read(System.Net.HttpStatusCode.NotFound, "{\"detail\":\"Not found\"}").State == "failed"
+                && new[] { "", "{}", "<html>", "[]", "{\"Error\":\"Server\"}", "{\"ExposedBreaches\":null}", "{\"ExposedBreaches\":{}}", Found() }.All(b => Mails.Read(System.Net.HttpStatusCode.OK, b).State == "failed")
+                && Mails.Read(System.Net.HttpStatusCode.BadGateway, None).State == "failed" && Mails.Read(System.Net.HttpStatusCode.TooManyRequests, "").State == "busy");
+            Mails.Check("me@example.com", remember: false);
+            Check("asked once, not remembered", asked.SequenceEqual(new[] { "me@example.com" }) && !File.Exists(bin));
+            Mails.Check("me@example.com", remember: true); Mails.Reopen();
+            Check("remembered after a restart, and not readable on the disk", System.Text.Json.JsonSerializer.Serialize(Mails.State()).Contains("me@example.com") && !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(bin)).Contains("example"));
+            var now = DateTime.Now;
+            var k = new Mails.Kept { At = now.AddHours(-25), Tried = now.AddHours(-25) };
+            Check("once a day, after a failure every three hours", Mails.Due(k, now) && !Mails.Due(new() { At = now.AddHours(-2), Tried = now.AddHours(-2) }, now) && !Mails.Due(new() { At = now.AddHours(-30), Tried = now.AddHours(-1) }, now));
+            Check("nothing new, no signal", Mails.Again("me@example.com", now) == null);
+            reply = (System.Net.HttpStatusCode.OK, None); Mails.Again("me@example.com", now); reply = (System.Net.HttpStatusCode.OK, Found(old, shop));
+            Check("gone and back is not news", Mails.Again("me@example.com", now) == null);
+            reply = (System.Net.HttpStatusCode.OK, Found(old, shop, Leak("New", "new.test", "Email addresses;Phone numbers")));
+            var s = Mails.Again("me@example.com", now);
+            Check("a new leak is told once", s is { Kind: "mail-leak", Severity: Severity.Yellow } && s.Title.Contains("new.test") && !s.Todo.Contains("Смени") && Mails.Again("me@example.com", now) == null);
+            Check("the whole address is not in the signal", s != null && !(s.Title + s.What + s.Key).Contains("me@example.com") && s.What.Contains("@example.com"));
+            Mails.Ask = _ => throw new System.Net.Http.HttpRequestException("no internet");
+            Check("without internet it does not say clean", System.Text.Json.JsonSerializer.Serialize(Mails.Check("me@example.com", false)).Contains("\"State\":\"failed\""));
+            Mails.Forget("me@example.com");
+            Check("forgotten, the file too", !File.Exists(bin) && Mails.Again("me@example.com", now) == null);
+        }
+        finally { Mails.Ask = real; }
+    }
+
     // --- "This is normal" for programs that run scripts ---
     string Id(string command, string image = @"C:\Py\python.exe") => ScriptId.Key(image, command, 1, default);
     Check("another script is another thing", Id(@"python.exe C:\a\one.py") != Id(@"python.exe C:\a\two.py"));

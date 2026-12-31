@@ -702,3 +702,6 @@ button.sort.on { color: var(--ink); }
 .site.wait { border-left-color: var(--yellow); }
 .site p { margin: 3px 0 0; } .site .do { font-weight: 600; } .site .row { flex: none; }
 @media (max-width: 760px) { .site { flex-direction: column; align-items: flex-start; } }
+.mails { margin-bottom: 26px; } .mail details { margin-top: 8px; } .mail summary { cursor: pointer; color: var(--muted); }
+.mail ul { margin: 6px 0 0; padding-left: 18px; max-height: 260px; overflow: auto; } .mail li { margin: 3px 0; }
+.site-add .check input { flex: none; width: auto; min-width: 0; padding: 0; }

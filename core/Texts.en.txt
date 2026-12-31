@@ -1852,3 +1852,21 @@ Passwords are not among what leaked. Be careful with e-mails and calls from peop
 Data leaked from a site of yours
 Сайт, в който си отбелязал, че имаш профил, е в списъка с известните течове.
 A site where you marked an account is in the list of known leaks.
+Това не прилича на имейл.
+This does not look like an e-mail address.
+Повече от 5 имейла не се помнят.
+No more than 5 e-mail addresses are remembered.
+Имейлът ти е изтекъл от {0}
+Your e-mail address leaked from {0}
+Имейлът ти е изтекъл от {0} места
+Your e-mail address leaked from {0} places
+Имейлът {0} се появи в нови течове. Какво е изтекло заедно с него:
+The address {0} turned up in new leaks. What leaked with it:
+• и още {0}
+• and {0} more
+Който има тези данни, пробва същия имейл и парола в други сайтове и пише правдоподобни писма.
+Whoever has this data tries the same e-mail and password at other sites and writes convincing e-mails.
+Изтекъл имейл
+Leaked e-mail address
+Имейл, който си казал на Messiah да помни, се появи в нов теч.
+An address you asked Messiah to remember turned up in a new leak.

@@ -37,18 +37,20 @@ internal static class Sites
     // The kinds worth saying, the worst first. The others (genders, job titles...) change nothing in what you do.
     private static readonly (string Kind, string[] Classes)[] Kinds =
     {
-        ("password", new[] { "Passwords", "Historical passwords" }),
-        ("card", new[] { "Credit cards", "Credit card CVV", "Bank card numbers", "Partial credit card data" }),
+        ("password", new[] { "Passwords", "Historical passwords", "Passwords history" }),
+        ("card", new[] { "Credit cards", "Credit card CVV", "Credit card details", "Bank card numbers", "Partial credit card data" }),
         ("bank", new[] { "Bank account numbers" }),
-        ("id", new[] { "Government issued IDs", "Partial government issued IDs", "Social security numbers", "Passport numbers", "Taxation records" }),
+        ("id", new[] { "Government issued IDs", "Government IDs", "National IDs", "Partial government issued IDs", "Social security numbers", "Passport numbers", "Taxation records" }),
         ("mail", new[] { "Email addresses" }),
         ("phone", new[] { "Phone numbers" }),
         ("address", new[] { "Physical addresses" }),
-        ("birth", new[] { "Dates of birth" }),
+        ("birth", new[] { "Dates of birth", "Years of birth" }),
         ("messages", new[] { "Private messages" }),
     };
 
-    private static string Word(string kind) => kind switch
+    internal static string[] Lost(HashSet<string> classes) => Kinds.Where(k => k.Classes.Any(classes.Contains)).Select(k => k.Kind).ToArray();
+
+    internal static string Word(string kind) => kind switch
     {
         "password" => T("пароли"), "card" => T("банкови карти"), "bank" => T("банкови сметки"), "id" => T("лични документи"), "mail" => T("имейли"),
         "phone" => T("телефони"), "address" => T("адреси"), "birth" => T("рождени дати"), _ => T("лични съобщения"),
@@ -108,7 +110,7 @@ internal static class Sites
                 if (Clean(Text("Domain")) is not { } domain || Is("IsFabricated") || Is("IsRetired") || Is("IsSpamList") || Is("IsMalware") || Is("IsStealerLog"))
                     continue;
                 var classes = x.GetProperty("DataClasses").EnumerateArray().Select(c => c.GetString()).ToHashSet();
-                kept.Add(new(Text("Name"), Cut(Text("Title"), 80), domain, Text("BreachDate"), Kinds.Where(k => k.Classes.Any(classes.Contains)).Select(k => k.Kind).ToArray(), Is("IsVerified")));
+                kept.Add(new(Text("Name"), Cut(Text("Title"), 80), domain, Text("BreachDate"), Lost(classes!), Is("IsVerified")));
             }
         if (kept.Count < least)
             throw new InvalidDataException("the list is too short");

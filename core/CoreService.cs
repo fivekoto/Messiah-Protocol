@@ -120,6 +120,7 @@ internal sealed class CoreService : BackgroundService
             BadList.Tick(config);
             Owners.Tick(config);
             Sites.Tick(config, store, bus);
+            Mails.Tick(config, bus);
             Provider.Tick(config);
             doors.Tick(config, DateTime.Now);
             etw.Activity.Save(store);

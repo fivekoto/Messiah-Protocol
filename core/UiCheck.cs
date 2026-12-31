@@ -100,6 +100,10 @@ internal static class UiCheck
         core.Config.Guards.Add(new GuardFolder { Path = @"C:\Test\Private" });
         core.Store.AddVisits(DateTime.Today, new[] { (@"c:\test\private", @"c:\windows\explorer.exe", 3L, DateTime.Now) });
         core.Etw.Visits.Count(@"C:\Test\Private", @"C:\Windows\explorer.exe", @"C:\Test\Private\paper.pdf", DateTime.Now);
+        Mails.Ask = _ => (System.Net.HttpStatusCode.OK, """
+            {"BreachesSummary":{"site":"Old;Shop"},"ExposedBreaches":{"breaches_details":[{"breach":"Old","domain":"old.example.org","xposed_date":"2019","verified":"Yes","xposed_data":"Email addresses"},
+             {"breach":"Shop","domain":"shop.example.net","xposed_date":"2024","verified":"Yes","xposed_data":"Email addresses;Passwords"}]}}
+            """);
         Sites.Install("""
             [{"Name":"A","Title":"Example","Domain":"example.com","BreachDate":"2024-05-12","DataClasses":["Passwords","Email addresses"],"IsVerified":true},
              {"Name":"B","Title":"Example Shop","Domain":"shop.example.net","BreachDate":"2020-01-01","DataClasses":["Phone numbers"],"IsVerified":true}]

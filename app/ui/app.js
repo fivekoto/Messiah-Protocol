@@ -877,10 +877,41 @@ function renderAdvice(text) {
 
 // --- The sites you have an account at, and whether they leaked -----------------------------------------------------
 
-/// Never asks for a password or an e-mail: only for the names of sites, and those stay on this computer.
+/// Your e-mail address: asked about only when you press the button. Then what was found, the passwords first.
+async function mailPart(box) {
+  const field = el("input", { type: "email", placeholder: t("mails.hint"), "aria-label": t("mails.hint"), autocomplete: "off", spellcheck: "false", maxlength: "200" }), keep = el("input", { type: "checkbox" });
+  const go = el("button", { class: "btn primary", type: "submit", text: t("mails.check") }), answer = el("div", { class: "sites", role: "status" }), list = el("div", { class: "sites" });
+  const line = l => el("li", null, el("strong", { text: l.site }), " · " + (l.date || t("mails.noDate")) + (l.lost.length ? " · " + l.lost.map(k => t("sites.lost." + k)).join(", ") : "") + (l.sure ? "" : " · " + t("sites.unsure")));
+  const card = (address, leaks, more, acts) => {
+    const n = leaks.length, p = leaks.filter(l => l.lost.includes("password")).length;
+    return el("section", { class: "site mail" + (p ? " wait" : "") }, el("div", null, el("strong", { text: address }),
+      el("p", { class: n ? "" : "muted", text: !n ? t("mails.clean") : t(n === 1 ? "mails.found1" : "mails.found", { n }) + (p ? " " + t(p === 1 ? "mails.password1" : "mails.password", { n: p }) : "") }),
+      p ? el("p", { class: "do", text: t("mails.do") }) : null,
+      n ? el("details", { open: more || null }, el("summary", { text: t("mails.which") }), el("ul", null, leaks.map(line))) : null), acts ? el("div", { class: "row" }, acts) : null);
+  };
+  const draw = kept => list.replaceChildren(...kept.map(k => card(k.address, k.leaks, false, el("button", { class: "btn quiet", text: t("mails.forget"), onclick: async () => { try { draw(await call("mails.forget", { address: k.address })); } catch (e) { fail(e); } } }))));
+  box.append(el("h2", { text: t("mails.title") }),
+    el("form", { class: "row wrap site-add", onsubmit: async e => {
+      e.preventDefault();
+      if (!field.value.trim() || go.disabled) return;
+      go.disabled = true; answer.replaceChildren(el("p", { class: "muted", text: t("mails.asking") }));
+      try {
+        const d = await call("mails.check", { address: field.value, remember: keep.checked }), kept = d.kept.some(k => k.address === d.address);
+        draw(d.kept);
+        answer.replaceChildren(...(d.state === "busy" || d.state === "failed" ? [el("p", { class: "bad", text: t("mails." + d.state) })] : kept ? [] : [card(d.address, d.leaks, true)]));
+        if (kept) { field.value = ""; list.querySelectorAll("details").forEach((x, i) => { if (d.kept.filter(k => k.leaks.length)[i]?.address === d.address) x.open = true; }); }
+      } catch (err) { answer.replaceChildren(); fail(err); }
+      go.disabled = false;
+    } }, field, go, el("label", { class: "check" }, keep, t("mails.remember"))),
+    el("p", { class: "muted small", text: t("mails.where") }), answer, list);
+  draw(await call("mails"));
+}
+
+/// Never asks for a password. The names of your sites stay on this computer.
 async function viewSites(box) {
   const list = el("div", { class: "sites" }), hits = el("div", { class: "row wrap site-hits" }), note = el("p", { class: "muted small", role: "status" });
   const name = el("input", { type: "text", placeholder: t("sites.hint"), "aria-label": t("sites.hint"), autocomplete: "off", spellcheck: "false", maxlength: "200" });
+  const mails = el("div", { class: "mails" });
   let mine = [], known = 0, round = 0;
   const change = async (op, args) => { try { draw(await call(op, args)); } catch (e) { fail(e); } };
   const add = async domain => { if (!domain.trim()) return; round++; name.value = ""; suggest([]); await change("sites.add", { domain }); name.focus(); };
@@ -912,11 +943,12 @@ async function viewSites(box) {
     if (q.length < 2) return suggest([]);
     try { const found = await call("sites.find", { q }); if (now === round) suggest(found); } catch (e) { fail(e); }
   });
-  box.append(el("h1", { class: "page-title", text: t("sites.title") }), el("p", { class: "help", text: t("sites.help") }),
+  box.append(el("h1", { class: "page-title", text: t("sites.title") }), mails, el("h2", { text: t("sites.yours") }), el("p", { class: "help", text: t("sites.help") }),
     el("form", { class: "row wrap site-add", onsubmit: e => { e.preventDefault(); add(name.value); } }, name, el("button", { class: "btn primary", type: "submit", text: t("sites.add") })),
     hits, list, note,
     el("p", { class: "muted small", text: t("sites.never") }),
     el("div", { class: "row wrap" }, native ? btn("quiet", "mail", t("sites.mail"), () => call("app.openLeakPage").catch(fail)) : null, el("span", { class: "muted small", text: t("sites.source") })));
+  await mailPart(mails);
   draw(await call("sites", { load: true }));
   // The list is fetched the first time; it takes a few seconds.
   for (let i = 0; i < 30 && !known && box.isConnected; i++) {
@@ -1700,10 +1732,20 @@ const Check = {
     need("whom a program talks to", document.querySelectorAll("#view .talks li").length > 3);
     await this.go("traffic home", () => { Object.assign(trafficOpts, { home: true, program: null }); return show("traffic"); });
     await this.go("sites", () => show("sites"));
-    need("a leaked site does not say what to do", /example\.com/.test(document.querySelector(".site.wait strong")?.textContent) && document.querySelector(".site.wait .do"));
+    need("a leaked site does not say what to do", /example\.com/.test(document.querySelector(".site.wait:not(.mail) strong")?.textContent) && document.querySelector(".site.wait:not(.mail) .do"));
     need("a site that did not leak is not calm", document.querySelectorAll(".site:not(.wait)").length === 1);
+    const mail = document.querySelector(".mails input[type=email]"), tick = document.querySelector(".mails input[type=checkbox]"), many = n => [...document.querySelectorAll(".mails .site")].length === n;
+    const until = async f => { for (let i = 0; i < 60 && !f(); i++) await new Promise(r => setTimeout(r, 50)); return f(); };
+    need("an address is remembered without being asked", !tick.checked);
+    mail.value = "me@example.com"; mail.form.requestSubmit();
+    need("the e-mail check says nothing", await until(() => many(1)));
+    need("the leak with a password is not first", /shop\.example\.net/.test(document.querySelector(".mails li")?.textContent) && document.querySelector(".mails .do"));
+    mail.value = "me@example.com"; tick.checked = true; mail.form.requestSubmit();
+    need("the address is not remembered", await until(() => [...document.querySelectorAll(".mails .btn")].some(b => b.textContent === t("mails.forget"))));
+    [...document.querySelectorAll(".mails .btn")].find(b => b.textContent === t("mails.forget"))?.click();
+    need("the address is not forgotten", await until(() => many(0)));
     need("a password is asked for", !document.querySelector("input[type=password]"));
-    const field = document.querySelector(".site-add input"); field.value = "exam"; field.dispatchEvent(new Event("input"));
+    const field = document.querySelector(".site-add input[type=text]"); field.value = "exam"; field.dispatchEvent(new Event("input"));
     for (let i = 0; i < 40 && ![...document.querySelectorAll(".site-hits .chip")].some(c => /shop\.example\.net/.test(c.textContent)); i++) await new Promise(r => setTimeout(r, 50));
     need("typing a name does not find the site", [...document.querySelectorAll(".site-hits .chip")].some(c => /shop\.example\.net/.test(c.textContent)));
     await this.go("sites done", () => document.querySelector(".site.wait .btn").click());
@@ -1753,6 +1795,7 @@ const Check = {
 
 const Demo = {
   now: Date.now(),
+  mails: [],
   sites: { loading: false, known: 1000, at: new Date(Date.now() - 4e6).toISOString(), sites: [
     { domain: "shop.example.net", done: false, leaks: [{ title: "Example Shop", date: "2024-05-12", lost: ["password", "mail", "phone"], sure: true }] },
     { domain: "forum.example.org", done: false, leaks: [{ title: "Example Forum", date: "2021-02-01", lost: ["mail", "address"], sure: true }] },
@@ -1922,6 +1965,13 @@ const Demo = {
         { key: "sweep|c:\\windows\\system32\\sihost.exe|Работен плот", since: this.ago(500), how: "user", title: "sihost.exe претърсва лични файлове" }],
       measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
       "app.settings": () => ({ lang }),
+      mails: () => this.mails,
+      "mails.check": () => {
+        const address = a.address.trim().toLowerCase(), leaks = [{ name: "Example Shop", site: "shop.example.net", date: "2024", lost: ["password", "mail", "phone"], sure: true }, { name: "Example Forum", site: "forum.example.org", date: "2021", lost: ["mail", "address"], sure: true }];
+        if (a.remember) this.mails = [...this.mails.filter(m => m.address !== address), { address, at: new Date().toISOString(), leaks }];
+        return { address, state: "leaked", leaks, kept: this.mails };
+      },
+      "mails.forget": () => this.mails = this.mails.filter(m => m.address !== a.address),
       sites: () => this.sites, "sites.find": () => [{ domain: "shop.example.net", title: "Example Shop" }],
       "sites.add": () => { this.sites.sites.push({ domain: a.domain.trim(), leaks: [], done: false }); return this.sites; },
       "sites.remove": () => { this.sites.sites = this.sites.sites.filter(s => s.domain !== a.domain); return this.sites; },
