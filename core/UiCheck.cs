@@ -99,6 +99,7 @@ internal static class UiCheck
         }, new Dictionary<string, long> { ["claude-code"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
         core.Config.Guards.Add(new GuardFolder { Path = @"C:\Test\Private" });
         core.Store.AddVisits(DateTime.Today, new[] { (@"c:\test\private", @"c:\windows\explorer.exe", 3L, DateTime.Now) });
+        core.Etw.Visits.Count(@"C:\Test\Private", @"C:\Windows\explorer.exe", @"C:\Test\Private\paper.pdf", DateTime.Now);
         // Two programs at work, for the living start page.
         core.Etw.Started(5001, 0, @"C:\Test\python.exe", "python.exe", DateTime.Now, isNew: true);
         core.Etw.OnReceive(5001, IPAddress.Parse("203.0.113.5"), null, 50_000);

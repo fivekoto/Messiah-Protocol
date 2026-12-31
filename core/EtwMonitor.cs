@@ -1338,7 +1338,8 @@ internal sealed partial class EtwMonitor : IDisposable
         {
             Kind = "guard", Severity = severity,
             Title = T("Explorer изпрати данни, след като чете в защитена папка"),
-            What = T($"През explorer.exe са прочетени {p.VisitFiles.Count} файла от {People.Short(p.VisitFolder)}. До половин час след това той изпрати {Rules.Kb(sent)} в интернет, най-много към {Names.Label(most.Key)}."),
+            What = T($"През explorer.exe са прочетени {p.VisitFiles.Count} файла от {People.Short(p.VisitFolder)}. До половин час след това той изпрати {Rules.Kb(sent)} в интернет, най-много към {Names.Label(most.Key)}.") +
+                   T($"\n\nПоследно прочетени:\n• {string.Join("\n• ", p.VisitFiles.TakeLast(5).Reverse().Select(People.Short))}"),
             Why = T("Обикновено Explorer изпраща само по няколко KB на ден. Вредна добавка вътре в него изглежда точно като теб, затова папката не може да я спре."),
             Todo = T("Ако в момента качваш файлове през Explorer (облак, мрежово място), няма проблем. Ако не, изключи интернета и провери компютъра с антивирусната си програма."),
             Key = $"guard-sent|{p.VisitFolder.ToLowerInvariant()}|{severity}", // a yellow one must not hold back the red

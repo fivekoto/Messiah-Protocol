@@ -550,6 +550,8 @@ Explorer изпрати данни, след като чете в защитен
 Explorer sent data after reading in a guarded folder
 През explorer.exe са прочетени {0} файла от {1}. До половин час след това той изпрати {2} в интернет, най-много към {3}.
 {0} files in {1} were read through explorer.exe. Within half an hour it sent {2} to the internet, most of it to {3}.
+\n\nПоследно прочетени:\n• {0}
+\n\nRead last:\n• {0}
 Обикновено Explorer изпраща само по няколко KB на ден. Вредна добавка вътре в него изглежда точно като теб, затова папката не може да я спре.
 Explorer usually sends only a few KB a day. A harmful add-on inside it looks exactly like you, so the folder cannot stop it.
 Ако в момента качваш файлове през Explorer (облак, мрежово място), няма проблем. Ако не, изключи интернета и провери компютъра с антивирусната си програма.

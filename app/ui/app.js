@@ -1218,7 +1218,7 @@ async function tabGuards(box) {
         el("strong", { class: "mono", text: g.path }),
         el("span", { class: "muted small", text: state }),
         allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null,
-        guardVisits(visits.filter(v => v.folder === g.path.toLowerCase()))),
+        guardVisits(g.path, visits.filter(v => v.folder === g.path.toLowerCase()))),
       el("div", { class: "guard-actions" },
         el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: async e => { try { await call("setGuardKill", { path: g.path, kill: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; fail(err); } } }), t("guards.kill")),
         el("div", { class: "row" },
@@ -1230,12 +1230,29 @@ async function tabGuards(box) {
   })));
 }
 
+/// The button for which files were read in a guarded folder, and the place they appear in.
+function guardNames(path) {
+  // The names are only in the guard's memory, so they are asked for when wanted and gone after a restart.
+  const names = el("div", { class: "visit-names" });
+  const which = btn("quiet", "fileText", t("guards.which"), async () => {
+    if (names.firstChild) return names.replaceChildren();
+    try {
+      const files = await call("guardNames", { path });
+      names.replaceChildren(
+        files.length ? el("ul", { class: "plain" }, files.map(f => el("li", null, el("span", { class: "mono", text: f.file }), el("span", { class: "muted small", text: " " + when(f.at) + " · " + f.image.split("\\").pop() })))) : "",
+        el("p", { class: "muted small", text: t(files.length ? "guards.names" : "guards.namesNone") }));
+    } catch (e) { fail(e); }
+  });
+  return [which, names];
+}
+
 /// What the allowed programs read in one guarded folder.
-function guardVisits(rows) {
+function guardVisits(path, rows) {
   return el("details", { class: "visits" },
     el("summary", { text: t("guards.visits", { n: rows.reduce((n, v) => n + v.files, 0) }) }),
     rows.length ? el("ul", { class: "plain" }, rows.map(v => el("li", { title: v.image },
       el("strong", { text: v.program }), " · " + t("guards.visit", { today: v.today, n: v.files, t: when(v.last) })))) : null,
+    rows.length ? guardNames(path) : null,
     el("p", { class: "muted small", text: t(rows.length ? "guards.visitsHelp" : "guards.visitsNone") }));
 }
 
@@ -1645,6 +1662,11 @@ const Check = {
     for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) {
       await this.go("settings " + tab, () => show("settings", { tab }));
       if (tab === "guards") need("what was read in the guarded folder is not shown", /explorer\.exe/.test(document.querySelector(".visits li")?.textContent));
+      if (tab === "guards") {
+        document.querySelector(".visits .btn").click();
+        for (let i = 0; i < 60 && !document.querySelector(".visit-names li"); i++) await new Promise(r => setTimeout(r, 50));
+        need("the names of the files read there are not shown", /paper\.pdf/.test(document.querySelector(".visit-names li")?.textContent));
+      }
       if (tab === "files") need("no three steps to the key", document.querySelectorAll(".steps li").length === 3);
     }
     const holder = el("div"), check = checkFileButton("C:\\Test\\python.exe", holder);
@@ -1827,6 +1849,7 @@ const Demo = {
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
       guardVisits: () => [{ folder: "c:\\users\\ivan\\documents\\лично", image: "c:\\windows\\explorer.exe", program: "explorer.exe", today: 3, files: 11, last: new Date(Date.now() - 5e6).toISOString() }],
+      guardNames: () => ["договор 2026.pdf", "нотариален акт.pdf", "сметки\\декември.xlsx"].map((file, i) => ({ file, image: "c:\\windows\\explorer.exe", at: new Date(Date.now() - 5e6 - i * 4e4).toISOString() })),
       "filecheck.known": () => null,
       "filecheck.check": () => ({ path: a.path, sha: "0".repeat(64), known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
       "aiTools.mark": () => true, "aiTools.not": () => true, "aiTools.may": () => ({ may: /sync|python/.test(a.image), marked: false, script: /python/.test(a.image) ? "main.py · tool" : null }),

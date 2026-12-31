@@ -1574,6 +1574,21 @@ try
         var seen = store.Visits(DateTime.Today, DateTime.Today);
         Check("three files through Explorer, one through the editor, each once", seen.Count == 2 && seen.Single(v => v.Image.EndsWith("explorer.exe")).Files == 3 && seen.Single(v => v.Image.EndsWith("editor.exe")).Today == 1);
 
+        Check("the signal names the files", ((string)last!["what"]!).Contains("two.pdf") && ((string)last["what"]!).Contains("one.pdf"));
+        string[] Names() => System.Text.Json.JsonSerializer.SerializeToNode(e.Visits.Names(box))!.AsArray().Select(n => (string)n!["File"]!).ToArray();
+        Check("the names: the newest first, each once for a program", Names() is ["one.pdf", "one.pdf", "three.pdf", "two.pdf"]);
+        for (var i = 0; i < 60; i++) e.Visits.Count(box, p.Image, box + $@"\sub\{i}.pdf", DateTime.Now);
+        Check("the last 50, with the folder inside", Names() is { Length: GuardVisits.MaxNames } many && many[0] == @"sub\59.pdf");
+        Check("another folder has its own", System.Text.Json.JsonSerializer.SerializeToNode(e.Visits.Names(@"D:\Other"))!.AsArray().Count == 0);
+        e.Visits.Save(store, now: true);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Check("no name is written to the disk", Directory.GetFiles(temp, "visits.db*").All(f =>
+        {
+            using var file = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var text = new StreamReader(file, Encoding.Latin1);
+            return !text.ReadToEnd().Contains("59.pdf");
+        }));
+
         // Opened is not read; mapped into memory is.
         e.Visits.Opened(70, p, box + @"\four.pdf", box);
         Check("closed without reading", e.Visits.Closed(70, 700) == null && e.Visits.Read(70) == null);

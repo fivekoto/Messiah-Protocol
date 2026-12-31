@@ -3,7 +3,8 @@ namespace Messiah.Core;
 /// <summary>
 /// What the allowed programs read in guarded folders: Explorer, the search, those you allowed yourself. They raise no
 /// signal for it, but something harmful inside Explorer looks just like you, so you can see here what was read and when.
-/// Counts only, by day: no file names. Kept in memory and written once a minute.
+/// Counts by day, written once a minute. The names of the last files stay in memory only: the database can be read by
+/// other programs of yours, and a list of your most private files does not belong there.
 /// </summary>
 internal sealed class GuardVisits
 {
@@ -16,6 +17,8 @@ internal sealed class GuardVisits
     private readonly HashSet<(int Pid, ulong File)> mapped = new();
     private readonly HashSet<(string Folder, string Image, string Path)> seen = new();
     private readonly Dictionary<(string Folder, string Image), (long Files, DateTime Last)> fresh = new();
+    internal const int MaxNames = 50;
+    private readonly Dictionary<string, List<(string Image, string Path, DateTime At)>> names = new(StringComparer.OrdinalIgnoreCase);
     private DateTime day = DateTime.Today, savedAt = DateTime.UtcNow;
 
     public bool Any => open.Count > 0;
@@ -63,6 +66,13 @@ internal sealed class GuardVisits
             var key = (folder.ToLowerInvariant(), image.ToLowerInvariant());
             var one = seen.Add((key.Item1, key.Item2, path.ToLowerInvariant())) ? 1 : 0;
             fresh[key] = (fresh.GetValueOrDefault(key).Files + one, now);
+            // The newest last; a file read again moves there.
+            if (!names.TryGetValue(folder, out var last))
+                names[folder] = last = new();
+            last.RemoveAll(f => f.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && f.Image.Equals(image, StringComparison.OrdinalIgnoreCase));
+            last.Add((image, path, now));
+            if (last.Count > MaxNames)
+                last.RemoveAt(0);
         }
     }
 
@@ -83,6 +93,14 @@ internal sealed class GuardVisits
                 mapped.Clear();
             }
         }
+    }
+
+    /// <summary>For the window: the last files read in this folder since the guard started, the newest first, named from the folder on.</summary>
+    public object Names(string folder)
+    {
+        lock (gate)
+            return names.GetValueOrDefault(folder, new()).AsEnumerable().Reverse()
+                .Select(f => new { Image = f.Image.ToLowerInvariant(), File = f.Path.Length > folder.Length ? f.Path[folder.Length..].TrimStart('\\') : f.Path, At = f.At.ToString("O") }).ToList();
     }
 
     /// <summary>For the window: by folder and program, today and in the last days.</summary>
