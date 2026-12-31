@@ -127,6 +127,7 @@ internal sealed class CoreService : BackgroundService
                 etw.Traffic.Save(store);
             Asks.Save(store, etw.ImageOf);
             etw.Work.Save(store);
+            etw.Visits.Save(store);
                 if (Cleaning.Tick(store, DateTime.Now) is { } gone && gone != default)
                     bus.Info(T($"Почистено старо: сигнали {gone.Signals}, истории {gone.Stories}, трафик {gone.Traffic}, дневници {gone.Logs}"));
             }
@@ -157,6 +158,7 @@ internal sealed class CoreService : BackgroundService
         etw.Traffic.Save(store, now: true);
         Asks.Save(store, etw.ImageOf, now: true);
         etw.Work.Save(store, now: true);
+        etw.Visits.Save(store, now: true);
         store.SetState("cleanStop", "1");
         bus.Info(T("Messiah.Core спря нормално."));
     }

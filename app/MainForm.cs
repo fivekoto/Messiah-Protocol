@@ -301,8 +301,11 @@ internal sealed class MainForm : Form
                            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
                     return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
             case "app.openFileCheckPage":
-                // A fixed address only: the pages cannot make the window open anything else.
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.virustotal.com/gui/my-apikey") { UseShellExecute = true });
+                // Fixed addresses only: the pages cannot make the window open anything else.
+                var print = args["sha"]?.GetValue<string>() ?? "";
+                var page = print.Length == 64 && print.All(char.IsAsciiHexDigit) ? "file/" + print
+                    : args["join"]?.GetValue<bool>() == true ? "join-us" : "my-apikey";
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.virustotal.com/gui/" + page) { UseShellExecute = true });
                 return true;
             case "app.icon":
                 return IconOf(args["path"]?.GetValue<string>() ?? "");

@@ -473,9 +473,9 @@ async function openSignal(id) {
   if (s.image && s.image.includes("\\")) actions.append(btn("", "ban", t("act.block"), () => blockProgram(s.image, name)));
   if (s.kind === "autorun" && /^autorun\|(run|startup|task|service)\|/.test(s.key || "")) actions.append(btn("", "power", t("act.noStart"), () => noStart(s.id)));
   const checked = el("div");
-  if (s.image && s.image.includes("\\") && status && status.fileCheck) actions.append(checkFileButton(s.image, checked));
+  if (s.image && s.image.includes("\\")) actions.append(checkFileButton(s.image, checked));
   if (s.pid > 0) actions.append(btn("", "history", t("act.story"), () => openStory(s.pid, null, s.image)));
-  if ((s.kind === "guard" || s.kind === "bait") && s.image) actions.append(btn("", "folderLock", t("act.allowHere"), async () => {
+  if ((s.kind === "guard" || s.kind === "bait") && s.image && !(s.key || "").startsWith("guard-sent|")) actions.append(btn("", "folderLock", t("act.allowHere"), async () => {
     try { const name = await call("allowGuard", { signal: s.id }); toast(t("guards.allowedDone", { name })); } catch (e) { fail(e); }
   }));
   if (s.severity > 0 && !s.learned && canBeNormal(s.key)) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id, s.key)));
@@ -759,7 +759,7 @@ async function openStory(pid, start, image) {
   if (p.image && p.image.includes("\\")) {
     actions.append(btn("", "ban", t("act.block"), () => blockProgram(p.image, p.name)));
     if (native) actions.append(btn("quiet", "fileText", t("act.showFile"), () => call("app.showInFolder", { path: p.image })));
-    if (status && status.fileCheck) actions.append(checkFileButton(p.image, checked));
+    actions.append(checkFileButton(p.image, checked));
   }
   actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ pid: p.pid, start: p.start, image: p.image || "" }, p.name)));
   openDrawer(el("div", { class: "detail" },
@@ -1081,7 +1081,7 @@ function openStartItem(i, d) {
   actions.append(btn("ai", "sparkle", t("startup.ask"), () => openAdvisor({ startup: facts }, i.name)));
   if (i.signal) actions.append(btn("", "bell", t("startup.toSignal"), () => openSignal(i.signal)));
   const checked = el("div");
-  if (i.file && i.file.includes("\\") && !i.missing && status && status.fileCheck) actions.append(checkFileButton(i.file, checked));
+  if (i.file && i.file.includes("\\") && !i.missing) actions.append(checkFileButton(i.file, checked));
   const again = async () => { const fresh = await call("startup"); const now = fresh.items.find(x => x.key === i.key); show("startup", { tab: "start" }); if (now) openStartItem(now, fresh); };
   if (i.canOff) actions.append(btn("danger", "power", t("act.noStart"), async () => {
     if (!await ask(t("confirm.startOff", { name: i.name }) + (i.group === "service" ? " " + t("confirm.startOffService") : ""), t("act.noStart"))) return;
@@ -1186,7 +1186,7 @@ function ruleList(rules) {
 }
 
 async function tabGuards(box) {
-  box.append(el("p", { class: "help", text: t("guards.help") }));
+  box.append(el("p", { class: "help", text: t("guards.help") }), el("p", { class: "help", text: t("guards.safe") }));
   box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
     try {
       const path = await call("app.pickFolder");
@@ -1195,7 +1195,7 @@ async function tabGuards(box) {
       show("settings", { tab: "guards" });
     } catch (e) { fail(e); }
   } }));
-  const guards = await call("guards");
+  const [guards, visits] = await Promise.all([call("guards"), call("guardVisits", { days: 7 })]);
   if (!guards.length) { box.append(el("p", { class: "muted", text: t("guards.empty") })); return; }
   const again = () => { loadStatus(); show("settings", { tab: "guards" }); };
   const run = async (op, args) => { try { await call(op, args); again(); } catch (e) { fail(e); } };
@@ -1217,7 +1217,8 @@ async function tabGuards(box) {
       el("div", null,
         el("strong", { class: "mono", text: g.path }),
         el("span", { class: "muted small", text: state }),
-        allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null),
+        allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null,
+        guardVisits(visits.filter(v => v.folder === g.path.toLowerCase()))),
       el("div", { class: "guard-actions" },
         el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: async e => { try { await call("setGuardKill", { path: g.path, kill: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; fail(err); } } }), t("guards.kill")),
         el("div", { class: "row" },
@@ -1227,6 +1228,15 @@ async function tabGuards(box) {
           }),
           el("button", { class: "btn quiet", text: t("act.remove"), onclick: () => run("removeGuard", { path: g.path }) }))));
   })));
+}
+
+/// What the allowed programs read in one guarded folder.
+function guardVisits(rows) {
+  return el("details", { class: "visits" },
+    el("summary", { text: t("guards.visits", { n: rows.reduce((n, v) => n + v.files, 0) }) }),
+    rows.length ? el("ul", { class: "plain" }, rows.map(v => el("li", { title: v.image },
+      el("strong", { text: v.program }), " · " + t("guards.visit", { today: v.today, n: v.files, t: when(v.last) })))) : null,
+    el("p", { class: "muted small", text: t(rows.length ? "guards.visitsHelp" : "guards.visitsNone") }));
 }
 
 async function tabNormal(box) {
@@ -1394,30 +1404,53 @@ async function tabLanguage(box) {
 // Checking a program by its fingerprint, with the person's own key. Only the fingerprint leaves the computer.
 async function tabFiles(box) {
   const s = await call("filecheck.state");
-  const again = () => show("settings", { tab: "files" });
-  const key = el("input", { type: "password", placeholder: s.hasKey ? t("files.keySet") : t("files.keyHint"), autocomplete: "off" });
-  const save = async v => { try { await call("filecheck.setKey", { key: v }); toast(t(v ? "files.saved" : "files.removed")); again(); } catch (e) { fail(e); } };
-  box.append(el("p", { class: "help", text: t("files.help") }),
-    el("ul", { class: "plain" }, ["files.p1", "files.p2", "files.p3"].map(k => el("li", { text: "• " + t(k) }))),
-    el("label", { class: "field" }, el("span", { text: t("files.key") }), key),
+  box.append(el("p", { class: "help", text: t("files.help") }));
+  if (!s.hasKey) box.append(keySteps(() => show("settings", { tab: "files" })));
+  box.append(el("ul", { class: "plain" }, ["files.p1", "files.p2", "files.p3"].map(k => el("li", { text: "• " + t(k) }))));
+  if (s.hasKey) box.append(
+    el("p", { class: "muted small", text: t("files.state", { n: s.today }) }),
     el("div", { class: "row wrap" },
-      el("button", { class: "btn primary", text: t("files.save"), onclick: () => key.value.trim() && save(key.value) }),
-      s.hasKey ? el("button", { class: "btn quiet", text: t("files.remove"), onclick: () => save("") }) : null,
-      native ? el("button", { class: "btn quiet", text: t("files.getKey"), onclick: () => call("app.openFileCheckPage") }) : null),
-    el("p", { class: "muted small", text: s.hasKey ? t("files.state", { n: s.today }) : t("files.off") }));
+      siteButton("files.site", {}),
+      el("button", { class: "btn quiet", text: t("files.remove"), onclick: async () => {
+        try { await call("filecheck.setKey", { key: "" }); toast(t("files.removed")); loadStatus(); show("settings", { tab: "files" }); } catch (e) { fail(e); }
+      } })));
 }
 
-/// The "Check the file" button in a drawer: the answer goes under the buttons.
+/// Opens a page of the service in your browser; only the real window can.
+function siteButton(text, args) {
+  return native ? el("button", { class: "btn quiet", text: t(text), onclick: () => call("app.openFileCheckPage", args) }) : null;
+}
+
+/// The way to a free key, in three steps; the same in the settings and under the button.
+function keySteps(done) {
+  const key = el("input", { type: "password", placeholder: t("files.keyHint"), "aria-label": t("files.key"), autocomplete: "off" });
+  const save = async () => {
+    if (!key.value.trim()) return;
+    try { await call("filecheck.setKey", { key: key.value }); toast(t("files.saved")); loadStatus(); done(); } catch (e) { fail(e); }
+  };
+  return el("ol", { class: "steps" },
+    el("li", null, el("span", { text: t("files.s1") }), siteButton("files.join", { join: true })),
+    el("li", null, el("span", { text: t("files.s2") }), siteButton("files.getKey", {})),
+    el("li", null, el("span", { text: t("files.s3") }), el("div", { class: "row wrap" }, key, el("button", { class: "btn primary", text: t("files.save"), onclick: save }))));
+}
+
+/// The "Check for viruses" button in a drawer: the answer goes under the buttons. Without a key it says how to get one.
 function checkFileButton(path, holder) {
-  const say = r => holder.replaceChildren(el("p", { class: r.bad > 0 ? "bad" : "muted", text: (r.text || t("files.noAnswer")) + (r.checked ? " " + t("files.when", { t: when(r.checked) }) : "") }));
+  const say = r => holder.replaceChildren(
+    el("p", { class: r.bad > 0 ? "bad" : "muted", text: (r.text || t("files.noAnswer")) + (r.checked ? " " + t("files.when", { t: when(r.checked) }) : "") }),
+    el("p", { class: "muted small", text: t("files.how") }),
+    r.sha && r.known ? siteButton("files.see", { sha: r.sha }) || "" : "");
   // An answer from before is shown at once; nobody is asked for it.
   call("filecheck.known", { path }).then(r => { if (r && !holder.firstChild) say(r); }).catch(() => {});
-  return btn("quiet", "shield", t("act.checkFile"), async () => {
+  const check = async () => {
     holder.replaceChildren(el("p", { class: "muted", text: t("files.checking") }));
     try {
+      if (!(await call("filecheck.state")).hasKey)
+        return holder.replaceChildren(el("div", { class: "file-check" }, el("p", { text: t("files.need") }), keySteps(check)));
       say(await call("filecheck.check", { path }));
     } catch (e) { holder.replaceChildren(el("p", { class: "bad", text: e.message })); }
-  });
+  };
+  return btn("quiet", "shield", t("act.checkFile"), check);
 }
 
 async function tabAbout(box) {
@@ -1609,7 +1642,15 @@ const Check = {
     await this.go("status, then signals", () => Promise.all([show("status"), show("signals")]));
     need("the start page came along", pages.length === 1 && !document.querySelector(".live-stage"));
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
-    for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) await this.go("settings " + tab, () => show("settings", { tab }));
+    for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) {
+      await this.go("settings " + tab, () => show("settings", { tab }));
+      if (tab === "guards") need("what was read in the guarded folder is not shown", /explorer\.exe/.test(document.querySelector(".visits li")?.textContent));
+      if (tab === "files") need("no three steps to the key", document.querySelectorAll(".steps li").length === 3);
+    }
+    const holder = el("div"), check = checkFileButton("C:\\Test\\python.exe", holder);
+    check.click();
+    for (let i = 0; i < 60 && !holder.querySelector(".steps"); i++) await new Promise(r => setTimeout(r, 50));
+    need("without a key the button does not say how to get one", holder.querySelector(".steps"));
   },
 };
 
@@ -1785,8 +1826,9 @@ const Demo = {
       "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),
+      guardVisits: () => [{ folder: "c:\\users\\ivan\\documents\\лично", image: "c:\\windows\\explorer.exe", program: "explorer.exe", today: 3, files: 11, last: new Date(Date.now() - 5e6).toISOString() }],
       "filecheck.known": () => null,
-      "filecheck.check": () => ({ path: a.path, known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
+      "filecheck.check": () => ({ path: a.path, sha: "0".repeat(64), known: 1, bad: 0, odd: 0, engines: 71, text: "Нито една от 71 проверки не го смята за вреден." }),
       "aiTools.mark": () => true, "aiTools.not": () => true, "aiTools.may": () => ({ may: /sync|python/.test(a.image), marked: false, script: /python/.test(a.image) ? "main.py · tool" : null }),
       aiTools: async () => {
         const bg = lang === "bg", many = { 1: 1, 7: 5, 30: 17 }[a.days] || 5, red = (await this.call("signals", { limit: 50, learned: false })).filter(s => s.severity > 0).slice(0, 2);

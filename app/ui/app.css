@@ -683,3 +683,11 @@ button.sort.on { color: var(--ink); }
   .ai-bars li { grid-template-columns: 1fr 76px; } .ai-bars .track { grid-row: 2; grid-column: 1 / -1; }
 }
 .ai-local { max-width: 70ch; margin: 16px 0 0; }
+.steps { margin: 12px 0; padding-left: 22px; display: grid; gap: 12px; }
+.steps li > span { display: block; margin-bottom: 6px; }
+.steps input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; flex: 1 1 220px; min-width: 0; max-width: 420px; }
+.file-check { margin-top: 12px; }
+.visits { margin-top: 6px; }
+.visits summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.visits ul { margin-top: 6px; }
+.rules .visits li { display: block; padding: 0; border: 0; }

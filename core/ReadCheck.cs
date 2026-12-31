@@ -95,6 +95,8 @@ internal sealed partial class EtwMonitor
     internal void OnRead(ulong handle)
     {
         Work.Read(handle);
+        if (Visits.Any && Visits.Read(handle) is { } v)
+            Visited(v.P, v.Path, v.Folder);
         if (contents.Follows(handle))
             lock (gate)
                 contents.Read(handle);
@@ -103,6 +105,8 @@ internal sealed partial class EtwMonitor
     internal void OnMapped(int pid, ulong file)
     {
         Work.Mapped(pid, file);
+        if (Visits.Any)
+            Visits.Mapped(pid, file);
         if (contents.Any)
             lock (gate)
                 contents.Mapped(pid, file);
@@ -111,6 +115,8 @@ internal sealed partial class EtwMonitor
     internal void OnClosed(ulong handle, ulong file)
     {
         Work.Closed(handle, file);
+        if (Visits.Any && Visits.Closed(handle, file) is { } v)
+            Visited(v.P, v.Path, v.Folder);
         if (contents.Follows(handle))
             lock (gate)
                 contents.Closed(handle, file);

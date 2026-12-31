@@ -97,6 +97,8 @@ internal static class UiCheck
             ("claude-code", "read", @"p:C:\Test\game", 40L), ("claude-code", "changed", @"m:C:\Test\Notes", 3L), ("claude-code", "sent", "Example AI|US", 5_000_000L), ("claude-code", "ran", "git.exe", 4L),
             ("claude-code", "signal", red.ToString(), 1L), (@"c:\test\marked.exe", "read", @"o:C:\Test", 1L), (@"C:\Test\helper.exe", "service", "Example AI|US", 900L),
         }, new Dictionary<string, long> { ["claude-code"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
+        core.Config.Guards.Add(new GuardFolder { Path = @"C:\Test\Private" });
+        core.Store.AddVisits(DateTime.Today, new[] { (@"c:\test\private", @"c:\windows\explorer.exe", 3L, DateTime.Now) });
         // Two programs at work, for the living start page.
         core.Etw.Started(5001, 0, @"C:\Test\python.exe", "python.exe", DateTime.Now, isNew: true);
         core.Etw.OnReceive(5001, IPAddress.Parse("203.0.113.5"), null, 50_000);

@@ -89,6 +89,12 @@ internal sealed class Proc
     public readonly Dictionary<string, DateTime> GuardAt = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Guarded folders in which it opened something, allowed or not.</summary>
     public readonly HashSet<string> Entered = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Only for Explorer: what it read in a guarded folder in the last half hour, and what it sent since.</summary>
+    public readonly HashSet<string> VisitFiles = new(StringComparer.OrdinalIgnoreCase);
+    public readonly Dictionary<string, long> VisitSent = new();
+    public string VisitFolder = "";
+    public DateTime VisitAt;
+    public Severity? VisitTold;
     /// <summary>Ended, but still shown for half an hour.</summary>
     public bool Kept;
 

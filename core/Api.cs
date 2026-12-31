@@ -131,6 +131,7 @@ internal sealed class Api
             ["setNotify"] = a => SetNotify("setNotify", Str(a, "value"), "", Notify.Modes),
             ["setNotifyRule"] = a => SetNotify("setNotifyRule", Str(a, "value"), Str(a, "kind"), new[] { "template", "always", "never" }),
             ["guards"] = _ => core.Config.Guards,
+            ["guardVisits"] = a => { etw.Visits.Save(store, now: true); return GuardVisits.View(store, (int)Long(a, "days", 7)); },
             ["addGuard"] = AddGuard,
             ["removeGuard"] = RemoveGuard,
             ["pauseGuard"] = PauseGuard,

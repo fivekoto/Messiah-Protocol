@@ -48,6 +48,9 @@ internal sealed partial class EtwMonitor : IDisposable
     public readonly AiWork Work = new();
     // Files opened by an AI tool, until the end of the open tells whether they were there.
     private readonly Dictionary<ulong, (int Pid, string Path, ulong Handle)> pendingWork = new();
+    private readonly Dictionary<ulong, (Proc P, string Path, string Folder, ulong Handle)> pendingVisits = new();
+    /// <summary>What the allowed programs read in guarded folders.</summary>
+    internal readonly GuardVisits Visits = new();
 
     /// <summary>How long nobody has touched mouse or keyboard, as the window reports it; null when no window reports.</summary>
     public Func<TimeSpan?> Idle { get; set; } = () => null;
@@ -414,6 +417,8 @@ internal sealed partial class EtwMonitor : IDisposable
             pendingDeletes.Clear();
         if (pendingWork.Count > 20000)
             pendingWork.Clear();
+        if (pendingVisits.Count > 20000)
+            pendingVisits.Clear();
         Work.Prune(pid => live.ContainsKey(pid) || justEnded.ContainsKey(pid));
         foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
             RaiseScan(p);
@@ -513,6 +518,9 @@ internal sealed partial class EtwMonitor : IDisposable
             // Only a create that may replace the file can be a change (supersede, overwrite, overwrite-if, open-if);
             // a plain open for reading is not.
             var disposition = (int)d.CreateDisposition;
+            if (guarded is { Bait: false } v && !deletes && disposition is 1 or 3 && p.Pid != 4 && p.Image.Length > 0 &&
+                (guard.Allowed(p) || v.Folder.Allows(p.Image)) && !OfTheFolder(path))
+                pendingVisits[d.IrpPtr] = (p, path, v.Folder.Path, d.FileObject);
             if (personal && disposition is 0 or 2 or 3 or 4 or 5)
                 pendingCreates[d.IrpPtr] = (p, path);
             if (disposition is 1 or 3)
@@ -611,12 +619,19 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>The create finished: was the file new, or an existing one that got overwritten?</summary>
     private void OnOpEnd(FileIOOpEndTraceData d)
     {
-        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0 && pendingWork.Count == 0)
+        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0 && pendingWork.Count == 0 && pendingVisits.Count == 0)
             return;
         lock (gate)
         {
             if (pendingWork.Remove(d.IrpPtr, out var work) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
                 Work.Opened(work.Handle, work.Pid, work.Path, Tells);
+            if (pendingVisits.Remove(d.IrpPtr, out var visit) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
+            {
+                if (Tells)
+                    Visits.Opened(visit.Handle, visit.P, visit.Path, visit.Folder);
+                else if (Path.GetExtension(visit.Path).Length > 0) // folders are opened too
+                    Visited(visit.P, visit.Path, visit.Folder);
+            }
             if (pendingDeletes.Remove(d.IrpPtr, out var gone) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
                 OnChange(gone.Pid, gone.Path, "delete");
             if (pendingOpenIf.Remove(d.IrpPtr, out var open))
@@ -979,6 +994,8 @@ internal sealed partial class EtwMonitor : IDisposable
                     parent.Children.Add(p);
             }
             var where = addr + ":" + port;
+            if (p.VisitAt != default)
+                SentAfterVisit(p, where, size);
             // An answer on a connection someone else opened: a server, or a peer-to-peer program. After it read your files
             // they may be the answer, so it counts for a leak like anything else sent.
             var served = p.Inbound.ContainsKey(where);
@@ -1267,6 +1284,64 @@ internal sealed partial class EtwMonitor : IDisposable
                 ? T("Нищо: преди голямо обновяване Windows преглежда всички дискове за програми, които няма да работят след него.")
                 : T("Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново."),
             Key = $"{(bait ? "bait" : "guard")}|{p.KeyProgram}|{folder.Path.ToLowerInvariant()}",
+            Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+        });
+    }
+
+    // What Windows itself keeps in a folder about how it looks.
+    private static bool OfTheFolder(string path) =>
+        Path.GetFileName(path).ToLowerInvariant() is "desktop.ini" or "thumbs.db";
+
+    /// <summary>Explorer sends a few KB a day. More, soon after it read files in a guarded folder, may be these files.</summary>
+    internal const long ExplorerYellow = 30 * 1024, ExplorerRed = 100 * 1024;
+    internal static readonly TimeSpan AfterVisit = TimeSpan.FromMinutes(30);
+
+    /// <summary>An allowed program read a file in a guarded folder.</summary>
+    internal void Visited(Proc p, string path, string folder)
+    {
+        lock (gate)
+        {
+            Visits.Count(folder, p.Image, path, DateTime.Now);
+            // The others that read for a living send by nature (sync, antivirus); any other program is followed as always.
+            if (!p.Name.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) || !p.Genuine)
+                return;
+            FlushUdp(); // sent before this read
+            if (DateTime.Now - p.VisitAt > AfterVisit)
+            {
+                p.VisitFiles.Clear();
+                p.VisitSent.Clear();
+                p.VisitTold = null;
+            }
+            p.VisitAt = DateTime.Now;
+            if (p.VisitFiles.Count < 5000)
+                p.VisitFiles.Add(path);
+            p.VisitFolder = folder;
+        }
+    }
+
+    private void SentAfterVisit(Proc p, string where, int size)
+    {
+        if (DateTime.Now - p.VisitAt > AfterVisit)
+        {
+            p.VisitAt = default;
+            return;
+        }
+        if (p.VisitSent.Count < 200 || p.VisitSent.ContainsKey(where))
+            p.VisitSent[where] = p.VisitSent.GetValueOrDefault(where) + size;
+        var sent = p.VisitSent.Values.Sum();
+        Severity? now = sent >= ExplorerRed ? Severity.Red : sent >= ExplorerYellow ? Severity.Yellow : null;
+        if (now is not { } severity || p.VisitTold >= severity)
+            return;
+        p.VisitTold = severity;
+        var most = p.VisitSent.MaxBy(s => s.Value);
+        bus.Raise(new Signal
+        {
+            Kind = "guard", Severity = severity,
+            Title = T("Explorer изпрати данни, след като чете в защитена папка"),
+            What = T($"През explorer.exe са прочетени {p.VisitFiles.Count} файла от {People.Short(p.VisitFolder)}. До половин час след това той изпрати {Rules.Kb(sent)} в интернет, най-много към {Names.Label(most.Key)}."),
+            Why = T("Обикновено Explorer изпраща само по няколко KB на ден. Вредна добавка вътре в него изглежда точно като теб, затова папката не може да я спре."),
+            Todo = T("Ако в момента качваш файлове през Explorer (облак, мрежово място), няма проблем. Ако не, изключи интернета и провери компютъра с антивирусната си програма."),
+            Key = $"guard-sent|{p.VisitFolder.ToLowerInvariant()}|{severity}", // a yellow one must not hold back the red
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
         });
     }

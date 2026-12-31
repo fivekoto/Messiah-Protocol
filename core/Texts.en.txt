@@ -545,6 +545,16 @@ file:
 още работи
 still running
 
+# --- core/EtwMonitor.cs: Explorer in a guarded folder
+Explorer изпрати данни, след като чете в защитена папка
+Explorer sent data after reading in a guarded folder
+През explorer.exe са прочетени {0} файла от {1}. До половин час след това той изпрати {2} в интернет, най-много към {3}.
+{0} files in {1} were read through explorer.exe. Within half an hour it sent {2} to the internet, most of it to {3}.
+Обикновено Explorer изпраща само по няколко KB на ден. Вредна добавка вътре в него изглежда точно като теб, затова папката не може да я спре.
+Explorer usually sends only a few KB a day. A harmful add-on inside it looks exactly like you, so the folder cannot stop it.
+Ако в момента качваш файлове през Explorer (облак, мрежово място), няма проблем. Ако не, изключи интернета и провери компютъра с антивирусната си програма.
+If you are uploading files through Explorer right now (cloud, network place), all is well. If not, turn off the internet and scan the computer with your antivirus.
+
 # --- core/FileCheck.cs
 Това не прилича на ключ.
 This does not look like a key.

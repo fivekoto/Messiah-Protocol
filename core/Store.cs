@@ -44,6 +44,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS filechecks(
               sha TEXT PRIMARY KEY, checked TEXT NOT NULL, known INTEGER NOT NULL, bad INTEGER NOT NULL, odd INTEGER NOT NULL,
               engines INTEGER NOT NULL, name TEXT);
+            CREATE TABLE IF NOT EXISTS visits(
+              day TEXT NOT NULL, folder TEXT NOT NULL, image TEXT NOT NULL, files INTEGER NOT NULL, last TEXT NOT NULL,
+              PRIMARY KEY(day, folder, image)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS fileprints(
               path TEXT PRIMARY KEY, sha TEXT NOT NULL, size INTEGER NOT NULL, written TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS traffic(
@@ -315,6 +318,27 @@ internal sealed class Store : IDisposable
             ("$f", from.ToString("yyyy-MM-dd")), ("$t", today.ToString("yyyy-MM-dd")))
             .Select(r => ((string)r["program"]!, (string)r["image"]!, (string)r["what"]!, (long)r["times"]!, (long)r["today"]!)).ToList();
 
+    /// <summary>What allowed programs read in guarded folders (see GuardVisits).</summary>
+    public void AddVisits(DateTime day, IReadOnlyCollection<(string Folder, string Image, long Files, DateTime Last)> rows)
+    {
+        if (rows.Count == 0)
+            return;
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+                Exec("INSERT INTO visits(day, folder, image, files, last) VALUES($d, $f, $i, $n, $l) " +
+                     "ON CONFLICT(day, folder, image) DO UPDATE SET files=files+excluded.files, last=excluded.last",
+                    ("$d", day.ToString("yyyy-MM-dd")), ("$f", r.Folder), ("$i", r.Image), ("$n", r.Files), ("$l", r.Last.ToString("O")));
+            tx.Commit();
+        }
+    }
+
+    public List<(string Folder, string Image, long Today, long Files, string Last)> Visits(DateTime from, DateTime today) =>
+        Rows("SELECT folder, image, SUM(CASE WHEN day = $t THEN files ELSE 0 END) AS today, SUM(files) AS files, MAX(last) AS last FROM visits " +
+             "WHERE day >= $f GROUP BY 1, 2 ORDER BY last DESC", ("$f", from.ToString("yyyy-MM-dd")), ("$t", today.ToString("yyyy-MM-dd")))
+            .Select(r => ((string)r["folder"]!, (string)r["image"]!, (long)r["today"]!, (long)r["files"]!, (string)r["last"]!)).ToList();
+
     /// <summary>What AI tools did (see AiWork). "last" is a time, so the later one stays; the rest is added up.</summary>
     public void AddAi(DateTime day, IReadOnlyCollection<(string Tool, string Kind, string Place, long N)> rows, IReadOnlyDictionary<string, long>? last = null)
     {
@@ -395,6 +419,7 @@ internal sealed class Store : IDisposable
             Delete("DELETE FROM talks WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM sites WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM aiwork WHERE day < $t", now.AddDays(-AiWork.KeepDays).ToString("yyyy-MM-dd"));
+            Delete("DELETE FROM visits WHERE day < $t", now.AddDays(-GuardVisits.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM asks WHERE day < $t", now.AddDays(-Messiah.Core.Asks.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM fileprints WHERE sha NOT IN (SELECT sha FROM filechecks WHERE checked >= $t)", now.AddDays(-90).ToString("O"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
