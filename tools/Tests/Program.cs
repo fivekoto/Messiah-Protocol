@@ -916,6 +916,13 @@ try
         Check("the colour says how urgent", Colour(2, "camera") == "now" && Colour(1, "camera") == "info" && Colour(1, "autorun") == "later");
     }
 
+    // --- Leaked passwords: only five characters may go out ---
+    bool Refuses(Action a) { try { a(); return false; } catch (Exception x) when (x is ArgumentException or InvalidDataException) { return true; } }
+    Check("five characters are asked for", Leaked.Address("5BAA6").EndsWith("/range/5BAA6"));
+    Check("a whole fingerprint, a word or a path is refused", new[] { "", "5BAA", "5BAA61", "5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8", "secret", "../..", "5baa6", "5BAA6\n" }.All(s => Refuses(() => Leaked.Address(s))));
+    Check("a list is read", Leaked.Rows("0018A45C4D1DEF81644B54AB7F969B88D65:3\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:0\r\n").Length == 2);
+    Check("a page that is not a list is not 'not found'", Refuses(() => Leaked.Rows("")) && Refuses(() => Leaked.Rows("<html>sign in to the hotel's Wi-Fi</html>")));
+
     // --- "This is normal" for programs that run scripts ---
     string Id(string command, string image = @"C:\Py\python.exe") => ScriptId.Key(image, command, 1, default);
     Check("another script is another thing", Id(@"python.exe C:\a\one.py") != Id(@"python.exe C:\a\two.py"));

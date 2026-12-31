@@ -1127,13 +1127,13 @@ function openSetting(x) {
 
 async function viewSettings(box, opts) {
   const tab = opts.tab || "notify";
-  const tabs = ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"];
-  const pics = { notify: "bell", rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", files: "fileText", update: "download", language: "globe", about: "info" };
+  const tabs = ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "leaked", "update", "language", "about"];
+  const pics = { notify: "bell", rules: "list", guards: "folderLock", normal: "check", measures: "ban", advisor: "sparkle", files: "fileText", leaked: "key", update: "download", language: "globe", about: "info" };
   box.append(el("div", { class: "tabs" }, tabs.map(x =>
     el("button", { class: "chip" + (x === tab ? " on" : ""), onclick: () => show("settings", { tab: x }) }, icon(pics[x]), t("settings." + x)))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
-  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
+  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, leaked: tabLeaked, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
 }
 
 async function tabNotify(box) {
@@ -1436,6 +1436,41 @@ async function tabFiles(box) {
       } })));
 }
 
+/// How many times a password is in known leaks. Only the first five characters of its fingerprint go to `ask`;
+/// what comes back is compared here, in the page.
+async function leakedTimes(password, ask) {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(password)));
+  const print = [...bytes].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const row = (await ask(print.slice(0, 5))).find(r => r.startsWith(print.slice(5) + ":"));
+  return row ? Number(row.split(":")[1]) : 0;
+}
+
+async function tabLeaked(box) {
+  const word = el("input", { type: "password", placeholder: t("leaked.hint"), "aria-label": t("leaked.hint"), autocomplete: "off", spellcheck: "false", maxlength: "200" });
+  const answer = el("div", { class: "leak-answer", role: "status" });
+  let round = 0;
+  const check = async () => {
+    const typed = word.value, mine = ++round;
+    word.value = ""; // it is needed no longer than the check itself
+    if (!typed) return;
+    answer.replaceChildren(el("p", { class: "muted", text: t("leaked.checking") }));
+    try {
+      const n = await leakedTimes(typed, start => call("app.leaked", { start }));
+      if (mine !== round) return;
+      answer.replaceChildren(
+        el("p", { class: n ? "bad" : "good", text: n ? t(n === 1 ? "leaked.found1" : "leaked.found", { n: n.toLocaleString(lang) }) : t("leaked.none") }),
+        el("p", { class: "muted", text: t(n ? "leaked.foundDo" : "leaked.noneDo") }));
+    } catch (e) { if (mine === round) answer.replaceChildren(el("p", { class: "bad", text: e.message })); }
+  };
+  const page = (text, args) => native ? el("button", { class: "btn quiet", text: t(text), onclick: () => call("app.openLeakPage", args).catch(fail) }) : null;
+  box.append(el("p", { class: "help", text: t("leaked.help") }),
+    el("form", { class: "row wrap steps", onsubmit: e => { e.preventDefault(); check(); } }, word, el("button", { class: "btn primary", type: "submit", text: t("leaked.check") })),
+    answer,
+    el("ul", { class: "plain" }, ["leaked.p1", "leaked.p2", "leaked.p3"].map(k => el("li", { text: "• " + t(k) }))),
+    el("h2", { text: t("leaked.mail") }), el("p", { class: "help", text: t("leaked.mailHelp") }),
+    el("div", { class: "row wrap" }, page("leaked.mailOpen", {}), page("leaked.mailAlert", { alert: true })));
+}
+
 /// Opens a page of the service in your browser; only the real window can.
 function siteButton(text, args) {
   return native ? el("button", { class: "btn quiet", text: t(text), onclick: () => call("app.openFileCheckPage", args) }) : null;
@@ -1662,7 +1697,7 @@ const Check = {
     await this.go("status, then signals", () => Promise.all([show("status"), show("signals")]));
     need("the start page came along", pages.length === 1 && !document.querySelector(".live-stage"));
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
-    for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) {
+    for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "leaked", "update", "language", "about"]) {
       await this.go("settings " + tab, () => show("settings", { tab }));
       if (tab === "guards") need("what was read in the guarded folder is not shown", /explorer\.exe/.test(document.querySelector(".visits li")?.textContent));
       if (tab === "guards") {
@@ -1673,6 +1708,11 @@ const Check = {
       if (tab === "notify") need("the three levels are not explained", document.querySelectorAll(".levels li").length === 3);
       if (tab === "files") need("no three steps to the key", document.querySelectorAll(".steps li").length === 3);
     }
+    const sent = [], list = async start => { sent.push(start); return ["0018A45C4D1DEF81644B54AB7F969B88D65:3", "1E4C9B93F3F0682250B6CF8331B7EE68FD8:42"]; };
+    need("a leaked password is not found", await leakedTimes("password", list) === 42);
+    need("another password is found", await leakedTimes("парола със смисъл", list) === 0);
+    need("more than five characters go out", sent.length === 2 && sent[0] === "5BAA6" && sent[1].length === 5);
+    need("a made-up row counts", await leakedTimes("password", async () => ["1E4C9B93F3F0682250B6CF8331B7EE68FD8:0"]) === 0);
     const holder = el("div"), check = checkFileButton("C:\\Test\\python.exe", holder);
     check.click();
     for (let i = 0; i < 60 && !holder.querySelector(".steps"); i++) await new Promise(r => setTimeout(r, 50));
@@ -1849,6 +1889,7 @@ const Demo = {
         { key: "sweep|c:\\windows\\system32\\sihost.exe|Работен плот", since: this.ago(500), how: "user", title: "sihost.exe претърсва лични файлове" }],
       measures: () => [{ id: 1, ts: this.ago(25), kind: "block", target: "C:\\Tools\\sync.exe", detail: "sync.exe", active: 1 }],
       "app.settings": () => ({ lang }),
+      "app.leaked": () => ["1E4C9B93F3F0682250B6CF8331B7EE68FD8:52373976"],
       "update.state": () => ({ current: "2.0.0", checkOn: true, signed: true, lastCheck: this.ago(90), phase: "idle", percent: 0, error: null,
         available: { version: "2.1.0", published: this.ago(600), size: 83000000, notes: ["- Faster start", "- Fewer false alarms from file dialogs"].join("\n"), page: null } }),
       "filecheck.state": () => ({ hasKey: true, today: 3 }), "filecheck.setKey": () => ({ hasKey: !!a.key, today: 0 }),

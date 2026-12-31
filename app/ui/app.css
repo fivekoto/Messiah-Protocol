@@ -695,3 +695,4 @@ button.sort.on { color: var(--ink); }
 .levels li { display: grid; grid-template-columns: 10px minmax(0, 210px) minmax(0, 1fr); gap: 10px; align-items: baseline; }
 .levels .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); } .levels .dot.now { background: var(--red); } .levels .dot.later { background: var(--yellow); }
 @media (max-width: 760px) { .levels li { grid-template-columns: 10px 1fr; } .levels li .muted { grid-column: 2; } }
+form.steps { display: flex; padding: 0; } .leak-answer { min-height: 66px; } .leak-answer .good { color: var(--accent); } .leak-answer .good, .leak-answer .bad { font-weight: 600; }
