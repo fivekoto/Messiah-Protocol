@@ -3,7 +3,7 @@ namespace Messiah;
 /// <summary>Used by the window: which notification to show next, and which signals wait to be shown together.</summary>
 internal sealed class Popups
 {
-    internal sealed record Item(long Id, long Severity, string When, string Title, string What, string Kind = "");
+    internal sealed record Item(long Id, long Severity, string When, string Title, string What, string Kind = "", string Process = "", string Image = "");
 
     /// <summary>Top: the one it opens. Count: how many it stands for.</summary>
     internal sealed record Popup(Item Top, int Count);

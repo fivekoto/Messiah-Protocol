@@ -903,16 +903,17 @@ try
         popups.Next(Of((7, 1, "later")), 400 * Min); popups.Next(Of((8, 1, "later")), 401 * Min); popups.Clear();
         Check("what you have seen in the window does not pop up later", popups.Next(Of(), 500 * Min) == null);
 
-        (string Title, string Text) Say(int n, long severity, string kind, bool en = false, string title = "app.exe направи нещо", string what = "Първи ред.\nВтори ред.") =>
-            PopupWords.Words(new(new(1, severity, "now", title, what, kind), n), en);
-        Check("a red one: now, with what happened", Say(1, 2, "leak") is ("Погледни сега", "app.exe направи нещо\nПърви ред."));
-        Check("a yellow one: when you can", Say(1, 1, "autorun") is { Title: "Погледни, когато можеш" } y && y.Text.Contains("Не е спешно") && y.Text.StartsWith("app.exe"));
-        Check("the camera: just so you know", Say(1, 1, "camera").Title == "Само за сведение" && Say(1, 2, "camera").Title == "Погледни сега");
-        Check("several", Say(3, 1, "dns").Text.StartsWith("3 нови сигнала.") && Say(2, 2, "leak").Text.EndsWith("И още 1 сигнал.") && Say(4, 2, "leak", true).Text.EndsWith("And 3 more signals."));
-        Check("the English one has no Bulgarian", new[] { "leak", "camera", "dns" }.All(k => new[] { 1, 2, 5 }.All(n => new[] { 1L, 2L }.All(s =>
-            Say(n, s, k, true, "app.exe did something", "First line.") is var w && !(w.Title + w.Text).Any(c => c is >= 'А' and <= 'я')))));
-        Check("never longer than Windows shows", new[] { "leak", "camera", "dns" }.All(k => new[] { 1, 2, 99 }.All(n => new[] { 1L, 2L }.All(s => new[] { true, false }.All(en =>
-            Say(n, s, k, en, new string('x', 400), new string('y', 900)) is var w && w.Title.Length <= 63 && w.Text.Length <= 255)))));
+        (string Title, string Line, string By, string More) Say(string what, string process = "find.exe", int n = 1, bool en = false, string title = "find.exe влезе в защитена папка") =>
+            PopupWords.Words(new(new(1, 2, "now", title, what, "guard", process), n), en);
+        Check("who, what, and who is behind it", Say("explorer.exe → claude.exe → bash.exe → find.exe отвори D:\\Work\\a. Процесът е спрян.\nОще.") is ("find.exe влезе в защитена папка", "Отвори D:\\Work\\a. Процесът е спрян.", "пуснат от claude.exe", ""));
+        Check("started by you: nobody is behind it", Say("svchost.exe → explorer.exe → find.exe opened x", en: true) is ("find.exe влезе в защитена папка", "Opened x", "", ""));
+        Check("without a chain", Say("messiah.test вече води към 127.0.0.1.", "").Line == "Messiah.test вече води към 127.0.0.1." && Say("", "").Line == "");
+        Check("the program is named once", Say(@"C:\Program Files\Some App\find.exe включи микрофона.").Line == "Включи микрофона." && Say(@"Програма извън Program Files (C:\a\find.exe ) пусна x").Line.StartsWith("Програма") &&
+            Say("find.exe и програмите, пуснати от него, отвориха 2 твои файла.").Line == "Отвориха 2 твои файла.");
+        Check("several", Say("x", n: 3).More == "и още 2" && Say("a.exe → find.exe x", n: 3, en: true) is { More: "and 2 more", By: "started by a.exe" });
+        Check("never long", Say(new string('y', 900), title: new string('x', 400)) is var w && w.Title.Length <= 120 && w.Line.Length <= 160);
+        string Colour(long severity, string kind) => PopupWords.Level(new(1, severity, "now", "", "", kind));
+        Check("the colour says how urgent", Colour(2, "camera") == "now" && Colour(1, "camera") == "info" && Colour(1, "autorun") == "later");
     }
 
     // --- "This is normal" for programs that run scripts ---

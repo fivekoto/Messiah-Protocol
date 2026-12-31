@@ -56,7 +56,9 @@ internal sealed class MainForm : Form
         tray.Text = "Messiah";
         tray.Visible = true;
         tray.DoubleClick += (_, _) => ShowWindow();
-        tray.BalloonTipClicked += (_, _) =>
+        openNotified = OpenNotified;
+        tray.BalloonTipClicked += (_, _) => OpenNotified();
+        void OpenNotified()
         {
             if (balloonUpdate && web?.CoreWebView2 != null)
                 Push(new JsonObject { ["type"] = "openUpdate" });
@@ -67,7 +69,7 @@ internal sealed class MainForm : Form
             else if (balloonSignal > 0)
                 openWhenReady = balloonSignal; // the screens ask for it once they are loaded
             ShowWindow();
-        };
+        }
         BuildTrayMenu();
 
         poll.Tick += async (_, _) => await Poll();
@@ -307,6 +309,11 @@ internal sealed class MainForm : Form
                     : args["join"]?.GetValue<bool>() == true ? "join-us" : "my-apikey";
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.virustotal.com/gui/" + page) { UseShellExecute = true });
                 return true;
+            case "app.sampleNotice":
+                balloonSignal = 0;
+                balloonUpdate = false;
+                Notify(new("later", T("editor.exe влезе в защитена папка", "editor.exe entered a guarded folder"), T("Отвори договор.pdf. Това е само пример.", "Opened contract.pdf. This is only an example."), "", "", null), "");
+                return true;
             case "app.icon":
                 return IconOf(args["path"]?.GetValue<string>() ?? "");
             case "app.showInFolder":
@@ -322,18 +329,23 @@ internal sealed class MainForm : Form
     /// <summary>A program's own icon, for the start page. Only programs on this computer's own drives are opened.</summary>
     private static string? IconOf(string path)
     {
+        using var picture = PictureOf(path);
+        if (picture == null)
+            return null;
+        using var png = new MemoryStream();
+        picture.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+        return "data:image/png;base64," + Convert.ToBase64String(png.ToArray());
+    }
+
+    private static Bitmap? PictureOf(string path)
+    {
         if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.Length < 4 || path[1] != ':' ||
             new DriveInfo(path[..1]).DriveType != DriveType.Fixed || !File.Exists(path))
             return null;
         try
         {
             using var icon = Icon.ExtractIcon(path, 0, 48);
-            if (icon == null)
-                return null;
-            using var picture = icon.ToBitmap();
-            using var png = new MemoryStream();
-            picture.Save(png, System.Drawing.Imaging.ImageFormat.Png);
-            return "data:image/png;base64," + Convert.ToBase64String(png.ToArray());
+            return icon?.ToBitmap();
         }
         catch { return null; } // no icon, or no right to read it: the page draws its own
     }
@@ -375,8 +387,8 @@ internal sealed class MainForm : Form
         {
             updateShown = newVersion;
             balloonUpdate = true;
-            tray.ShowBalloonTip(10000, T($"Нова версия на Messiah: {newVersion}", $"New version of Messiah: {newVersion}"),
-                T("Натисни, за да видиш какво е новото и да я инсталираш.", "Click to see what is new and install it."), ToolTipIcon.Info);
+            Notify(new("info", T($"Нова версия на Messiah: {newVersion}", $"New version of Messiah: {newVersion}"),
+                T("Натисни, за да видиш какво е новото и да я инсталираш.", "Click to see what is new and install it."), "", "", null), "");
             Push(new JsonObject { ["type"] = "changed" }); // an open window shows it too
         }
         var red = s["red"]!.GetValue<long>();
@@ -404,14 +416,35 @@ internal sealed class MainForm : Form
             Push(new JsonObject { ["type"] = "changed" });
             foreach (var x in fresh["data"] as JsonArray ?? new JsonArray())
                 items.Add(new(x!["id"]!.GetValue<long>(), x["severity"]!.GetValue<long>(), x["popup"]?.GetValue<string>() ?? "now",
-                    x["title"]!.GetValue<string>(), x["what"]?.GetValue<string>() ?? "", x["kind"]?.GetValue<string>() ?? ""));
+                    x["title"]!.GetValue<string>(), x["what"]?.GetValue<string>() ?? "", x["kind"]?.GetValue<string>() ?? "",
+                    x["process"]?.GetValue<string>() ?? "", x["image"]?.GetValue<string>() ?? ""));
         }
         if (popups.Next(items, Environment.TickCount64) is not { } popup)
             return;
         balloonSignal = popup.Top.Id;
         balloonUpdate = false;
-        var (title, text) = PopupWords.Words(popup, Speech.Language == "en");
-        tray.ShowBalloonTip(10000, title, text, PopupWords.Level(popup.Top) == "now" ? ToolTipIcon.Warning : ToolTipIcon.Info);
+        var (title, line, by, more) = PopupWords.Words(popup, Speech.Language == "en");
+        Notify(new(PopupWords.Level(popup.Top), title, line, by, more, null), popup.Top.Image);
+    }
+
+    private Notice? notice;
+    private readonly Action openNotified;
+
+    /// <summary>Messiah's own, silent. Over a full screen game or film it is left to Windows, which keeps it for later.</summary>
+    private void Notify(Notice.Content what, string image)
+    {
+        if (Notice.ScreenTaken)
+        {
+            tray.ShowBalloonTip(10000, Cut(what.Title, 62), Cut(what.Line.Length > 0 ? what.Line : what.Title, 250), ToolTipIcon.None);
+            return;
+        }
+        notice?.Close();
+        var picture = PictureOf(image);
+        using var own = picture == null ? MakeIcon(what.Level switch { "now" => "red", "later" => "yellow", _ => "ok" }) : null;
+        var shown = new Notice(what with { Picture = picture ?? own!.ToBitmap() }, openNotified);
+        shown.FormClosed += (_, _) => { if (notice == shown) notice = null; };
+        notice = shown;
+        shown.Show();
     }
 
     /// <summary>
