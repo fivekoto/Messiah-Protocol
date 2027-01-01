@@ -1966,3 +1966,7 @@ Stopped. Press again to go on from where it stopped.
 Choose a model
 Модели
 Models
+Чете фактите
+Reading the facts
+Моделът спря, докато отговаряше.
+The model stopped while it was answering.

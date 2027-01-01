@@ -192,12 +192,12 @@ internal sealed class Advisor
 
     // --- Asking -------------------------------------------------------------------------------------------------------
 
-    public async Task<JsonObject> Ask(string question, JsonObject? about, Action<string> progress)
+    public async Task<JsonObject> Ask(string question, JsonObject? about, Action<string> progress, Action<JsonObject> live)
     {
         if (Mode == "off" || LocalUrl.Length == 0 && ModelFile.Length == 0)
             throw new InvalidOperationException(Say("Помощникът е изключен. Включи го в Настройки → Помощник."));
         if (ModelFile.Length > 0)
-            return await AskOwn(question, about, progress);
+            return await AskOwn(question, about, progress, live);
         if (!IsLocal(LocalUrl))
             throw new InvalidOperationException(Say("Адресът не е на този компютър или в домашната мрежа."));
         if (Chat.Elsewhere(LocalModel))
@@ -219,7 +219,7 @@ internal sealed class Advisor
     private readonly Engine engine = new(() => Models.RunnerExe, TimeSpan.FromMinutes(5));
     private CancellationTokenSource? loading;
 
-    private async Task<JsonObject> AskOwn(string question, JsonObject? about, Action<string> progress)
+    private async Task<JsonObject> AskOwn(string question, JsonObject? about, Action<string> progress, Action<JsonObject> live)
     {
         var file = ModelFile;
         var name = Path.GetFileNameWithoutExtension(file);
@@ -237,16 +237,34 @@ internal sealed class Advisor
         using var stop = loading = new CancellationTokenSource();
         try
         {
-            using var use = await engine.Ready(file, () => progress(Say("Зарежда модела")), stop.Token);
-            return Shown(await chat.Ask(use.Url + "/chat/completions", name, question, about, Speech.Language, progress, use.Key));
+            System.Diagnostics.Stopwatch? clock = null;
+            using var use = await engine.Ready(file, () =>
+            {
+                clock = System.Diagnostics.Stopwatch.StartNew();
+                progress(Say("Зарежда модела"));
+                // How long it took last time; the first time nobody knows.
+                live(new JsonObject { ["kind"] = "load", ["seconds"] = cfg["loadFile"]?.ToString() == file ? (double?)cfg["loadSeconds"] ?? 0 : 0 });
+            }, stop.Token);
+            if (clock != null)
+            {
+                cfg["loadFile"] = file;
+                cfg["loadSeconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
+                try { Save(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                progress(Say("Чете фактите"));
+            }
+            return Shown(await chat.Ask(use.Url + "/chat/completions", name, question, about, Speech.Language, progress, use.Key,
+                l => live(new JsonObject { ["kind"] = l.Kind, ["part"] = l.Part, ["text"] = l.Text })));
         }
         catch (OperationCanceledException) { throw new InvalidOperationException(Say("Спряно.")); }
         catch (InvalidOperationException ex) { throw new InvalidOperationException(Lang.Pick(ex.Message, Speech.Language)); }
         finally { loading = null; }
     }
 
-    /// <summary>Frees the memory at once, without waiting for the five minutes.</summary>
-    public void LetGo() => engine.LetGo();
+    /// <summary>What is in memory now and when it goes by itself.</summary>
+    public JsonObject InMemory() => new() { ["name"] = engine.Loaded is { } f ? Path.GetFileNameWithoutExtension(f) : "", ["left"] = engine.Left, ["of"] = 300, ["took"] = engine.Took };
+
+    /// <summary>Frees the memory at once, without waiting for the five minutes. False while an answer is being written.</summary>
+    public Task<bool> LetGo() => Task.Run(() => { engine.LetGo(); return engine.Loaded == null; });
 
     /// <summary>One download at a time. It goes on while you look at something else.</summary>
     private sealed class Fetch
@@ -265,13 +283,13 @@ internal sealed class Advisor
     {
         var running = Chat.Find();
         var (here, room) = await Task.Run(() => (Models.Here(), Room.Now()));
-        var best = Models.Best(room);
+        var best = Models.Best(room, Speech.Language);
         return new JsonObject
         {
             ["here"] = new JsonArray(here.Select(m => (JsonNode)new JsonObject { ["file"] = m.Path, ["name"] = m.Name, ["size"] = m.Size, ["big"] = room.Card > 0 && Models.Needs(m.Size) > room.Card }).ToArray()),
             ["running"] = new JsonArray((await running).Select(f => (JsonNode)new JsonObject { ["url"] = f.Url, ["program"] = f.Program, ["model"] = f.Model, ["name"] = Chat.NameOf(f.Model, null) }).ToArray()),
-            ["offers"] = new JsonArray(Models.Offers.Where(o => here.All(m => !Path.GetFileName(m.Path).Equals(o.File, StringComparison.OrdinalIgnoreCase)))
-                .Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size, ["best"] = o == best, ["folder"] = Models.FolderFor(o.Size) }).ToArray()),
+            ["offers"] = new JsonArray(Models.Carried(room).Where(o => here.All(m => !Path.GetFileName(m.Path).Equals(o.File, StringComparison.OrdinalIgnoreCase)))
+                .Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size, ["maker"] = o.Maker, ["best"] = o == best, ["folder"] = Models.FolderFor(o.Size) }).ToArray()),
             ["weak"] = best == null, ["card"] = room.Card, ["cardName"] = room.CardName, ["ram"] = room.Ram,
             ["runner"] = File.Exists(Models.RunnerExe) ? 0 : Models.Runner.Size,
             ["chosen"] = ModelFile, ["fetch"] = State(),

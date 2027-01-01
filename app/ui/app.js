@@ -63,6 +63,8 @@ if (native) {
       }
     } else if (msg.type === "step") {
       talkStep(msg.what);
+    } else if (msg.type === "live") {
+      talkLive(msg.live);
     } else if (msg.type === "changed") {
       refresh(true);
     } else if (msg.type === "open") {
@@ -841,11 +843,66 @@ async function askModel(text, about, title) {
   catch (e) { said = { who: "bad", text: e.message }; }
   if (!talk.items.includes(mine)) return; // a new conversation was started meanwhile
   talk.items.splice(talk.items.indexOf(mine) + 1, 0, said);
-  if (run === talk.run) { talk.busy = false; talk.step = ""; }
+  if (run === talk.run) { talk.busy = false; talk.step = ""; talk.live = null; clearInterval(talk.timer); }
   drawTalk();
 }
 
-function talkStep(what) { if (!talk.busy) return; talk.step = what; const now = talk.box && talk.box.querySelector(".thinking span"); if (now) now.textContent = what + "…"; }
+// The bar: loading (by how long it took last time), reading (the model tells how far), then the text itself as it is written.
+function talkLive(x) {
+  if (!talk.busy) return;
+  clearInterval(talk.timer);
+  talk.live = x;
+  if (x.kind === "load") { const from = Date.now(); talk.timer = setInterval(() => { x.gone = (Date.now() - from) / 1000; drawLive(); }, 250); }
+  drawLive();
+}
+
+function drawLive() {
+  const at = talk.box && talk.box.isConnected && talk.box.querySelector(".thinking"), x = talk.live;
+  if (!at || !x) return;
+  const bar = at.querySelector(".lock-bar"), say = at.querySelector("span"), text = talk.box.querySelector(".coming");
+  const part = x.kind === "load" ? (x.seconds ? Math.min(0.95, (x.gone || 0) / x.seconds) : -1) : x.kind === "read" ? x.part : -1;
+  bar.hidden = false;
+  bar.classList.toggle("looking", part < 0);
+  bar.firstChild.style.width = part < 0 ? "" : Math.round(100 * part) + "%";
+  say.textContent = x.kind === "load" ? t(x.seconds ? "live.load" : "live.loadFirst", { s: Math.round(x.gone || 0), all: Math.round(x.seconds || 0) })
+    : x.kind === "read" ? t("live.read", { p: Math.round(100 * x.part) }) : t("live.write", { n: x.text.split(/\s+/).length });
+  if (x.kind === "write") { text.textContent = x.text.replace(/\*\*/g, ""); const d = document.getElementById("drawer"); if (d.scrollHeight - d.scrollTop - d.clientHeight < 160) d.scrollTop = d.scrollHeight; }
+}
+
+// The model in memory: how long it stays, and a button to free it now.
+async function drawMemory(box) {
+  clearInterval(box.timer);
+  let m;
+  const ask = async () => { try { m = await call("ai.memory"); } catch { m = null; } };
+  await ask();
+  const empty = () => { clearInterval(box.timer); box.replaceChildren(); };
+  if (!m || !m.name || talk.busy && box.closest(".ask-me")) return empty();
+  const say = el("span"), bar = el("i"), free = el("button", { class: "live-link", text: t("model.free") });
+  let end = Date.now() + 1000 * m.left;
+  const draw = async () => {
+    if (!box.isConnected) return clearInterval(box.timer);
+    const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+    say.textContent = t("live.stays", { m: m.name, left: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") });
+    bar.style.width = 100 * left / m.of + "%";
+    if (left) return;
+    clearInterval(box.timer);
+    const took = m.took;
+    await ask();
+    if (m && m.name) { end = Date.now() + 1000 * Math.max(2, m.left); box.timer = setInterval(draw, 1000); } else freed(took);
+  };
+  const freed = took => { clearInterval(box.timer); box.replaceChildren(el("span", { text: "✓ " + (took > 2e8 ? t("live.freed", { size: kb(took) }) : t("live.freedBare")) })); };
+  free.onclick = async () => {
+    clearInterval(box.timer);
+    free.remove(); say.textContent = t("live.freeing"); bar.parentNode.classList.add("looking");
+    try { if (await call("ai.letGo")) freed(m.took); else drawMemory(box); } catch (e) { fail(e); drawMemory(box); }
+  };
+  box.replaceChildren(el("div", { class: "row wrap" }, say, free), el("div", { class: "lock-bar" }, bar));
+  if (!m.left) return box.replaceChildren();
+  draw();
+  box.timer = setInterval(draw, 1000);
+}
+
+function talkStep(what) { if (!talk.busy) return; clearInterval(talk.timer); talk.live = null; const old = talk.box && talk.box.querySelector(".thinking .lock-bar"); if (old) { old.hidden = true; talk.box.querySelector(".coming").textContent = ""; } talk.step = what; const now = talk.box && talk.box.querySelector(".thinking span"); if (now) now.textContent = what + "…"; }
 
 function drawTalk() {
   if (!talk.box || !talk.box.isConnected) return;
@@ -855,11 +912,13 @@ function drawTalk() {
     : m.who === "bad" ? el("div", { class: "say" }, el("p", { class: "bad", text: m.text }), el("button", { class: "live-link", text: t("model.other"), onclick: () => { closeDrawer(); show("settings", { tab: "advisor" }); } }))
     : el("div", { class: "say answer" }, el("strong", { class: "by" }, icon("sparkle"), m.model), renderAdvice(m.text),
       el("details", { class: "help" }, el("summary", { text: t("ask.read", { n: m.steps.length, s: m.seconds }) }), m.steps.map(s => el("details", null, el("summary", { text: s.what }), el("pre", { class: "story", text: s.facts })))))));
-  if (talk.busy) list.append(el("p", { class: "thinking muted" }, el("i"), el("span", { text: talk.step + "…" })));
+  if (talk.busy) { list.append(el("div", { class: "say answer coming", "aria-live": "off" }), el("div", { class: "thinking muted" }, el("i"), el("span", { text: talk.step + "…" }), el("div", { class: "lock-bar", hidden: true }, el("i")))); drawLive(); }
+  const mem = talk.box.querySelector(".ask-memory");
+  if (talk.busy) { clearInterval(mem.timer); mem.replaceChildren(); } else drawMemory(mem);
   stop.hidden = !talk.busy; send.hidden = talk.busy;
   talk.box.querySelector(".ask-new").hidden = !talk.items.length;
   talk.box.querySelector(".examples").hidden = talk.items.length > 0;
-  const d = document.getElementById("drawer"), last = list.querySelector(".say:last-of-type");
+  const d = document.getElementById("drawer"), last = [...list.querySelectorAll(".say")].pop();
   // A new answer is read from its beginning; while waiting, the end is in view.
   if (talk.busy || !last) d.scrollTop = d.scrollHeight; else d.scrollTop = Math.max(0, last.offsetTop - 90);
 }
@@ -878,7 +937,7 @@ async function openAsk(text, now, about, title) {
   box.append(el("button", { class: "live-link ask-new", text: t("ask.new"), onclick: async () => { talk.items = []; talk.busy = false; await call("ai.forget").catch(() => {}); drawTalk(); field.focus(); } }),
     el("div", { class: "talk", "aria-live": "polite" }),
     el("div", { class: "examples" }, ["ask.e1", "ask.e2", "ask.e3"].map(k => el("button", { class: "live-link", text: t(k), onclick: () => go(t(k)) }))),
-    el("div", { class: "ask-bar" }, field, send, el("button", { class: "btn ask-stop", text: t("ask.stop"), onclick: () => call("ai.stop").catch(fail) }), el("p", { class: "muted small", text: t("ask.who.local") + " " + t("ai.disclaimer") })));
+    el("div", { class: "ask-bar" }, field, send, el("button", { class: "btn ask-stop", text: t("ask.stop"), onclick: () => call("ai.stop").catch(fail) }), el("div", { class: "ask-memory muted small" }), el("p", { class: "muted small", text: t("ask.who.local") + " " + t("ai.disclaimer") })));
   talk.box = box;
   if (now && text) go(text, about, title);
   else { field.value = text || ""; drawTalk(); }
@@ -921,7 +980,7 @@ async function modelPicker(box, done) {
         go: async () => { try { await call("ai.change", { mode: "local", localUrl: m.url, localModel: m.model }); done(); } catch (e) { fail(e); } } })),
       ...h.here.map(m => ({ group: "model.g.here", name: m.name + " · " + kb(m.size), file: m.file, say: t("model.s.here") + (m.big ? " " + t("model.s.big") : "") + first, act: t("model.use"), go: () => own("ai.use", { file: m.file }) })),
       ...h.offers.map(m => ({ group: "model.g.offers", name: m.name + " · " + kb(m.size) + (m.best ? " · " + t("model.best") : ""), best: m.best,
-        say: t("model.s.offer", { size: kb(m.size), folder: m.folder }) + first, act: t("model.get", { size: kb(m.size + h.runner) }), go: () => own("ai.get", { id: m.id }) }))];
+        say: t("model.a." + m.id) + " " + t("model.s.offer", { size: kb(m.size), folder: m.folder, maker: m.maker }) + first, act: t("model.get", { size: kb(m.size + h.runner) }), go: () => own("ai.get", { id: m.id }) }))];
     const pick = el("select", { "aria-label": t("model.pick") }, ["model.g.running", "model.g.here", "model.g.offers"].map(g => {
       const mine = all.map((m, i) => [m, i]).filter(([m]) => m.group === g);
       return mine.length ? el("optgroup", { label: t(g) }, mine.map(([m, i]) => el("option", { value: i, text: m.name }))) : null;
@@ -1543,8 +1602,10 @@ async function tabAdvisor(box) {
   box.append(el("div", { class: "row" }, mode("off"), mode("local")));
 
   if (cfg.mode === "local") {
-    if (cfg.ready) box.append(el("p", { class: "chosen", text: "✓ " + t("model.now", { m: cfg.name }) }), cfg.modelFile ? el("p", { class: "muted", text: t(cfg.loaded ? "model.loaded" : "model.sleeps") }) : "",
-      el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk()), cfg.loaded ? btn("quiet", "power", t("model.free"), async () => { try { await call("ai.letGo"); again(); } catch (e) { fail(e); } }) : null));
+    const memory = el("div", { class: "ask-memory muted small" });
+    if (cfg.ready) box.append(el("p", { class: "chosen", text: "✓ " + t("model.now", { m: cfg.name }) }), cfg.modelFile && !cfg.loaded ? el("p", { class: "muted", text: t("model.sleeps") }) : "", memory,
+      el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk())));
+    drawMemory(memory);
     await modelPicker(box, () => { toast(t("ai.saved")); again(); });
     const url = el("input", { type: "text", value: cfg.localUrl, placeholder: "http://127.0.0.1:1234/v1" });
     const model = el("input", { type: "text", value: cfg.localModel, placeholder: t("ai.localModelHint") });
@@ -1893,6 +1954,18 @@ const Check = {
       need("what was read is not shown", document.querySelector(".ask-me .answer pre")?.textContent.length > 1);
       await openAdvisor({ signal: 1 }, "python.exe");
       await new Promise(r => setTimeout(r, 500));
+      const seen = [];
+      drawTalk(); const waits = askModel("x"); await new Promise(r => setTimeout(r, 20));
+      const width = () => document.querySelector(".ask-me .thinking .lock-bar i").style.width;
+      talkLive({ kind: "load", seconds: 10 }); seen.push(document.querySelector(".ask-me .thinking .lock-bar").hidden === false);
+      seen.push(!document.querySelector(".ask-me .ask-memory").children.length); talkLive({ kind: "read", part: 0.4 }); seen.push(width() === "40%");
+      talkLive({ kind: "write", part: 0, text: "one two three" }); seen.push(/one two three/.test(document.querySelector(".ask-me .coming").textContent));
+      need("the bars while answering: " + seen, seen.every(Boolean));
+      await waits; await new Promise(r => setTimeout(r, 200));
+      need("no time until the memory is freed", /4:2\d/.test(document.querySelector(".ask-me .ask-memory").textContent));
+      document.querySelector(".ask-me .ask-memory .live-link").click(); await new Promise(r => setTimeout(r, 200));
+      need("freeing the memory is not told", /GB/.test(document.querySelector(".ask-me .ask-memory").textContent) && !document.querySelector(".ask-me .ask-memory .lock-bar"));
+      talk.items.pop(); talk.items.pop(); drawTalk();
       need("a button starts another conversation", document.querySelectorAll(".ask-me .answer").length === 2);
       document.querySelector(".ask-new").click();
       await new Promise(r => setTimeout(r, 100));
@@ -2155,12 +2228,13 @@ const Demo = {
       "ai.settings": () => { const x = this._ai || (this._ai = { mode: "local", localUrl: "http://127.0.0.1:5001/v1", localModel: "example-model" }); return { modelFile: "", loaded: !!x.modelFile, ...x, name: x.modelFile ? x.modelFile.split("\\").pop().replace(".gguf", "") : x.localModel, ready: x.mode === "local" }; },
       "ai.change": () => Object.assign(this._ai, a),
       "ai.home": () => ({ running: [{ url: "http://127.0.0.1:5001/v1", program: "KoboldCpp", model: "example-model", name: "example-model" }], here: [{ file: "F:\\models\\example-12b.gguf", name: "example-12b", size: 6.9e9, big: false }, { file: "F:\\models\\example-30b.gguf", name: "example-30b", size: 1.7e10, big: true }],
-        offers: [{ id: "gemma-12b", name: "Gemma 4 12B", size: 6975879296, best: true, folder: "D:\\Messiah models" }, { id: "gemma-e4b", name: "Gemma 4 E4B", size: 5154941280, best: false, folder: "D:\\Messiah models" }], weak: false, runner: 31272953, chosen: (this._ai || {}).modelFile || "", fetch: this._get || null }),
+        offers: [{ id: "gemma-12b", maker: "Google", name: "Gemma 4 12B", size: 6975879296, best: true, folder: "D:\\Messiah models" }, { id: "gemma-e4b", maker: "Google", name: "Gemma 4 E4B", size: 5154941280, best: false, folder: "D:\\Messiah models" }], weak: false, runner: 31272953, chosen: (this._ai || {}).modelFile || "", fetch: this._get || null }),
       "ai.get": () => { this._get = { name: "Gemma 4 12B", have: 0, total: 6975879296, done: false, error: "" }; return true; },
       "ai.use": () => { this._ai = { mode: "local", modelFile: a.file, localUrl: "", localModel: "" }; this._get = { name: "", have: 0, total: 0, done: true, error: "" }; return true; },
       "ai.fetch": () => { const g = this._get; if (g && !g.done) g.have = Math.min(g.total, g.have + 1.2e9); return g || null; },
       "ai.getStop": () => { Object.assign(this._get, { done: true, error: lang === "en" ? "Stopped. Press again to go on from where it stopped." : "Спряно. Натисни пак, за да продължи оттам, докъдето е стигнало." }); return true; },
-      "ai.pick": () => null, "ai.letGo": () => true,
+      "ai.pick": () => null, "ai.letGo": () => { this._free = true; return true; },
+      "ai.memory": () => this._free ? { name: "", left: 0, of: 300, took: 0 } : { name: "example-model", left: 268, of: 300, took: 8e9 },
       "ai.stop": () => true, "ai.forget": () => true,
       "ai.chat": () => ({ model: "example-model", seconds: 4, steps: [{ what: lang === "en" ? "Read signal 12" : "Прочете сигнал 12", facts: '{"program":"python.exe","sent":"2.4 MB"}' }], text: lang === "en" ? "What it is\npython.exe is the Python interpreter, started by Cursor.\n\nWhat it did\nIt read 42 personal files, among them .env with keys, and sent 2.4 MB out.\n\nIs it normal\nIt does not look normal.\n\nWhat to do\nStop it and change the keys." : "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env." }),
     }[op];

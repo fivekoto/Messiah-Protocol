@@ -16,6 +16,8 @@ namespace Messiah;
 internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func<JsonObject, Task<JsonObject>> gather)
 {
     public sealed record Step(string What, string Facts);
+    /// <summary>How far an answer is: "read" with a part from 0 to 1, or "write" with the text so far.</summary>
+    public sealed record Live(string Kind, double Part, string Text);
     public sealed record Reply(string Text, string Model, List<Step> Steps, int Seconds);
 
     private const int Rounds = 6, CallsAtOnce = 4, MostFacts = 14000, MostAnswer = 7000, MostTotal = 36000;
@@ -29,7 +31,7 @@ internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func
     public void Stop() => running?.Cancel();
 
     /// <summary>One question. <paramref name="subject"/> is a signal, a program, a period or a start-up entry it is about (its facts stay for the next questions).</summary>
-    public async Task<Reply> Ask(string url, string model, string question, JsonObject? subject, string lang, Action<string> progress, string key = "")
+    public async Task<Reply> Ask(string url, string model, string question, JsonObject? subject, string lang, Action<string> progress, string key = "", Action<Live>? live = null)
     {
         string Say(string s) => Lang.Pick(Lang.T(s), lang);
         question = question.Trim();
@@ -88,14 +90,14 @@ internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func
                 var last = round == Rounds || messages.Sum(m => m["content"]?.ToString().Length ?? 0) > MostTotal;
                 if (last && round > 0)
                     messages.Add(Message("user", lang == "en" ? "Answer now from what you have read." : Lang.Pick(Lang.T("Отговори сега по прочетеното."), lang)));
-                var (ok, status, body) = await Send(http, url, model, messages, tools && !last, lang, stop.Token);
+                var (ok, status, body) = await Send(http, url, model, messages, tools && !last, lang, stop.Token, live);
                 if (!ok && tools && round == 0)
                 {
                     // Some models and programs cannot ask further, and some have room for less: once more, simpler.
                     tools = false;
                     messages[^1] = Message("user", $"<facts>\n{Cut(facts, 6000, lang)}\n</facts>\n\n{question}");
                     messages.RemoveRange(1, messages.Count - 2);
-                    (ok, status, body) = await Send(http, url, model, messages, false, lang, stop.Token);
+                    (ok, status, body) = await Send(http, url, model, messages, false, lang, stop.Token, live);
                 }
                 if (!ok)
                     throw new InvalidOperationException(Lang.Pick(Lang.T($"Моделът върна грешка {status}: {Cut(body, 300, lang)}"), lang));
@@ -157,21 +159,29 @@ internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func
 
     private static JsonObject Message(string role, string content) => new() { ["role"] = role, ["content"] = content };
 
-    private static async Task<(bool Ok, int Status, string Body)> Send(HttpClient http, string url, string model, List<JsonObject> messages, bool tools, string lang, CancellationToken stop, bool again = false)
+    private static async Task<(bool Ok, int Status, string Body)> Send(HttpClient http, string url, string model, List<JsonObject> messages, bool tools, string lang, CancellationToken stop, Action<Live>? live, bool again = false)
     {
         string Say(string s) => Lang.Pick(Lang.T(s), lang);
         var body = new JsonObject
         {
             ["model"] = model.Length > 0 ? model : "local",
             ["messages"] = new JsonArray(messages.Select(m => m.DeepClone()).ToArray()),
-            ["temperature"] = 0.2, ["max_tokens"] = 1500, ["stream"] = false,
+            ["temperature"] = 0.2, ["max_tokens"] = 1500, ["stream"] = live != null,
         };
+        if (live != null)
+            body["return_progress"] = true;
         if (tools)
             body["tools"] = new JsonArray(Tools.Select(t => (JsonNode)t.Describe()).ToArray());
         using var late = CancellationTokenSource.CreateLinkedTokenSource(stop);
         late.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
+            if (live != null)
+            {
+                using var ask = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
+                using var flow = await http.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, late.Token);
+                return (flow.IsSuccessStatusCode, (int)flow.StatusCode, flow.IsSuccessStatusCode ? await Gathered(flow, live, late.Token) : await flow.Content.ReadAsStringAsync(late.Token));
+            }
             using var reply = await http.PostAsJsonAsync(url, body, late.Token);
             return (reply.IsSuccessStatusCode, (int)reply.StatusCode, await reply.Content.ReadAsStringAsync(late.Token));
         }
@@ -179,10 +189,60 @@ internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func
         {
             // Some programs close the line just after an answer: once more, after a moment. Asking changes nothing.
             await Task.Delay(700, stop);
-            return await Send(http, url, model, messages, tools, lang, stop, again: true);
+            return await Send(http, url, model, messages, tools, lang, stop, live, again: true);
         }
+        catch (IOException) { throw new InvalidOperationException(Say("Моделът спря, докато отговаряше.")); }
         catch (HttpRequestException) { throw new InvalidOperationException(Say("Моделът не отговаря. Пусната ли е програмата с него?")); }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new InvalidOperationException(Say("Моделът не отговори за 5 минути.")); }
+    }
+
+    /// <summary>The answer comes in small pieces: each is shown, and at the end they are one whole answer, as if it had come at once.</summary>
+    internal static async Task<string> Gathered(HttpResponseMessage flow, Action<Live> live, CancellationToken stop)
+    {
+        var text = new StringBuilder();
+        var calls = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();
+        var (model, error) = ("", (JsonNode?)null);
+        var shown = Stopwatch.StartNew();
+        using var lines = new StreamReader(await flow.Content.ReadAsStreamAsync(stop), Encoding.UTF8);
+        while (await lines.ReadLineAsync(stop) is { } line)
+        {
+            if (!line.StartsWith("data:", StringComparison.Ordinal) || line[5..].Trim() is not { Length: > 0 } piece)
+                continue;
+            if (piece == "[DONE]")
+                break;
+            JsonObject? o;
+            try { o = JsonNode.Parse(piece) as JsonObject; }
+            catch (JsonException) { continue; }
+            if (o?["error"] is { } e)
+                error = e.DeepClone();
+            if (o?["prompt_progress"] is JsonObject p && (double?)p["total"] is > 0 and var total)
+                live(new("read", Math.Clamp(((double?)p["processed"] ?? 0) / total, 0, 1), ""));
+            model = (o?["model"] as JsonValue)?.ToString() ?? model;
+            if (o?["choices"] is not JsonArray { Count: > 0 } choices || choices[0]?["delta"] is not JsonObject delta)
+                continue;
+            if (delta["content"] is JsonValue c)
+                text.Append(c.ToString());
+            foreach (var call in delta["tool_calls"] as JsonArray ?? [])
+            {
+                var at = (int?)call?["index"] ?? 0;
+                if (!calls.TryGetValue(at, out var so))
+                    so = ("", "", new StringBuilder());
+                so.Args.Append((call?["function"]?["arguments"] as JsonValue)?.ToString() ?? "");
+                calls[at] = ((call?["id"] as JsonValue)?.ToString() ?? so.Id, (call?["function"]?["name"] as JsonValue)?.ToString() ?? so.Name, so.Args);
+            }
+            // A question to the guard written as text begins like code: it is not shown.
+            if (shown.ElapsedMilliseconds > 150 && calls.Count == 0 && WithoutThinking(text.ToString()) is { Length: > 0 } now && !"<{[`".Contains(now[0]))
+            {
+                live(new("write", 0, now));
+                shown.Restart();
+            }
+        }
+        if (error != null && text.Length == 0 && calls.Count == 0)
+            return new JsonObject { ["error"] = error }.ToJsonString(Plain);
+        var said = new JsonObject { ["role"] = "assistant", ["content"] = text.ToString() };
+        if (calls.Count > 0)
+            said["tool_calls"] = new JsonArray(calls.Values.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["type"] = "function", ["function"] = new JsonObject { ["name"] = x.Name, ["arguments"] = x.Args.ToString() } }).ToArray());
+        return new JsonObject { ["model"] = model, ["choices"] = new JsonArray(new JsonObject { ["message"] = said }) }.ToJsonString(Plain);
     }
 
     // --- What the model may ask. Every one of these only reads. ---

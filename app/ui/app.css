@@ -740,7 +740,10 @@ details.help p { margin: 6px 0 0; }
 .say.answer > p { margin: 0 0 8px; }
 .say .by { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; color: var(--accent); font-size: 13.5px; overflow-wrap: anywhere; }
 .say details { margin-top: 8px; } .say pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.thinking { display: flex; align-items: center; gap: 10px; margin: 0; }
+.thinking .lock-bar { flex-basis: 100%; margin: 0; } .thinking .lock-bar i { animation: none; width: 0; height: 100%; border-radius: 4px; } .thinking .lock-bar.looking i { animation: lock-look 1.4s ease-in-out infinite alternate; }
+.coming:empty { display: none; } .coming { white-space: pre-wrap; }
+.ask-memory:empty { display: none; } .ask-memory { margin: 8px 0; } .ask-memory .row { justify-content: space-between; } .ask-memory .lock-bar { max-width: none; height: 4px; }
+.thinking { flex-wrap: wrap; display: flex; align-items: center; gap: 10px; margin: 0; }
 .thinking i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: thinking 1.2s ease-in-out infinite; }
 @keyframes thinking { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .thinking i { animation: none; } }

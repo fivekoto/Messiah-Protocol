@@ -228,8 +228,9 @@ internal sealed class CoreService : BackgroundService
         {
             // Each on its own: one that fails for lack of memory must not take the others, or the guard, with it.
             Steady.Try("memory", LookAtMemory, bus.Info);
+            Steady.Rest(stop);
             Steady.Try("config", ReloadConfig, bus.Info);
-            if (!Memory.NoneNow) // a look cut short by lack of memory could take what it missed for gone
+            if (!Memory.NoneNow) // it may have ended again: a look cut short by lack of memory could take what it missed for gone
                 foreach (var w in watchers)
                     Steady.Try(w.Name, () => w.Tick(store), bus.Info);
             Steady.Try("heartbeat", () => store.SetState("heartbeat", DateTime.Now.ToString("O")), bus.Info);

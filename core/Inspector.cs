@@ -43,6 +43,7 @@ internal sealed class Inspector : IDisposable
     {
         foreach (var (job, image, proc, where) in queue.GetConsumingEnumerable())
         {
+            Steady.Rest(default);
             try
             {
                 if (job == Job.FirstNet)

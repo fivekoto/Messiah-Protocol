@@ -71,11 +71,22 @@ internal static class Steady
             Volatile.Write(ref part[i], 1);
     }
 
+    /// <summary>
+    /// With no memory at all .NET itself can end the program, at a place no "catch" reaches: when it needs room to prepare a
+    /// piece of code. So work that can wait, waits. Asking Windows how much there is needs no memory.
+    /// </summary>
+    internal static void Rest(CancellationToken stop)
+    {
+        while (Memory.NoneNow && !stop.IsCancellationRequested)
+            Thread.Sleep(500);
+    }
+
     /// <summary>Again and again until told to stop, with a pause in between, whatever happens inside.</summary>
     public static void Loop(string name, TimeSpan pause, Action work, CancellationToken stop, Action<string>? say)
     {
         while (!stop.IsCancellationRequested)
         {
+            Rest(stop);
             Try(name, work, say);
             stop.WaitHandle.WaitOne(pause);
         }

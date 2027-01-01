@@ -16,6 +16,7 @@ internal static class ModelTests
             Find(check, dir);
             await Get(check, dir);
             await NoStart(check, dir);
+            await Pieces(check);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -23,10 +24,11 @@ internal static class ModelTests
     private static void Suggest(Action<string, bool> check)
     {
         Room With(long card, long ram) => new(card * Gb, "card", ram * Gb, 20 * Gb);
-        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32))?.Id == "gemma-12b");
-        check("model: 8 GB card gets the E4B", Models.Best(With(8, 16))?.Id == "gemma-e4b");
-        check("model: no card, 16 GB memory gets the smallest", Models.Best(With(0, 16))?.Id == "gemma-e2b");
-        check("model: too weak gets none", Models.Best(With(0, 8)) == null);
+        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32), "bg")?.Id == "gemma-12b" && Models.Carried(With(16, 32)).Any(o => o.Id == "bggpt-27b-s") && Models.Carried(With(16, 32)).All(o => o.Size < 12 * Gb));
+        check("model: 24 GB card gets the Bulgarian one, or Google's in English", Models.Best(With(24, 32), "bg")?.Id == "bggpt-27b" && Models.Best(With(24, 32), "en")?.Id == "gemma-26b");
+        check("model: 8 GB card gets the E4B", Models.Best(With(8, 16), "bg")?.Id == "gemma-e4b");
+        check("model: no card, 16 GB memory gets the smallest", Models.Best(With(0, 16), "bg")?.Id == "gemma-e2b" && Models.Best(With(0, 24), "bg")?.Id == "gemma-e4b");
+        check("model: too weak gets none", Models.Best(With(0, 8), "bg") == null);
         check("model: room is checked", Models.Fits(5 * Gb, With(16, 32)) && !Models.Fits(14 * Gb, With(16, 32)));
         check("model: this computer's memory is read", Room.Now() is { Ram: > 0, Free: > 0 });
         check("model: every offer has a full fingerprint and a fixed version", Models.Offers.Append(Models.Runner).All(o => o.Sha.Length == 64 && o.Size > 0 && o.Url.StartsWith("https://") && !o.Url.Contains("/main/")));
@@ -91,7 +93,7 @@ internal static class ModelTests
                 catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException or IOException) { }
         });
         var file = Path.Combine(dir, "got", "m.gguf");
-        var offer = new Models.Offer("x", "x", "m.gguf", $"http://127.0.0.1:{port}/m", data.Length, Convert.ToHexStringLower(SHA256.HashData(data)), 0, 0);
+        var offer = new Models.Offer("x", "x", "m.gguf", $"http://127.0.0.1:{port}/m", data.Length, Convert.ToHexStringLower(SHA256.HashData(data)), 0, 0, "x");
         long last = 0;
         await Models.Download(offer, file, (have, _) => last = have, default);
         check("model: a broken download goes on from where it stopped", ranges.Count == 2 && ranges[0] == "" && ranges[1].StartsWith("bytes=") && ranges[1] != "bytes=0-");
@@ -122,6 +124,27 @@ internal static class ModelTests
         check("model: a failed load is told and leaves nothing", said.Contains("не се зареди") && told && engine.Loaded == null);
     }
 
+    private static async Task Pieces(Action<string, bool> check)
+    {
+        static HttpResponseMessage Flow(string s) => new() { Content = new StringContent(s) };
+        var seen = new List<Chat.Live>();
+        var one = await Chat.Gathered(Flow("""
+            data: {"choices":[],"prompt_progress":{"total":200,"cache":0,"processed":50}}
+
+            data: {"model":"m","choices":[{"delta":{"role":"assistant","content":null}}]}
+            data: {"model":"m","choices":[{"delta":{"content":"Здра"}}]}
+            data: {"model":"m","choices":[{"delta":{"content":"вей"}}]}
+            data: [DONE]
+            """.Replace("            ", "")), seen.Add, default);
+        var o = System.Text.Json.Nodes.JsonNode.Parse(one)!;
+        check("model: an answer in pieces becomes one, and reading is told", o["choices"]![0]!["message"]!["content"]!.ToString() == "Здравей" && o["model"]!.ToString() == "m" && seen is [{ Kind: "read", Part: 0.25 }, ..]);
+        var two = System.Text.Json.Nodes.JsonNode.Parse(await Chat.Gathered(Flow("""
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"signals","arguments":"{\"ho"}}]}}]}
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"urs\":5}"}}]}}]}
+            """.Replace("            ", "")), _ => { }, default))!["choices"]![0]!["message"]!["tool_calls"]![0]!;
+        check("model: a question to the guard in pieces becomes one", two["id"]!.ToString() == "a" && two["function"]!["name"]!.ToString() == "signals" && two["function"]!["arguments"]!.ToString() == "{\"hours\":5}");
+    }
+
     private static int Free()
     {
         using var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
@@ -134,7 +157,7 @@ internal static class ModelTests
     {
         var size = Models.SizeOf(new FileInfo(model));
         var room = Room.Now();
-        Console.WriteLine($"card {room.CardName} {room.Card / (double)Gb:0.0} GB, free memory {room.Free / (double)Gb:0.0} GB, needs {Models.Needs(size) / (double)Gb:0.0}, fits {Models.Fits(size, room)}, best {Models.Best(room)?.Name}");
+        Console.WriteLine($"card {room.CardName} {room.Card / (double)Gb:0.0} GB, free memory {room.Free / (double)Gb:0.0} GB, needs {Models.Needs(size) / (double)Gb:0.0}, fits {Models.Fits(size, room)}, best {Models.Best(room, "bg")?.Name}");
         foreach (var m in Models.Here()) Console.WriteLine($"here: {m.Name} {m.Size / (double)Gb:0.0} GB");
         if (!Models.Fits(size, room)) return;
         using var engine = new Engine(() => exe, TimeSpan.FromSeconds(8));
@@ -145,7 +168,8 @@ internal static class ModelTests
             using var http = new HttpClient();
             Console.WriteLine($"without the key: {(int)(await http.PostAsync(use.Url + "/chat/completions", new StringContent("{}"))).StatusCode}");
             var chat = new Chat((_, _) => Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject()), _ => Task.FromResult(new System.Text.Json.Nodes.JsonObject()));
-            var r = await chat.Ask(use.Url + "/chat/completions", Path.GetFileNameWithoutExtension(model), "Какво е защитна стена? Отговори с едно изречение.", null, "bg", _ => { }, use.Key);
+            var r = await chat.Ask(use.Url + "/chat/completions", Path.GetFileNameWithoutExtension(model), "Какво е защитна стена? Отговори с едно изречение.", null, "bg", _ => { }, use.Key, l => Console.WriteLine($"  {l.Kind} {l.Part:0.00} {l.Text.Length}"));
+            Console.WriteLine($"left {engine.Left} s, took {engine.Took / (double)Gb:0.0} GB");
             Console.WriteLine($"{r.Model}, {r.Seconds} s: {r.Text}");
         }
         await Task.Delay(11000);

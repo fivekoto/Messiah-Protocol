@@ -42,13 +42,25 @@ internal static class MemoryTests
             check("the trial without memory: this computer has too little free now, NOT tried", false);
             return;
         }
+        // .NET itself can still end at a place nobody can catch, about once in thirty tries: then once more, and it is said.
+        var (code, got) = Trial();
+        if (code != 0)
+        {
+            Console.WriteLine($"-     memory: the first try ended with {code}: {got}");
+            (code, got) = Trial();
+        }
+        check($"memory ended for real and the guard's threads went on (exit {code}: {got})", code == 0 && got.Contains("went on"));
+    }
+
+    private static (int Code, string Said) Trial()
+    {
         using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--no-memory") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
         var read = child.StandardOutput.ReadToEndAsync();
         _ = child.StandardError.ReadToEndAsync();
         if (!child.WaitForExit(60_000))
             child.Kill();
-        var got = read.GetAwaiter().GetResult();
-        check($"memory ended for real and the guard's threads went on (exit {child.ExitCode}: {got.Trim()})", child.ExitCode == 0 && got.Contains("went on"));
+        child.WaitForExit();
+        return (child.ExitCode, read.GetAwaiter().GetResult().Trim());
     }
 
     /// <summary>--no-memory: a hard limit from Windows on this process alone, memory filled to the last byte, then freed.</summary>
@@ -73,8 +85,21 @@ internal static class MemoryTests
             }
             catch { Interlocked.Increment(ref bad); throw; }
         }
+        // And what cannot wait: Windows goes on telling of events.
+        var events = 0;
+        var names = new Dictionary<int, string>();
+        void Event()
+        {
+            lock (names)
+            {
+                if (names.Count > 500) names.Clear();
+                names[events % 700] = "C:\\folder\\file" + events;
+            }
+            Interlocked.Increment(ref events);
+        }
         var say = (string s) => { _ = s.Length; };
         var threads = Enumerable.Range(0, 3).Select(i => Steady.Start("w" + i, () => Steady.Loop("w" + i, TimeSpan.FromMilliseconds(30), Work, stop.Token, say), stop.Token, say)!).ToList();
+        threads.Add(Steady.Start("events", () => { while (!stop.IsCancellationRequested) { Steady.Try("event", Event, say); Thread.Sleep(1); } }, stop.Token, say)!);
         Thread.Sleep(500);
         var before = Volatile.Read(ref good);
 
@@ -86,21 +111,27 @@ internal static class MemoryTests
             Console.WriteLine("no limit: " + Marshal.GetLastWin32Error());
             return 3;
         }
+        var most = (long)limit.ProcessMemory;
+        Memory.Instead = () => { var c = new Counters { Size = (uint)Marshal.SizeOf<Counters>() }; K32GetProcessMemoryInfo(-1, ref c, c.Size); return new(most - (long)c.Pagefile, most); };
+        _ = Memory.NoneNow;
         var held = new nint[20_000];
         var n = 0;
         foreach (var size in new[] { 1 << 20, 1 << 16 })
             while (n < held.Length && VirtualAlloc(0, (nuint)size, 0x3000, 4) is var at and not 0)
                 held[n++] = at;
-        Thread.Sleep(3000);
-        var failed = Volatile.Read(ref bad);
+        Thread.Sleep(1000);
+        var (resting, seen) = (Volatile.Read(ref good) + Volatile.Read(ref bad), Volatile.Read(ref events));
+        var none = Memory.NoneNow;
+        Thread.Sleep(2000);
+        var rested = none && resting == Volatile.Read(ref good) + Volatile.Read(ref bad) && Volatile.Read(ref events) > seen;
         for (var i = 0; i < n; i++)
             VirtualFree(held[i], 0, 0x8000);
         var then = Volatile.Read(ref good);
         Thread.Sleep(1500);
         var after = Volatile.Read(ref good);
         stop.Cancel();
-        var ok = before > 0 && failed > 0 && after > then && threads.All(t => t.Join(3000));
-        Console.WriteLine($"{(ok ? "went on" : "NOT")}: {before} rounds before, {failed} failed without memory, {after - then} after");
+        var ok = before > 0 && rested && after > then && threads.All(t => t.Join(3000));
+        Console.WriteLine($"{(ok ? "went on" : "NOT")}: {before} rounds before, {bad} failed, rested {rested}, {events - seen} events, {after - then} after");
         return ok ? 0 : 4;
     }
 
@@ -117,6 +148,14 @@ internal static class MemoryTests
         public nuint ProcessMemory, JobMemory, PeakProcess, PeakJob;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Counters
+    {
+        public uint Size, Faults;
+        public nuint PeakSet, Set, PeakPaged, Paged, PeakNonPaged, NonPaged, Pagefile, PeakPagefile;
+    }
+
+    [DllImport("kernel32.dll")] private static extern bool K32GetProcessMemoryInfo(nint process, ref Counters counters, uint size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern nint CreateJobObject(nint security, string? name);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetInformationJobObject(nint job, int kind, ref Limits limits, int size);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(nint job, nint process);

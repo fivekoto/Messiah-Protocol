@@ -33,8 +33,13 @@ internal sealed class Memory
         return told = true;
     }
 
+    /// <summary>Only for the trial without memory: there a limit holds one process, and Windows' answer is about the whole computer.</summary>
+    internal static Func<State>? Instead;
+
     public static State Now()
     {
+        if (Instead is { } other)
+            return other();
         var m = new Status { Length = (uint)Marshal.SizeOf<Status>() };
         return GlobalMemoryStatusEx(ref m) ? new((long)m.AvailPageFile, (long)m.TotalPageFile) : default;
     }

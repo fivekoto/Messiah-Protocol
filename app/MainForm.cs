@@ -276,13 +276,14 @@ internal sealed class MainForm : Form
                 Ai.StopGet();
                 return true;
             case "ai.letGo":
-                Ai.LetGo();
-                return true;
+                return await Ai.LetGo();
+            case "ai.memory":
+                return Ai.InMemory();
             case "ai.pick":
                 using (var dialog = new OpenFileDialog { Title = Say("Избери модел"), Filter = Say("Модели") + " (*.gguf)|*.gguf" })
                     return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
             case "ai.chat":
-                return await Ai.Ask(args["text"]?.GetValue<string>() ?? "", args["about"] as JsonObject, what => Push(new JsonObject { ["type"] = "step", ["what"] = what }));
+                return await Ai.Ask(args["text"]?.GetValue<string>() ?? "", args["about"] as JsonObject, what => Push(new JsonObject { ["type"] = "step", ["what"] = what }), live => Push(new JsonObject { ["type"] = "live", ["live"] = live }));
             case "ai.stop":
                 Ai.Stop();
                 return true;

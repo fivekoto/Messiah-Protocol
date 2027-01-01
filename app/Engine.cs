@@ -19,6 +19,14 @@ internal sealed class Engine(Func<string> exe, TimeSpan idle) : IDisposable
     private nint job;
     private string file = "", url = "", key = "";
     private int using_;
+    private DateTime quiet;
+    private long took;
+
+    /// <summary>Seconds until the memory is freed by itself; 0 when nothing is loaded or an answer is being written.</summary>
+    public int Left => Loaded == null || Volatile.Read(ref using_) > 0 ? 0 : Math.Max(1, (int)(quiet + idle - DateTime.UtcNow).TotalSeconds);
+
+    /// <summary>About how much memory the loaded model took.</summary>
+    public long Took => Loaded == null ? 0 : took;
     private System.Threading.Timer? later;
 
     /// <summary>The file of the model in memory now, or null.</summary>
@@ -37,7 +45,9 @@ internal sealed class Engine(Func<string> exe, TimeSpan idle) : IDisposable
                 {
                     End();
                     loading();
+                    var before = Room.Now().Free;
                     await Begin(model, stop);
+                    took = Math.Max(0, before - Room.Now().Free);
                 }
                 return new Use(this, url, key);
             }
@@ -66,6 +76,7 @@ internal sealed class Engine(Func<string> exe, TimeSpan idle) : IDisposable
 
     private void Done()
     {
+        quiet = DateTime.UtcNow;
         Interlocked.Decrement(ref using_);
         later ??= new System.Threading.Timer(_ => LetGo());
         later.Change(idle, Timeout.InfiniteTimeSpan);
