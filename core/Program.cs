@@ -41,6 +41,11 @@ internal static class Program
         if (args.Length == 2 && args[0] == "check-setup")
             return Setup.Check(args[1]);
 
+        if (args.Length > 0 && args[0] is "rules" or "signals" or "stories" or "normal" or "report" or "search" or "look" or "startup" or "bad-address" or "owners" && !Paths.CanRead())
+        {
+            Console.WriteLine(T("Записите на Messiah са заключени за другите програми. Пусни командата като администратор."));
+            return 2;
+        }
         if (args.Length > 0 && args[0] == "rules")
         {
             var cfg = File.Exists(Paths.ConfigFile) ? Config.Load() : new Config();

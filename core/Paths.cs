@@ -18,8 +18,8 @@ internal static class Paths
     public static string LogFile => Path.Combine(DataDir, "logs", $"core-{DateTime.Now:yyyyMMdd}.log");
 
     /// <summary>
-    /// Creates the data folder so that only SYSTEM and administrators can change it and users can read it.
-    /// A program running as the user must not be able to edit Messiah's memory or rules.
+    /// Creates the data folder for SYSTEM and administrators only. What Messiah knows (which program opened which file,
+    /// who it talked to, the devices at home) would be a gift to any other program; the window asks the guard instead.
     /// </summary>
     public static void EnsureDataDir()
     {
@@ -28,22 +28,33 @@ internal static class Paths
             return;
         try
         {
-            var info = new DirectoryInfo(DataDir);
-            var sec = new DirectorySecurity();
-            sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-            const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-                FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-                FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
-                FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None, AccessControlType.Allow));
-            info.SetAccessControl(sec);
+            Close(DataDir);
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine(T("Правата на папката не се зададоха: ") + ex.Message);
         }
+    }
+
+    /// <summary>Also for what is in it already: it was open to read until 2.0.13.</summary>
+    internal static void Close(string dir)
+    {
+        var info = new DirectoryInfo(dir);
+        var sec = new DirectorySecurity();
+        sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+        sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+        info.SetAccessControl(sec);
+    }
+
+    /// <summary>False when the data is there but this program may not read it.</summary>
+    public static bool CanRead()
+    {
+        try { if (Directory.Exists(DataDir)) _ = Directory.EnumerateFileSystemEntries(DataDir).Any(); return true; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     public static bool IsElevated()

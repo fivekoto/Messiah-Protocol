@@ -1850,6 +1850,8 @@ The folder is locked and its disk is not connected. Connect it and try again.
 The folder {0} is locked.
 Папката {0} е отключена.
 The folder {0} is unlocked.
+Записите на Messiah са заключени за другите програми. Пусни командата като администратор.
+Messiah's records are locked for other programs. Run the command as administrator.
 За отключване трябват права на администратор.
 Unlocking needs administrator rights.
 Времето се пише така: 14:30 (днес) или 2027-01-31T14:30.

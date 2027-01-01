@@ -27,6 +27,39 @@ var signedBy = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
 var realSigner = Trust.SignerOf;
 Trust.SignerOf = path => signedBy.GetValueOrDefault(path);
 
+// What Messiah records is for administrators and Windows only, also what was there before it was closed.
+void DataIsClosed()
+{
+    var dir = Directory.CreateDirectory(Path.Combine(temp, "closed"));
+    var old = Path.Combine(dir.CreateSubdirectory("logs").FullName, "old.log");
+    File.WriteAllText(old, "x");
+    bool OnlyThem(System.Security.AccessControl.FileSystemSecurity s) =>
+        s.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.AuthorizationRule>()
+            .Select(r => r.IdentityReference.Value).Distinct().Order().SequenceEqual(new[] { "S-1-5-18", "S-1-5-32-544" });
+    Paths.Close(dir.FullName);
+    try
+    {
+        Check("data: the folder is for Windows and administrators only", OnlyThem(dir.GetAccessControl()));
+        Check("data: so is a file that was in it before", OnlyThem(new FileInfo(old).GetAccessControl()));
+        if (!Paths.IsElevated())
+        {
+            var read = true;
+            try { File.ReadAllText(old); } catch (UnauthorizedAccessException) { read = false; }
+            Check("data: an ordinary program cannot read it", !read);
+            Paths.UseTestFolder(dir.FullName);
+            Check("data: and a command says so", !Paths.CanRead());
+            Paths.UseTestFolder(temp);
+        }
+        Check("data: a folder that is open can be read", Paths.CanRead());
+    }
+    finally
+    {
+        var open = new System.Security.AccessControl.DirectorySecurity();
+        open.SetAccessRuleProtection(false, false);
+        dir.SetAccessControl(open);
+    }
+}
+
 void Check(string what, bool ok)
 {
     if (!ok) failed++;
@@ -1599,6 +1632,7 @@ try
     }
     ChatTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
     ModelTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
+    DataIsClosed();
     // What the advisor may ask the guard.
     using (var store = new Store(Path.Combine(temp, "know.db")))
     {

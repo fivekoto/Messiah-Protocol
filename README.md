@@ -78,8 +78,8 @@ folder.
 <p align="center"><img src="docs/images/how-it-works.svg" alt="Windows events go to the guard, the guard raises a signal, you decide" width="100%"></p>
 
 - 🛡️ **The guard** (`core/`, `Messiah.Core.exe`) is a Windows service. It listens to the kernel's own event stream (ETW:
-  processes, files, network) and to a few system settings, and keeps its findings in `C:\ProgramData\Messiah`. Any
-  change that weakens the protection (turning a rule off, pausing or removing a guarded folder, letting a program in,
+  processes, files, network) and to a few system settings, and keeps its findings in `C:\ProgramData\Messiah`,
+  which only Windows itself and administrators can open. Any change that weakens the protection (turning a rule off, pausing or removing a guarded folder, letting a program in,
   lifting a block) needs administrator rights: Windows asks you first.
 - 🪟 **The window** (`app/`, `Messiah.exe`) sits by the clock. It shows the signals, the story of each program, the
   devices on your network and what Windows does in the background. It talks to the guard over a local named pipe
@@ -120,7 +120,8 @@ Messiah does not read the content of your traffic and sends nothing about you an
 | Downloads a model (3–16 GB, from Hugging Face: Gemma by [Google](https://huggingface.co/google), or Qwen prepared by [Unsloth](https://huggingface.co/unsloth)) and the program that loads it ([llama.cpp](https://github.com/ggml-org/llama.cpp)); each file must match a fingerprint written in Messiah | only when you press **Download** or choose a model file | ✅ nothing is downloaded by itself |
 | **Advisor**: explains a signal with an AI model running on your PC or in your home network (LM Studio, Ollama, KoboldCpp, llama.cpp), or one that Messiah loads itself and frees after 5 quiet minutes or when you close the window. Messiah has no connection to any AI on the internet | only when you ask | ✅ off by default |
 
-Keys are stored encrypted for your Windows user (DPAPI).
+Keys are stored encrypted for your Windows user (DPAPI). Other programs cannot read what Messiah records: the folder is
+closed to them, and the guard answers only the window of Messiah.
 
 The **Traffic** page counts how much each program sent and received, never what. The **Load** page shows which programs and
 Windows services keep the processor busy, also while you are away. All records stay on this PC and old ones
@@ -168,7 +169,8 @@ The last five releases are kept.
 <details>
 <summary><b>🧰 Command line</b></summary>
 
-All commands are run with `"C:\Program Files\Messiah\Core\Messiah.Core.exe"`:
+All commands are run with `"C:\Program Files\Messiah\Core\Messiah.Core.exe"`. Those that read what
+Messiah has recorded or downloaded (`startup`, `bad-address`, `owners`) need a terminal opened as administrator:
 
 | Command | What it does |
 |---|---|
