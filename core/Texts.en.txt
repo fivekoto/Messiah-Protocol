@@ -1970,3 +1970,9 @@ Models
 Reading the facts
 Моделът спря, докато отговаряше.
 The model stopped while it was answering.
+Този файл не е изтеглен от Messiah. Изтрий го от програмата, която го е свалила.
+This file was not downloaded by Messiah. Delete it in the program that downloaded it.
+Моделът отговаря в момента. Спри отговора и опитай пак.
+The model is answering now. Stop the answer and try again.
+Друга програма ползва файла. Затвори я и опитай пак.
+Another program is using the file. Close it and try again.

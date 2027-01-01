@@ -24,8 +24,8 @@ internal static class ModelTests
     private static void Suggest(Action<string, bool> check)
     {
         Room With(long card, long ram) => new(card * Gb, "card", ram * Gb, 20 * Gb);
-        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32))?.Id == "gemma-12b" && Models.Carried(With(16, 32)).All(o => o.Size < 12 * Gb));
-        check("model: 24 GB card gets the 26B", Models.Best(With(24, 32))?.Id == "gemma-26b");
+        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32))?.Id == "gemma-12b" && Models.Carried(With(16, 32)).All(o => o.Size < 12 * Gb) && Models.Carried(With(16, 32)).Any(o => o.Id == "qwen-9b"));
+        check("model: 24 GB card gets the 26B", Models.Best(With(24, 32))?.Id == "gemma-26b" && Models.Carried(With(24, 32)).Any(o => o.Id == "qwen-27b"));
         check("model: 8 GB card gets the E4B", Models.Best(With(8, 16))?.Id == "gemma-e4b");
         check("model: no card, 16 GB memory gets the smallest", Models.Best(With(0, 16))?.Id == "gemma-e2b" && Models.Best(With(0, 24))?.Id == "gemma-e4b");
         check("model: too weak gets none", Models.Best(With(0, 8)) == null);
@@ -110,6 +110,13 @@ internal static class ModelTests
         var stopped = false;
         try { await Models.Download(offer, other, (_, _) => stop.Cancel(), stop.Token); }
         catch (OperationCanceledException) { stopped = true; }
+        var (own, name) = (Path.Combine(dir, "own"), Models.Offers[0].File);
+        Directory.CreateDirectory(own);
+        check("model: only what Messiah downloaded can be deleted", Models.Mine(Path.Combine(own, name), [own]) && !Models.Mine(Path.Combine(own, "mine.gguf"), [own])
+            && !Models.Mine(Path.Combine(dir, name), [own]) && !Models.Mine(Path.Combine(own, "..", name), [own]) && !Models.Mine(name, [own]) && !Models.Mine("", [own]));
+        check("model: nothing begun, no part", Models.Part(Models.Offers[0], [own]) == null);
+        File.WriteAllText(Path.Combine(own, name + ".part"), "x");
+        check("model: an unfinished download is found", Models.Part(Models.Offers[0], [own])?.Length == 1);
         check("model: a stopped download keeps its part", stopped && !File.Exists(other) && File.Exists(other + ".part"));
         web.Stop();
     }

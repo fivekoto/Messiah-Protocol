@@ -877,7 +877,7 @@ async function drawMemory(box) {
   await ask();
   const empty = () => { clearInterval(box.timer); box.replaceChildren(); };
   if (!m || !m.name || talk.busy && box.closest(".ask-me")) return empty();
-  const say = el("span"), bar = el("i"), free = el("button", { class: "live-link", text: t("model.free") });
+  const say = el("span"), bar = el("i"), free = btn("", "power", t("model.free"));
   let end = Date.now() + 1000 * m.left;
   const draw = async () => {
     if (!box.isConnected) return clearInterval(box.timer);
@@ -948,7 +948,7 @@ async function openAsk(text, now, about, title) {
 const openAdvisor = (about, title) => openAsk(t("ask.explain"), true, about, title);
 
 // One menu: the models that run now, the files on this computer, and the ones that can be downloaded. Nothing is downloaded before the press.
-async function modelPicker(box, done) {
+async function modelPicker(box, done, gone) {
   const place = el("div", { class: "models" });
   box.append(place);
   const bad = e => el("p", { class: "bad", text: e.message || e });
@@ -978,18 +978,23 @@ async function modelPicker(box, done) {
     const all = [
       ...h.running.map(m => ({ group: "model.g.running", name: m.name + " · " + m.program, say: t("model.s.running", { p: m.program }), act: t("model.use"),
         go: async () => { try { await call("ai.change", { mode: "local", localUrl: m.url, localModel: m.model }); done(); } catch (e) { fail(e); } } })),
-      ...h.here.map(m => ({ group: "model.g.here", name: m.name + " · " + kb(m.size), file: m.file, say: t("model.s.here") + (m.big ? " " + t("model.s.big") : "") + first, act: t("model.use"), go: () => own("ai.use", { file: m.file }) })),
-      ...h.offers.map(m => ({ group: "model.g.offers", name: m.name + " · " + kb(m.size) + (m.best ? " · " + t("model.best") : ""), best: m.best,
-        say: t("model.a." + m.id) + " " + t("model.s.offer", { size: kb(m.size), folder: m.folder, maker: m.maker }) + first, act: t("model.get", { size: kb(m.size + h.runner) }), go: () => own("ai.get", { id: m.id }) }))];
+      ...h.here.map(m => ({ group: "model.g.here", name: m.name + " · " + kb(m.size), file: m.file, mine: m.mine, size: m.size, short: m.name, say: t("model.s.here") + (m.big ? " " + t("model.s.big") : "") + first, act: t("model.use"), go: () => own("ai.use", { file: m.file }) })),
+      ...h.offers.map(m => ({ group: "model.g.offers", name: m.name + " · " + kb(m.size) + (m.best ? " · " + t("model.best") : ""), best: m.best, id: m.id, size: m.part, short: m.name,
+        say: t("model.a." + m.id) + " " + t("model.s.offer", { size: kb(m.size), folder: m.folder, maker: m.maker }) + first + (m.part ? " " + t("model.s.part", { size: kb(m.part) }) : ""), act: t("model.get", { size: kb(m.size - m.part + h.runner) }), go: () => own("ai.get", { id: m.id }) }))];
     const pick = el("select", { "aria-label": t("model.pick") }, ["model.g.running", "model.g.here", "model.g.offers"].map(g => {
       const mine = all.map((m, i) => [m, i]).filter(([m]) => m.group === g);
       return mine.length ? el("optgroup", { label: t(g) }, mine.map(([m, i]) => el("option", { value: i, text: m.name }))) : null;
     }));
     const say = el("p", { class: "muted", role: "status" }), act = el("div", { class: "row wrap" });
+    // Only what Messiah downloaded can be deleted, and it asks first, in the same place.
+    const remove = m => act.replaceChildren(el("span", { text: t("model.sure", { m: m.short, size: kb(m.size) }) }),
+      btn("danger", "ban", t("model.delete"), async () => {
+        try { await call("ai.delete", m.file ? { file: m.file } : { id: m.id }); toast(t("model.deleted", { size: kb(m.size) })); (gone || look)(); } catch (e) { fail(e); draw(); }
+      }), btn("quiet", "check", t("model.keep"), () => draw()));
     const draw = () => {
       const m = all[pick.value];
       say.textContent = m ? m.say : "";
-      act.replaceChildren(...[m ? btn("primary", "check", m.act, m.go) : null, btn("quiet", "fileText", t("model.file"), async () => { const file = await call("ai.pick").catch(fail); if (file) own("ai.use", { file }); }),
+      act.replaceChildren(...[m ? btn("primary", "check", m.act, m.go) : null, m && (m.mine || m.id && m.size) ? btn("quiet", "ban", t(m.mine ? "model.delete" : "model.deletePart"), () => remove(m)) : null, btn("quiet", "fileText", t("model.file"), async () => { const file = await call("ai.pick").catch(fail); if (file) own("ai.use", { file }); }),
         btn("quiet", "search", t("model.again"), () => look())].filter(Boolean));
     };
     // What is chosen now; else what runs, what is here, and last what would have to be downloaded.
@@ -1606,7 +1611,7 @@ async function tabAdvisor(box) {
     if (cfg.ready) box.append(el("p", { class: "chosen", text: "✓ " + t("model.now", { m: cfg.name }) }), cfg.modelFile && !cfg.loaded ? el("p", { class: "muted", text: t("model.sleeps") }) : "", memory,
       el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk())));
     drawMemory(memory);
-    await modelPicker(box, () => { toast(t("ai.saved")); again(); });
+    await modelPicker(box, () => { toast(t("ai.saved")); again(); }, again);
     const url = el("input", { type: "text", value: cfg.localUrl, placeholder: "http://127.0.0.1:1234/v1" });
     const model = el("input", { type: "text", value: cfg.localModel, placeholder: t("ai.localModelHint") });
     box.append(el("details", { class: "help" }, el("summary", { text: t("model.hand") }), el("p", { class: "muted", text: t("ai.localHelp") }),
@@ -1963,7 +1968,7 @@ const Check = {
       need("the bars while answering: " + seen, seen.every(Boolean));
       await waits; await new Promise(r => setTimeout(r, 200));
       need("no time until the memory is freed", /4:2\d/.test(document.querySelector(".ask-me .ask-memory").textContent));
-      document.querySelector(".ask-me .ask-memory .live-link").click(); await new Promise(r => setTimeout(r, 200));
+      document.querySelector(".ask-me .ask-memory .btn").click(); await new Promise(r => setTimeout(r, 200));
       need("freeing the memory is not told", /GB/.test(document.querySelector(".ask-me .ask-memory").textContent) && !document.querySelector(".ask-me .ask-memory .lock-bar"));
       talk.items.pop(); talk.items.pop(); drawTalk();
       need("a button starts another conversation", document.querySelectorAll(".ask-me .answer").length === 2);
@@ -1997,6 +2002,18 @@ const Check = {
       }
       if (tab === "notify") need("the three levels are not explained", document.querySelectorAll(".levels li").length === 3);
       if (tab === "advisor") need("an AI on the internet is offered", !/claude|mcp/i.test(document.querySelector("#view").innerText));
+      if (tab === "advisor") {
+        const menu = document.querySelector(".models select"), names = () => [...document.querySelectorAll(".models .btn")].map(b => b.textContent).join("|");
+        const choose = what => { menu.value = [...menu.options].find(o => what.test(o.text)).value; menu.onchange(); };
+        choose(/example-12b/); need("a file of another program can be deleted", !names().includes(t("model.delete")));
+        choose(/Qwen/); need("an unfinished download cannot be deleted", names().includes(t("model.deletePart")));
+        choose(/E4B/); need("a downloaded model cannot be deleted", names().includes(t("model.delete")));
+        [...document.querySelectorAll(".models .btn")].find(b => b.textContent === t("model.delete")).click();
+        need("deleting does not ask first", /GB/.test(document.querySelector(".models .row").textContent));
+        document.querySelector(".models .btn.danger").click();
+        for (let i = 0; i < 60 && (!document.querySelector(".models select") || /E4B/.test(document.querySelector(".models select").textContent)); i++) await new Promise(r => setTimeout(r, 50));
+        need("the deleted model is still listed", !/E4B/.test(document.querySelector(".models select").textContent));
+      }
       if (tab === "files") need("no three steps to the key", document.querySelectorAll(".steps li").length === 3);
     }
     const holder = el("div"), check = checkFileButton("C:\\Test\\python.exe", holder);
@@ -2227,13 +2244,13 @@ const Demo = {
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
       "ai.settings": () => { const x = this._ai || (this._ai = { mode: "local", localUrl: "http://127.0.0.1:5001/v1", localModel: "example-model" }); return { modelFile: "", loaded: !!x.modelFile, ...x, name: x.modelFile ? x.modelFile.split("\\").pop().replace(".gguf", "") : x.localModel, ready: x.mode === "local" }; },
       "ai.change": () => Object.assign(this._ai, a),
-      "ai.home": () => ({ running: [{ url: "http://127.0.0.1:5001/v1", program: "KoboldCpp", model: "example-model", name: "example-model" }], here: [{ file: "F:\\models\\example-12b.gguf", name: "example-12b", size: 6.9e9, big: false }, { file: "F:\\models\\example-30b.gguf", name: "example-30b", size: 1.7e10, big: true }],
-        offers: [{ id: "gemma-12b", maker: "Google", name: "Gemma 4 12B", size: 6975879296, best: true, folder: "D:\\Messiah models" }, { id: "gemma-e4b", maker: "Google", name: "Gemma 4 E4B", size: 5154941280, best: false, folder: "D:\\Messiah models" }], weak: false, runner: 31272953, chosen: (this._ai || {}).modelFile || "", fetch: this._get || null }),
+      "ai.home": () => ({ running: [{ url: "http://127.0.0.1:5001/v1", program: "KoboldCpp", model: "example-model", name: "example-model" }], here: [{ file: "F:\\models\\example-12b.gguf", name: "example-12b", size: 6.9e9, big: false }, { file: "F:\\models\\example-30b.gguf", name: "example-30b", size: 1.7e10, big: true }, ...(this._gone ? [] : [{ file: "D:\\Messiah models\\gemma-4-E4B_q4_0-it.gguf", name: "gemma-4-E4B_q4_0-it", size: 5154941280, big: false, mine: true }])],
+        offers: [{ id: "gemma-12b", maker: "Google", name: "Gemma 4 12B", size: 6975879296, part: 0, best: true, folder: "D:\\Messiah models" }, { id: "qwen-9b", maker: "Qwen (Alibaba)", name: "Qwen 3.5 9B", size: 5680522464, part: 2.1e9, best: false, folder: "D:\\Messiah models" }], weak: false, runner: 31272953, chosen: (this._ai || {}).modelFile || "", fetch: this._get || null }),
       "ai.get": () => { this._get = { name: "Gemma 4 12B", have: 0, total: 6975879296, done: false, error: "" }; return true; },
       "ai.use": () => { this._ai = { mode: "local", modelFile: a.file, localUrl: "", localModel: "" }; this._get = { name: "", have: 0, total: 0, done: true, error: "" }; return true; },
       "ai.fetch": () => { const g = this._get; if (g && !g.done) g.have = Math.min(g.total, g.have + 1.2e9); return g || null; },
       "ai.getStop": () => { Object.assign(this._get, { done: true, error: lang === "en" ? "Stopped. Press again to go on from where it stopped." : "Спряно. Натисни пак, за да продължи оттам, докъдето е стигнало." }); return true; },
-      "ai.pick": () => null, "ai.letGo": () => { this._free = true; return true; },
+      "ai.delete": () => { if (a.file) this._gone = true; return true; }, "ai.pick": () => null, "ai.letGo": () => { this._free = true; return true; },
       "ai.memory": () => this._free ? { name: "", left: 0, of: 300, took: 0 } : { name: "example-model", left: 268, of: 300, took: 8e9 },
       "ai.stop": () => true, "ai.forget": () => true,
       "ai.chat": () => ({ model: "example-model", seconds: 4, steps: [{ what: lang === "en" ? "Read signal 12" : "Прочете сигнал 12", facts: '{"program":"python.exe","sent":"2.4 MB"}' }], text: lang === "en" ? "What it is\npython.exe is the Python interpreter, started by Cursor.\n\nWhat it did\nIt read 42 personal files, among them .env with keys, and sent 2.4 MB out.\n\nIs it normal\nIt does not look normal.\n\nWhat to do\nStop it and change the keys." : "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env." }),

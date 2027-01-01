@@ -79,7 +79,10 @@ internal static class Models
 
     private static string At(string maker, string repo, string revision, string file) => $"https://huggingface.co/{maker}/{repo}/resolve/{revision}/{file}";
 
-    /// <summary>From the strongest, all free to use (Apache 2.0). Card and Ram: from how much memory it is suggested.</summary>
+    /// <summary>
+    /// The first that fits is the suggested one; all are free to use (Apache 2.0). Card and Ram: from how much memory.
+    /// Google publishes its own files; Qwen does not for these, so they are the ones Unsloth made from Qwen's.
+    /// </summary>
     public static readonly Offer[] Offers =
     [
         new("gemma-26b", "Gemma 4 26B", "gemma-4-26B_q4_0-it.gguf", At("google", "gemma-4-26B-A4B-it-qat-q4_0-gguf", "d1c082be9cf3c8a514acf63b8761f4b41935842e", "gemma-4-26B_q4_0-it.gguf"),
@@ -88,6 +91,10 @@ internal static class Models
             6975879296, "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b", 11 * Gb, long.MaxValue, "Google"),
         new("gemma-e4b", "Gemma 4 E4B", "gemma-4-E4B_q4_0-it.gguf", At("google", "gemma-4-E4B-it-qat-q4_0-gguf", "4b4a2c1d584be7264f87aac328a1bc739ce81b6c", "gemma-4-E4B_q4_0-it.gguf"),
             5154941280, "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee", 7 * Gb, 23 * Gb, "Google"),
+        new("qwen-27b", "Qwen 3.8 27B", "Qwen3.8-27B-UD-Q4_K_M.gguf", At("unsloth", "Qwen3.8-27B-GGUF", "4af51b3542f775b0a8e4b310bfb3f17e01c306c9", "Qwen3.8-27B-UD-Q4_K_M.gguf"),
+            16564259744, "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529", 22 * Gb, long.MaxValue, "Qwen (Alibaba)"),
+        new("qwen-9b", "Qwen 3.5 9B", "Qwen3.5-9B-Q4_K_M.gguf", At("unsloth", "Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5", "Qwen3.5-9B-Q4_K_M.gguf"),
+            5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8", 7 * Gb, long.MaxValue, "Qwen (Alibaba)"),
         new("gemma-e2b", "Gemma 4 E2B", "gemma-4-E2B_q4_0-it.gguf", At("google", "gemma-4-E2B-it-qat-q4_0-gguf", "675cff42a74c774d6cb76f76d8eacb49b48c9b93", "gemma-4-E2B_q4_0-it.gguf"),
             3349516256, "fa401b55b07ee70a54c6dae3903c783a6e65064312529ea57175cb5f8dec6634", 5 * Gb, 11 * Gb, "Google"),
     ];
@@ -176,6 +183,24 @@ internal static class Models
         var roomy = drives.MaxBy(d => d.AvailableFreeSpace)!;
         return roomy.Name == system.Name ? mine : Path.Combine(roomy.Name, "Messiah models");
     }
+
+    /// <summary>Where Messiah puts what it downloads, on any drive.</summary>
+    public static List<string> Folders()
+    {
+        var all = new List<string> { Path.Combine(Home, "models") };
+        all.AddRange(DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => Path.Combine(d.Name, "Messiah models")));
+        return all;
+    }
+
+    /// <summary>Downloaded by Messiah: one of its own files in one of its own folders. Only these can be deleted from Messiah.</summary>
+    public static bool Mine(string file, IEnumerable<string>? folders = null) =>
+        Path.IsPathFullyQualified(file) && Path.GetFullPath(file) is var full
+        && Offers.Any(o => o.File.Equals(Path.GetFileName(full), StringComparison.OrdinalIgnoreCase))
+        && (folders ?? Folders()).Any(f => Path.GetFullPath(f).Equals(Path.GetDirectoryName(full), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The unfinished download of this model, if one was stopped.</summary>
+    public static FileInfo? Part(Offer offer, IEnumerable<string>? folders = null) =>
+        (folders ?? Folders()).Select(f => new FileInfo(Path.Combine(f, offer.File + ".part"))).FirstOrDefault(f => f.Exists);
 
     // --- Downloading -----------------------------------------------------------------------------------------------
 

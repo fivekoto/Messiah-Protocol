@@ -272,6 +272,9 @@ internal sealed class MainForm : Form
             case "ai.get":
                 Ai.Get(args["id"]?.GetValue<string>() ?? "");
                 return true;
+            case "ai.delete":
+                await Ai.Delete(args["file"]?.GetValue<string>() ?? "", args["id"]?.GetValue<string>() ?? "");
+                return true;
             case "ai.getStop":
                 Ai.StopGet();
                 return true;

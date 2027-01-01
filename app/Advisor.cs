@@ -286,10 +286,10 @@ internal sealed class Advisor
         var best = Models.Best(room);
         return new JsonObject
         {
-            ["here"] = new JsonArray(here.Select(m => (JsonNode)new JsonObject { ["file"] = m.Path, ["name"] = m.Name, ["size"] = m.Size, ["big"] = room.Card > 0 && Models.Needs(m.Size) > room.Card }).ToArray()),
+            ["here"] = new JsonArray(here.Select(m => (JsonNode)new JsonObject { ["file"] = m.Path, ["name"] = m.Name, ["size"] = m.Size, ["mine"] = Models.Mine(m.Path), ["big"] = room.Card > 0 && Models.Needs(m.Size) > room.Card }).ToArray()),
             ["running"] = new JsonArray((await running).Select(f => (JsonNode)new JsonObject { ["url"] = f.Url, ["program"] = f.Program, ["model"] = f.Model, ["name"] = Chat.NameOf(f.Model, null) }).ToArray()),
             ["offers"] = new JsonArray(Models.Carried(room).Where(o => here.All(m => !Path.GetFileName(m.Path).Equals(o.File, StringComparison.OrdinalIgnoreCase)))
-                .Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size, ["maker"] = o.Maker, ["best"] = o == best, ["folder"] = Models.FolderFor(o.Size) }).ToArray()),
+                .Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size, ["maker"] = o.Maker, ["best"] = o == best, ["part"] = Models.Part(o)?.Length ?? 0, ["folder"] = Models.Part(o)?.DirectoryName ?? Models.FolderFor(o.Size) }).ToArray()),
             ["weak"] = best == null, ["card"] = room.Card, ["cardName"] = room.CardName, ["ram"] = room.Ram,
             ["runner"] = File.Exists(Models.RunnerExe) ? 0 : Models.Runner.Size,
             ["chosen"] = ModelFile, ["fetch"] = State(),
@@ -311,7 +311,7 @@ internal sealed class Advisor
     public void Get(string id)
     {
         var offer = Models.Offers.First(o => o.Id == id);
-        var file = Path.Combine(Models.FolderFor(offer.Size), offer.File);
+        var file = Path.Combine(Models.Part(offer)?.DirectoryName ?? Models.FolderFor(offer.Size), offer.File); // a stopped one goes on where it is
         Begin(async f =>
         {
             await Runner(f);
@@ -320,6 +320,25 @@ internal sealed class Advisor
                 await Models.Download(offer, file, (have, total) => (f.Have, f.Total) = (have, total), f.Stop.Token);
             Choose(file);
         }, offer.Name);
+    }
+
+    /// <summary>Deletes a model that Messiah downloaded, or the unfinished part of one. Files of other programs are never touched.</summary>
+    public async Task Delete(string file, string id)
+    {
+        if (fetch is { Done: false })
+            throw new InvalidOperationException(Say("Вече се изтегля нещо. Изчакай го или го спри."));
+        var part = Models.Offers.FirstOrDefault(o => o.Id == id) is { } offer ? Models.Part(offer)?.FullName : null;
+        if (part == null && !Models.Mine(file))
+            throw new InvalidOperationException(Say("Този файл не е изтеглен от Messiah. Изтрий го от програмата, която го е свалила."));
+        if (part == null && engine.Loaded is { } now && now.Equals(file, StringComparison.OrdinalIgnoreCase) && !await LetGo())
+            throw new InvalidOperationException(Say("Моделът отговаря в момента. Спри отговора и опитай пак."));
+        try { File.Delete(part ?? file); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new InvalidOperationException(Say("Друга програма ползва файла. Затвори я и опитай пак.")); }
+        if (part == null && ModelFile.Equals(file, StringComparison.OrdinalIgnoreCase))
+        {
+            cfg.Remove("modelFile");
+            Save();
+        }
     }
 
     public void StopGet() => fetch?.Stop.Cancel();
