@@ -85,13 +85,5 @@ internal static class Report
     private static bool Learned(Dictionary<string, object?> r) => r["learned"] is long l && l == 1;
 
     /// <summary>The AI tool that started the program, from the signal's facts.</summary>
-    private static string AiTool(Dictionary<string, object?> r)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(Str(r, "facts") is { Length: > 0 } f ? f : "{}");
-            return doc.RootElement.TryGetProperty("ИИ инструмент", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-        }
-        catch (JsonException) { return ""; }
-    }
+    private static string AiTool(Dictionary<string, object?> r) => Know.AiTool(r);
 }

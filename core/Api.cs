@@ -148,6 +148,11 @@ internal sealed class Api
             ["measures"] = a => store.Measures(Bool(a, "active")),
             // For the advisor and MCP: facts only, nothing here changes anything.
             ["aiSignal"] = AiSignal,
+            ["know.overview"] = a => Know.Overview(store, core.Config, (int)Long(a, "hours", 24)),
+            ["know.period"] = a => Know.Period(store, Know.Moment(Str(a, "from")), Opt(a, "to") is { } to ? Know.Moment(to) : DateTime.Now, (int)Long(a, "min")),
+            ["know.find"] = a => Know.Find(store, Str(a, "q")),
+            ["know.traffic"] = a => { etw.Traffic.Save(store, now: true); return Know.Traffic(store, Opt(a, "program"), (int)Long(a, "days", 7)); },
+            ["know.folders"] = a => { etw.Visits.Save(store, now: true); return Know.Folders(store, core.Config, (int)Long(a, "days", 7)); },
             ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
             ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException(T("Твърде кратко.")),
             ["update.state"] = _ => updater.State(),
@@ -220,6 +225,7 @@ internal sealed class Api
             ["signal"] = s,
             ["rule"] = rule == null ? null : new { rule.Name, rule.Meaning },
             ["normal"] = s["key"] is string k && store.IsNormal(k),
+            ["around"] = Know.Around(store, s),
             ["program"] = image.Length > 0 ? AiProgram(s["pid"] is long pid ? (int)pid : 0, null, image) : null,
         };
     }

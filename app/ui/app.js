@@ -829,9 +829,16 @@ async function openAdvisor(target, title) {
   openDrawer(box);
   let cfg;
   try { cfg = await call("ai.settings"); } catch (e) { return fail(e); }
+  // The same question for any other AI: copied, with the facts under it. Works without any settings.
+  const copyButton = (cls, question, done) => btn(cls, "sparkle", t("ai.copy"), async () => {
+    try { const c = await call("ai.forCopy", target); await call("ai.copy", { text: c.intro + (question.value.trim() ? "\n\n" + question.value.trim() : "") + "\n\n<facts>\n" + c.facts + "\n</facts>" }); toast(t("ai.copied")); if (done) done(c); } catch (e) { fail(e); }
+  });
   if (cfg.mode === "off") {
-    box.append(el("p", { text: t("ai.off") }),
-      el("button", { class: "btn primary", text: t("ai.toSettings"), onclick: () => { closeDrawer(); show("settings", { tab: "advisor" }); } }));
+    const question = el("textarea", { class: "ask", rows: 2, placeholder: t("ai.question") }), seen = el("div");
+    box.append(el("p", { text: t("ai.copyHow") }), question,
+      el("div", { class: "row" }, copyButton("primary", question, c => seen.replaceChildren(el("details", null, el("summary", { text: t("ai.copiedWhat") }), el("pre", { class: "story", text: c.facts }))))), seen,
+      el("p", { class: "muted small", text: t("ai.copyNote") }),
+      el("p", { class: "muted small" }, t("ai.off") + " ", el("button", { class: "live-link", text: t("ai.toSettings"), onclick: () => { closeDrawer(); show("settings", { tab: "advisor" }); } })));
     return;
   }
   const wait = el("p", { class: "muted", text: t("ai.gathering") });
@@ -860,7 +867,7 @@ async function openAdvisor(target, title) {
     el("p", { class: "muted small", text: t("ai.target", { target: prep.target }) }),
     prep.cloud ? el("p", { class: "note", text: t("ai.cloudNote") }) : null,
     el("details", prep.cloud ? { open: true } : null, el("summary", { text: t("ai.facts") }), el("pre", { class: "story", text: prep.facts })),
-    question, el("div", { class: "row" }, send), answer,
+    question, el("div", { class: "row wrap" }, send, copyButton("quiet", question)), answer,
     el("p", { class: "muted small", text: t("ai.disclaimer") })].filter(Boolean)); // append() would write a missing part as "null"
 }
 
@@ -2070,6 +2077,7 @@ const Demo = {
       "ai.change": () => Object.assign(this._ai, a),
       "ai.token": () => "demo-token", "ai.newToken": () => "demo-token-2", "ai.copy": () => true,
       "ai.prepare": () => ({ id: "x", cloud: true, target: "Claude (claude-opus-5-5)", facts: JSON.stringify({ messiahSignal: { title: s[0].title, image: "C:\\Users\\<потребител>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe" }, rule: { name: "Изнасяне на данни" } }, null, 2) }),
+      "ai.forCopy": () => ({ intro: t("ai.title"), facts: "{ }" }),
       "ai.ask": () => "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env.",
     }[op];
     return new Promise((ok, bad) => setTimeout(() => r ? ok(r()) : bad(new Error(op)), 60));

@@ -268,6 +268,8 @@ internal sealed class MainForm : Form
                 return Ai.Token();
             case "ai.prepare":
                 return await Ai.Prepare(args);
+            case "ai.forCopy":
+                return await Ai.ForCopy(args);
             case "ai.ask":
                 return await Ai.Ask(args["id"]?.GetValue<string>() ?? "", args["question"]?.GetValue<string>(), Speech.Language);
             case "ai.copy":

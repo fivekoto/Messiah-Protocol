@@ -28,6 +28,8 @@ void Check(string what, bool ok)
     output.WriteLine($"{(ok ? "ok  " : "FAIL")}  {what}");
 }
 
+if (args is ["--know", var copy, ..])
+    return KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
 if (args.Contains("--live-scan"))
     return RefusedProbe.Run();
 
@@ -1549,6 +1551,44 @@ try
     }
 
     // --- Traffic and cleaning up ---
+    // What an AI may ask, and what never goes out to it.
+    using (var store = new Store(Path.Combine(temp, "know.db")))
+    {
+        var at = DateTime.Now.AddMinutes(-30);
+        for (var i = 0; i < 3; i++)
+            store.AddSignal(new Signal { Time = at.AddMinutes(i), Kind = "leak", Severity = Severity.Red, Process = "tool.exe", Image = @"C:\Apps\tool.exe", Title = "tool.exe sends data", What = "x", Why = "", Todo = "", Key = "leak|" + i, Facts = new() { ["ИИ инструмент"] = "Some tool" } }, false);
+        store.AddSignal(new Signal { Time = at.AddHours(-5), Kind = "autorun", Severity = Severity.Yellow, Title = "far away", What = "", Why = "", Todo = "", Key = "autorun|x" }, false);
+        store.AddTraffic(DateTime.Today, new[] { (Rules.Stable(@"C:\Apps\tool.exe"), @"C:\Apps\tool.exe", 500L, 70L, 0L, 0L) });
+        store.AddTalks(DateTime.Today, new[] { (Rules.Stable(@"C:\Apps\tool.exe"), "Example Cloud", "US", "", 500L, 70L) });
+        System.Text.Json.Nodes.JsonNode Json(object o) => System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(o))!;
+        var all = Json(Know.Overview(store, new Config(), 24));
+        Check("AI asks: the overview groups equal signals and names the AI tool", all["Groups"]!.AsArray().Any(g => (int)g!["Count"]! == 3 && (string?)g["AiTool"] == "Some tool"));
+        var period = Json(Know.Period(store, at.AddMinutes(-5), DateTime.Now));
+        Check("AI asks: a period holds only its own", period["Signals"]!.AsArray().Single() is { } only && (int)only["Count"]! == 3);
+        Check("AI asks: search", Json(Know.Find(store, "tool.exe"))["Signals"]!.AsArray().Count == 1);
+        var traffic = Json(Know.Traffic(store, "TOOL.exe", 7));
+        Check("AI asks: traffic by the name of a program, and with whom", (long)traffic["Days"]![0]!["sent"]! == 500 && (string?)traffic["TalksTo"]![0]!["Owner"] == "Example Cloud");
+        var id = store.LastSignalId() - 1;
+        var around = Json(Know.Around(store, store.SignalById(id)!));
+        Check("AI asks: what was around a signal, without itself", (int)around["SameKindFromThisProgramIn30Days"]! == 3 && (int)around["TenMinutesAround"]!["Signals"]![0]!["Count"]! == 2);
+        bool Refused(Action ask) { try { ask(); return false; } catch (ArgumentException) { return true; } }
+        Check("AI asks: a wrong time or a whole year at once is refused", Refused(() => Know.Moment("yesterday-ish")) && Refused(() => Know.Period(store, DateTime.Now.AddDays(-300), DateTime.Now)));
+        var before = store.LastSignalId();
+        Json(Know.Folders(store, new Config(), 7));
+        Check("AI asks: asking changes nothing", store.LastSignalId() == before && store.Attention() == (3, 1));
+    }
+    {
+        string Blank(string x) => HiddenKeys.Blank(x, "<key>");
+        var made = string.Concat(Enumerable.Repeat("Ab3", 10));
+        foreach (var (text, want) in new[]
+        {
+            ("run --api-key " + made + " --fast", "run --api-key <key> --fast"), ("X_TOKEN=" + made + " app", "X_TOKEN=<key> app"), ("-H \\\"Authorization: Bearer " + made + "\\\"", "-H \\\"Authorization: Bearer <key>\\\""),
+            ("https://me:hunter22@example.com/x", "https://me:<key>@example.com/x"), ("use sk-" + made + ".", "use <key>."), ("--password=abcd1234", "--password=<key>"), ("echo ghp_" + made, "echo <key>"),
+            // Not keys.
+            ("http://localhost:8080/a", null), ("max_tokens=1500", null), ("--token --verbose", null), ("\"secrets\": 3, \"tokens\": [1]", null), ("PASS=$env:PASS --token %T%", null), ("tokenizer.json 2027-01-01T14:30:00", null),
+        })
+            Check("keys are hidden from the AI: " + text.Replace(made, "…"), Blank(text) == (want ?? text));
+    }
     using (var store = new Store(Path.Combine(temp, "traffic.db")))
     {
         long Sum(DateTime from, string program, string column) => (long)(store.TrafficPrograms(from).SingleOrDefault(p => (string)p["program"]! == program)?[column] ?? 0L);

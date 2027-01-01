@@ -34,9 +34,23 @@ internal static class Mcp
     private static JsonObject Prop(string type, string description) => new() { ["type"] = type, ["description"] = description };
 
     private static readonly JsonArray Tools = new(
+        Tool("overview", Say("Започни оттук: какво стана през последните часове, събрано по програма и вид, с преценка на Messiah (важно, за проверка, шум) и номер на сигнал за всяка група."),
+            new JsonObject { ["hours"] = Prop("integer", Say("Колко часа назад (1–336, по подразбиране 24).")) }),
+        Tool("what_happened", Say("Какво стана между два момента: сигналите по ред и програмите, които са приключили тогава. За връзка между събития."),
+            new JsonObject { ["from"] = Prop("string", Say("Начало: 14:30 (днес) или 2027-01-31T14:30.")), ["to"] = Prop("string", Say("Край, по подразбиране сега. Най-много 7 дни.")), ["min_severity"] = Prop("integer", Say("Най-малка тежест: 0, 1 или 2.")) }, "from"),
+        Tool("search", Say("Търси във всичко записано: програма, файл, адрес, фирма или дума."),
+            new JsonObject { ["query"] = Prop("string", Say("Поне 2 знака.")) }, "query"),
+        Tool("traffic", Say("Колко е изпратено и получено (в байтове) по дни. С програма: и на кои фирми и държави. Съдържанието не се вижда."),
+            new JsonObject { ["program"] = Prop("string", Say("Име или път, например brave.exe. Без него: всички програми.")), ["days"] = Prop("integer", Say("Колко дни назад (1–366, по подразбиране 7). С кого говори се пази 31 дни.")) }),
+        Tool("ai_tools_work", Say("Какво са чели, променяли, трили, пускали и изпращали ИИ инструментите, по папки. Ако ти си един от тях, кажи го."),
+            new JsonObject { ["days"] = Prop("integer", Say("Колко дни назад (1–31, по подразбиране 1).")) }),
+        Tool("guarded_folders", Say("Защитените папки: заключени ли са, кои програми са влизали, кога и колко файла са отворили. Без имена на файлове."),
+            new JsonObject { ["days"] = Prop("integer", Say("Колко дни назад (1–31, по подразбиране 7).")) }),
+        Tool("starts_with_windows", Say("Какво тръгва само с Windows, без частите на самия Windows: откъде, подписано ли е и какво е отбелязал Messiah."),
+            new JsonObject()),
         Tool("recent_alerts", Say("Последните сигнали на Messiah (id, време, вид, тежест 0 сиво/1 жълто/2 червено, заглавие)."),
             new JsonObject { ["limit"] = Prop("integer", Say("Колко (1–50, по подразбиране 20).")), ["min_severity"] = Prop("integer", Say("Най-малка тежест: 0, 1 или 2.")) }),
-        Tool("explain_alert", Say("Всичко за един сигнал: правилото, тежестта, фактите, историята на програмата, профила на файла, скрипта и адресите."),
+        Tool("explain_alert", Say("Всичко за един сигнал: правилото, тежестта, фактите, десетте минути около него, колко често се случва, историята на програмата, профила на файла, скрипта и адресите."),
             new JsonObject { ["id"] = Prop("integer", Say("Номерът на сигнала.")) }, "id"),
         Tool("process_story", Say("Историята на програма: кой я пусна, команда, деца, пипнати файлове по папки, къде прати и колко."),
             new JsonObject { ["pid"] = Prop("integer", Say("Номер на процеса (от последния половин час).")), ["image"] = Prop("string", Say("Пълен път до програмата, ако процесът е приключил отдавна.")) }),
@@ -93,7 +107,9 @@ internal static class Mcp
                     ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
                     ["serverInfo"] = new JsonObject { ["name"] = "messiah", ["version"] = typeof(Mcp).Assembly.GetName().Version?.ToString(3) },
                     ["instructions"] = Say("Messiah следи какво правят програмите на този Windows компютър. Инструментите само четат. ") +
-                                       Say("Сигналите и тежестта им идват от правилата на Messiah; действията (спиране, блокиране) прави само човекът в прозореца на Messiah."),
+                                       Say("Сигналите и тежестта им идват от правилата на Messiah; действията (спиране, блокиране) прави само човекът в прозореца на Messiah. ") +
+                                       Say("Първо виж overview, после explain_alert за конкретен сигнал и what_happened за времето около него. Messiah вижда кои файлове са отворени и колко е изпратено, но не и какво е изпратено: не го твърди. ") +
+                                       Say("Отговаряй просто и кратко, за човек без технически опит. Ако сигналът е за теб самия (ИИ инструмент), кажи го ясно и остави човека да прецени."),
                 };
             case "ping":
                 return new JsonObject();
@@ -124,23 +140,50 @@ internal static class Mcp
         }
     }
 
+    private static JsonNode Brief(JsonNode? r)
+    {
+        var o = new JsonObject();
+        foreach (var k in new[] { "id", "ts", "kind", "severity", "title", "process" })
+            o[k] = r?[k]?.DeepClone();
+        return o;
+    }
+
     private static async Task<JsonNode?> Call(CoreClient core, string name, JsonObject a)
     {
         string Text(string key) => Facts.Unredact(a[key]?.GetValue<string>() ?? throw new ArgumentException(Say($"Липсва „{key}“.")));
         long Number(string key, long fallback) => a[key] is JsonValue v && v.TryGetValue<long>(out var n) ? n : fallback;
         switch (name)
         {
+            case "overview":
+                return Advisor.Data(await core.Call("know.overview", new JsonObject { ["hours"] = Math.Clamp(Number("hours", 24), 1, 336) }));
+            case "what_happened":
+                var period = new JsonObject { ["from"] = Text("from"), ["min"] = Math.Clamp(Number("min_severity", 0), 0, 2) };
+                if (a["to"] is JsonValue) period["to"] = Text("to");
+                return Advisor.Data(await core.Call("know.period", period));
+            case "search":
+                return Advisor.Data(await core.Call("know.find", new JsonObject { ["q"] = Text("query") }));
+            case "traffic":
+                var about = new JsonObject { ["days"] = Math.Clamp(Number("days", 7), 1, 366) };
+                if (a["program"] is JsonValue) about["program"] = Text("program");
+                return Advisor.Data(await core.Call("know.traffic", about));
+            case "ai_tools_work":
+                var work = Advisor.Data(await core.Call("aiTools", new JsonObject { ["days"] = Math.Clamp(Number("days", 1), 1, 31) }))?.DeepClone();
+                foreach (var tool in work?["tools"] as JsonArray ?? new JsonArray())
+                    if (tool?["events"] is JsonArray events) // the numbers and titles are enough: explain_alert has the rest
+                        tool["events"] = new JsonArray(events.Select(Brief).ToArray());
+                return work;
+            case "guarded_folders":
+                return Advisor.Data(await core.Call("know.folders", new JsonObject { ["days"] = Math.Clamp(Number("days", 7), 1, 31) }));
+            case "starts_with_windows":
+                var items = Advisor.Data(await core.Call("startup", new JsonObject()))?["items"] as JsonArray ?? new JsonArray();
+                return new JsonArray(items.Where(i => i?["windows"]?.GetValue<bool>() != true).Take(80).Select(i => i!.DeepClone()).ToArray());
             case "recent_alerts":
                 var rows = Advisor.Data(await core.Call("signals", new JsonObject
                 {
                     ["limit"] = Math.Clamp(Number("limit", 20), 1, 50),
                     ["min"] = Math.Clamp(Number("min_severity", 0), 0, 2),
                 })) as JsonArray ?? new JsonArray();
-                return new JsonArray(rows.Select(r => (JsonNode)new JsonObject
-                {
-                    ["id"] = r?["id"]?.DeepClone(), ["ts"] = r?["ts"]?.DeepClone(), ["kind"] = r?["kind"]?.DeepClone(),
-                    ["severity"] = r?["severity"]?.DeepClone(), ["title"] = r?["title"]?.DeepClone(), ["process"] = r?["process"]?.DeepClone(),
-                }).ToArray());
+                return new JsonArray(rows.Select(Brief).ToArray());
             case "explain_alert":
                 return await Advisor.Gather(core, new JsonObject { ["signal"] = Number("id", 0) });
             case "process_story":

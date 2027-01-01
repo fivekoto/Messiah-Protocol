@@ -514,6 +514,17 @@ internal sealed class Store : IDisposable
     public Dictionary<string, object?>? SignalById(long id) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE id=$id", ("$id", id)).FirstOrDefault();
 
+    public List<Dictionary<string, object?>> SignalsBetween(DateTime from, DateTime to) =>
+        Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $f AND ts < $t ORDER BY id LIMIT 5000", ("$f", from.ToString("O")), ("$t", to.ToString("O")));
+
+    /// <summary>The programs that ended in a period, the ones with the most runs first.</summary>
+    public List<(string Image, long Times, string Last)> StoriesBetween(DateTime from, DateTime to) =>
+        Rows("SELECT image, COUNT(*) AS n, MAX(ts) AS last FROM stories WHERE ts >= $f AND ts < $t AND image <> '' GROUP BY image ORDER BY n DESC LIMIT 200", ("$f", from.ToString("O")), ("$t", to.ToString("O")))
+            .Select(r => ((string)r["image"]!, (long)r["n"]!, (string)r["last"]!)).ToList();
+
+    public long CountLike(string kind, string process, DateTime since) =>
+        (long)Rows("SELECT COUNT(*) AS n FROM signals WHERE kind=$k AND process=$p AND ts >= $t", ("$k", kind), ("$p", process), ("$t", since.ToString("O"))).Single()["n"]!;
+
     public long LastSignalId() => Scalar<long>("SELECT COALESCE(MAX(id), 0) FROM signals");
 
     /// <summary>Red and yellow signals you have not looked at yet (learned ones never need you).</summary>

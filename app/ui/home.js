@@ -447,6 +447,7 @@ const Home = {
           s.running && btn("danger", "stop", t("act.stop"), async () => { await stopProgram(s.pid, name); poll(true); }),
           s.image && s.image.includes("\\") && btn("", "ban", t("act.block"), async () => { await blockProgram(s.image, name); poll(true); }),
           btn(s.running ? "" : "primary", "info", t("live.details"), () => openSignal(s.id)),
+          btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ signal: s.id }, s.title)),
           own && waitCount(own.wait) > 1 && btn("", "list", t("live.wait.same", { name: own.p.label || own.p.name, n: waitCount(own.wait) }), () => choose(own)),
           n > 1 && btn("quiet", "list", t("live.all", { n }), () => { signalOpts = { filter: "important" }; show("signals", signalOpts); }),
           btn("quiet", "check", t("live.later"), () => { hushed = Math.max(...alerts.map(a => a.id)); panel = ""; shownAlert = 0; feedPanel(); })));

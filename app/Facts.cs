@@ -264,9 +264,10 @@ internal static class Facts
         return hidden;
     }
 
-    /// <summary>Replaces your user name, computer name and personal folders with labels (&lt;Документи&gt;\*.pdf).</summary>
+    /// <summary>Replaces your user name, computer name and personal folders with labels (&lt;Документи&gt;\*.pdf), and blanks keys and passwords.</summary>
     public static string Redact(string text)
     {
+        text = HiddenKeys.Blank(text, Say("<скрит ключ>"));
         foreach (var (real, label) in Hidden())
             text = text.Replace(real, Say(label), StringComparison.OrdinalIgnoreCase)
                        .Replace(real.Replace("\\", "\\\\"), Say(label), StringComparison.OrdinalIgnoreCase); // as written inside JSON

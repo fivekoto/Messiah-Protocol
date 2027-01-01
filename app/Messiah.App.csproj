@@ -28,6 +28,7 @@
   <ItemGroup>
     <Compile Include="..\core\Lang.cs" Link="Lang.cs" />
     <Compile Include="..\core\Popups.cs" Link="Popups.cs" />
+    <Compile Include="..\core\HiddenKeys.cs" Link="HiddenKeys.cs" />
     <EmbeddedResource Include="..\core\Texts.en.txt" LogicalName="Texts.en.txt" WithCulture="false" />
     <Using Include="Messiah.App.Speech" Static="true" />
     <Using Include="Messiah" />
