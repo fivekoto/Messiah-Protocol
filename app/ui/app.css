@@ -715,3 +715,10 @@ button.sort.on { color: var(--ink); }
 .lock-bar.looking i { width: 30% !important; animation: lock-look 1.4s ease-in-out infinite alternate; transition: none; }
 @keyframes lock-look { from { transform: translateX(0); } to { transform: translateX(233%); } }
 @media (prefers-reduced-motion: reduce) { .lock-bar.looking i { animation: none; } .lock-bar i { transition: none; } }
+.guard-help { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 12px; max-width: 720px; }
+.guard-help dt { font-weight: 600; }
+.guard-help dd { margin: 0; color: var(--muted); }
+details.help { margin-bottom: 14px; }
+details.help summary { cursor: pointer; }
+details.help ul { margin: 8px 0 0; padding-left: 18px; }
+details.help li + li { margin-top: 6px; }

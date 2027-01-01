@@ -1329,7 +1329,8 @@ function lockWork(g, text, row, again, tick) {
 }
 
 async function tabGuards(box) {
-  box.append(el("p", { class: "help", text: t("guards.help") }), el("p", { class: "help", text: t("guards.safe") }), el("p", { class: "help", text: t("guards.lockHelp") }));
+  box.append(el("dl", { class: "guard-help" }, ["guards", "lock"].map(k => [el("dt", { text: t("guards.h." + k) }), el("dd", { text: t("guards.h." + k + "Is") })])),
+    el("details", { class: "help" }, el("summary", { text: t("guards.h.more") }), el("ul", null, ["fast", "bait", "admin", "out"].map(k => el("li", { text: t("guards.h." + k) })))));
   box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
     try {
       const path = await call("app.pickFolder");
