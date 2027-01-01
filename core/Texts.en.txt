@@ -1910,3 +1910,25 @@ The person has marked this as normal.
 The same kind of signal came from this program {0} times in 30 days. That alone does not make it harmless.
 Сред отвореното има пароли, бисквитки или ключове. Това не е „Спокойно“, дори да се повтаря често: най-малкото е „Провери“.
 Among what was opened are passwords, cookies or keys. That is not “Calm”, even if it repeats often: it is at least “Check”.
+Не стана този път ({0}): {1} Messiah опитва пак.
+It did not work this time ({0}): {1} Messiah tries again.
+Паметта на компютъра свършва
+The computer is running out of memory
+Остават {0} от {1} GB.
+{0} of {1} GB are left.
+\n\nНай-много държат:
+\n\nThese hold the most:
+Когато паметта свърши, програмите се сриват и незапазеното се губи. Екранът също може да изгасне за малко.
+When memory ends, programs crash and unsaved work is lost. The screen can also go dark for a moment.
+Запази си работата и затвори програмата от списъка, която не ти трябва сега.
+Save your work and close the program in the list that you do not need now.
+Messiah спря, защото паметта свърши
+Messiah stopped because memory ran out
+По това време паметта на компютъра беше пълна. Тогава програмите се сриват. Windows пусна Messiah отново.
+The computer’s memory was full at that time. Programs crash then. Windows started Messiah again.
+Затвори програми, които не ползваш. Ако се случва без много отворени програми, виж сигналите около този час.
+Close programs you do not use. If it happens without many programs open, look at the signals around that time.
+Паметта свършва
+Memory is running out
+Windows почти няма памет за програмите. Казва кои я държат.
+Windows has almost no memory left for programs. Says which ones hold it.

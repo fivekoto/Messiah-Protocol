@@ -30,6 +30,8 @@ void Check(string what, bool ok)
 
 if (args is ["--know", var copy, ..])
     return args.Contains("--ask") ? KnowProbe.Ask(copy, args[2], args[3], args.Skip(5).ToArray()) : KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
+if (args.Contains("--no-memory"))
+    return MemoryTests.Child();
 if (args.Contains("--live-scan"))
     return RefusedProbe.Run();
 
@@ -973,6 +975,9 @@ try
         Check($"{x} is local", Rules.IsLocalAddress(x));
     foreach (var x in new[] { "223.5.5.5", "240.0.0.1", "8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8", "172.40.1.1" })
         Check($"{x} is not", !Rules.IsLocalAddress(x));
+
+    // --- No memory left ---
+    MemoryTests.Run(Check);
 
     // --- Watching that was cut ---
     var quiet = new Silence();

@@ -39,7 +39,7 @@ internal static class FileCheck
     public static void Start(SignalBus signals)
     {
         bus = signals;
-        new Thread(Work) { IsBackground = true, Name = "FileCheck", Priority = ThreadPriority.BelowNormal }.Start();
+        Steady.Start("FileCheck", () => Steady.Loop("FileCheck", TimeSpan.FromSeconds(3), Work, default, bus.Info), default, bus.Info, ThreadPriority.BelowNormal);
     }
 
     public static bool HasKey => File.Exists(KeyFile);

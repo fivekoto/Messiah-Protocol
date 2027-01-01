@@ -142,30 +142,35 @@ internal sealed class CoreService : BackgroundService
         bus.Upgrade.Begin(Environment.OSVersion.Version.Build, DateTime.Now);
         if (store.DropBroadNormals() is > 0 and var dropped)
             bus.Info(T($"„Това е нормално“ вече важи за отделен скрипт или папка: махнати са {dropped} стари записа, които важаха за цяла програма."));
-        CheckLastStop();
-        CheckRulesOff();
-        Setup.RegisterIfInstalled();
-        store.SetState("cleanStop", "0");
-        guard.PlantBait();
+        // One that fails (also for lack of memory, right after a crash) must not keep the guard from starting.
+        Steady.Try("last-stop", CheckLastStop, bus.Info);
+        Steady.Try("rules-off", CheckRulesOff, bus.Info);
+        Steady.Try("installed", Setup.RegisterIfInstalled, bus.Info);
+        Steady.Try("clean-stop", () => store.SetState("cleanStop", "0"), bus.Info);
+        Steady.Try("bait", guard.PlantBait, bus.Info);
 
         Thread? etwThread = null;
         if (!noEtw)
         {
-            etwThread = new Thread(() => RunEtw(stop)) { IsBackground = true, Name = "ETW" };
-            etwThread.Start();
-            new Thread(() => RunDns(stop)) { IsBackground = true, Name = "DNS" }.Start();
+            etwThread = Steady.Start("ETW", () => Steady.Loop("ETW", TimeSpan.FromSeconds(5), () => RunEtw(stop), stop, bus.Info), stop, bus.Info);
+            Steady.Start("DNS", () => Steady.Loop("DNS", TimeSpan.FromSeconds(30), () => RunDns(stop), stop, bus.Info), stop, bus.Info);
         }
 
-        var serving = api.Serve(stop);
-
-        var lastStats = Stopwatch.StartNew();
-        var cpu = Process.GetCurrentProcess().TotalProcessorTime;
-        while (!stop.IsCancellationRequested)
+        // The channel to the window: opened again if it breaks.
+        async Task Serving()
         {
-            ReloadConfig();
-            foreach (var w in watchers)
-                w.Tick(store);
-            store.SetState("heartbeat", DateTime.Now.ToString("O"));
+            while (!stop.IsCancellationRequested)
+                try { await api.Serve(stop); }
+                catch (Exception ex)
+                {
+                    bus.Info(ex.Message);
+                    await Task.Delay(2000, stop).ContinueWith(_ => { });
+                }
+        }
+        var serving = Serving();
+
+        void Round()
+        {
             if (bus.Upgrade.Summary(DateTime.Now) is { } upgraded)
                 bus.Raise(upgraded);
             etw.FlushUdp();
@@ -200,6 +205,13 @@ internal sealed class CoreService : BackgroundService
             {
                 bus.Info(T("Записите не бяха почистени или запазени: ") + ex.Message);
             }
+        }
+
+        var lastStats = Stopwatch.StartNew();
+        var cpu = TimeSpan.Zero;
+        Steady.Try("stats", () => cpu = Process.GetCurrentProcess().TotalProcessorTime, bus.Info);
+        void Stats()
+        {
             if (lastStats.Elapsed > TimeSpan.FromMinutes(5))
             {
                 var now = Process.GetCurrentProcess().TotalProcessorTime;
@@ -210,6 +222,19 @@ internal sealed class CoreService : BackgroundService
                 cpu = now;
                 lastStats.Restart();
             }
+        }
+
+        while (!stop.IsCancellationRequested)
+        {
+            // Each on its own: one that fails for lack of memory must not take the others, or the guard, with it.
+            Steady.Try("memory", LookAtMemory, bus.Info);
+            Steady.Try("config", ReloadConfig, bus.Info);
+            if (!Memory.NoneNow) // a look cut short by lack of memory could take what it missed for gone
+                foreach (var w in watchers)
+                    Steady.Try(w.Name, () => w.Tick(store), bus.Info);
+            Steady.Try("heartbeat", () => store.SetState("heartbeat", DateTime.Now.ToString("O")), bus.Info);
+            Steady.Try("round", Round, bus.Info);
+            Steady.Try("stats", Stats, bus.Info);
             try { await Task.Delay(TimeSpan.FromSeconds(Math.Max(2, config.WatchSeconds)), stop); }
             catch (TaskCanceledException) { break; }
         }
@@ -304,6 +329,21 @@ internal sealed class CoreService : BackgroundService
         Key = "messiah-stopped|events|" + DateTime.Now.ToString("O"),
     };
 
+    private readonly Memory memory = new();
+
+    private void LookAtMemory()
+    {
+        var now = Memory.Now();
+        if (Memory.IsLow(now))
+            store.SetState("memoryLow", DateTime.Now.ToString("O"));
+        if (memory.Look(now))
+            bus.Raise(Memory.Signal(now, Memory.Largest(etw.ImageOf, 5)));
+    }
+
+    /// <summary>Did the last stop come while memory was full? Then it was most likely a crash.</summary>
+    internal static bool StoppedByMemory(string? lowAt, DateTime lastBeat, bool lowNow) =>
+        lowNow || lowAt != null && DateTime.Parse(lowAt) is var low && low > lastBeat.AddMinutes(-2);
+
     /// <summary>Was Messiah stopped last time without saying goodbye? And was Windows running at that moment?</summary>
     private void CheckLastStop()
     {
@@ -314,18 +354,21 @@ internal sealed class CoreService : BackgroundService
         var lastBeat = DateTime.Parse(beat);
         var bootedAt = DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
         var windowsWasRunning = lastBeat > bootedAt;
+        var full = windowsWasRunning && StoppedByMemory(store.GetState("memoryLow"), lastBeat, Memory.LowNow);
         bus.Raise(new Signal
         {
             Kind = "messiah-stopped",
-            Severity = windowsWasRunning ? Severity.Red : Severity.Gray,
-            Title = windowsWasRunning ? T("Messiah беше спрян") : T("Messiah не спря нормално при последното изключване"),
+            Severity = full ? Severity.Yellow : windowsWasRunning ? Severity.Red : Severity.Gray,
+            Title = full ? T("Messiah спря, защото паметта свърши") : windowsWasRunning ? T("Messiah беше спрян") : T("Messiah не спря нормално при последното изключване"),
             What = windowsWasRunning
                 ? T($"Пазачът спря около {lastBeat:dd.MM HH:mm}, докато Windows работеше, без нормално спиране.")
                 : T($"Последният знак от пазача е в {lastBeat:dd.MM HH:mm}; после компютърът е бил изключен или рестартиран."),
-            Why = windowsWasRunning
+            Why = full ? T("По това време паметта на компютъра беше пълна. Тогава програмите се сриват. Windows пусна Messiah отново.")
+                : windowsWasRunning
                 ? T("Зловредните програми често спират защитата, преди да действат.")
                 : T("Обикновено е спиране на тока, срив или принудително изключване."),
-            Todo = windowsWasRunning
+            Todo = full ? T("Затвори програми, които не ползваш. Ако се случва без много отворени програми, виж сигналите около този час.")
+                : windowsWasRunning
                 ? T("Ако не си го спрял ти, виж сигналите отпреди и след този час.")
                 : T("Нищо, ако помниш изключването."),
             Key = "messiah-stopped|" + lastBeat.ToString("O"),

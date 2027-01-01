@@ -19,8 +19,7 @@ internal sealed class Inspector : IDisposable
     public Inspector(SignalBus bus)
     {
         this.bus = bus;
-        thread = new Thread(Work) { IsBackground = true, Name = "Inspector", Priority = ThreadPriority.BelowNormal };
-        thread.Start();
+        thread = Steady.Start("Inspector", Work, default, bus.Info, ThreadPriority.BelowNormal)!;
     }
 
     public void Started(Proc p, bool baseline)
@@ -51,7 +50,7 @@ internal sealed class Inspector : IDisposable
                 else
                     CheckReplaced(image, proc, job == Job.Baseline);
             }
-            catch (Exception ex) { bus.Info(T($"Проверка на {Path.GetFileName(image)}: {ex.Message}")); }
+            catch (Exception ex) { Steady.Try("Inspector", () => bus.Info(T($"Проверка на {Path.GetFileName(image)}: {ex.Message}")), null); }
         }
     }
 

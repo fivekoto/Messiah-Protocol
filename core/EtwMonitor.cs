@@ -117,8 +117,13 @@ internal sealed partial class EtwMonitor : IDisposable
         k.TcpIpAcceptIPV6 += d => OnAccept(d.ProcessID, d.daddr.ToString(), d.dport);
         lock (gate)
             contents.Clear();
-        new Thread(() => CheckReading()) { IsBackground = true, Name = "read-check" }.Start();
-        try { session.Source.Process(); }
+        try
+        {
+            // Inside: if Windows refuses the thread, the session is still closed and opened again.
+            Steady.NeedRoom();
+            new Thread(() => Steady.Try("read-check", () => CheckReading(), bus.Info)) { IsBackground = true, Name = "read-check" }.Start();
+            session.Source.Process();
+        }
         finally { session.Dispose(); }
     }
 

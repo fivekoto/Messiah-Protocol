@@ -64,7 +64,7 @@ internal sealed class AgentFiles : IDisposable
     public AgentFiles(SignalBus bus)
     {
         this.bus = bus;
-        timer = new Timer(_ => Work(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        timer = new Timer(_ => Steady.Try("agent-files", Work, bus.Info), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
     }
 
     /// <summary>A process opened or wrote an agent file. It is read two seconds after the last touch.</summary>

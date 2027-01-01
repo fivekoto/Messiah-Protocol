@@ -89,7 +89,7 @@ internal sealed class Baits : IDisposable
             return;
         }
         held[path] = h;
-        h.Wait = ThreadPool.RegisterWaitForSingleObject(opened, (_, _) =>
+        h.Wait = ThreadPool.RegisterWaitForSingleObject(opened, (_, _) => Steady.Try("bait", () =>
         {
             h.Decided.Wait(Longest);
             lock (held)
@@ -104,7 +104,7 @@ internal sealed class Baits : IDisposable
                         _ = TakeAgain(near);
                     }
                 }
-        }, null, -1, executeOnlyOnce: true);
+        }, null), null, -1, executeOnlyOnce: true);
     }
 
     private void LetGo(string path)

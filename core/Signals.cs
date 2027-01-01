@@ -114,7 +114,12 @@ internal sealed class SignalBus
         }
     }
 
-    public void Info(string text) => Write(ConsoleColor.DarkGray, $"{DateTime.Now:HH:mm:ss} {text}");
+    /// <summary>A line in the log. Often written because something failed, so it never fails itself.</summary>
+    public void Info(string text)
+    {
+        try { Write(ConsoleColor.DarkGray, $"{DateTime.Now:HH:mm:ss} {text}"); }
+        catch (Exception) { }
+    }
 
     private void Print(long id, Signal s, bool learned)
     {
