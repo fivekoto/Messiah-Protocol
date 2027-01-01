@@ -495,6 +495,12 @@ By size, {0} of the files may have been sent whole. The other {1} are too big to
 \n\nFiles:
 неизвестен размер
 unknown size
+изтрит, преди да му се види размерът
+deleted before its size could be seen
+, вече го няма
+, no longer there
+Размерът не се знае, затова приеми, че може да е изпратено всичко.
+The size is not known, so take it that all of it may have been sent.
 \n• и още {0}
 \n• and {0} more
 \n\nИзпратено най-много към:

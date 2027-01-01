@@ -1107,6 +1107,17 @@ try
         Check("the files that fit come first", mixed.Contains("1 of the files may have been sent whole") && mixed.IndexOf("small.pdf") < mixed.IndexOf("v.mp4"));
         var many = Say(sent, Enumerable.Range(0, 9).Select(i => F(i + ".pdf", 1000)).Append(F("k.env", 10, "KEYS")).ToArray());
         Check("a secret is named and listed first", many.Contains("among them: KEYS") && many.IndexOf("k.env") < many.IndexOf("0.pdf") && many.Contains("and 5 more"));
+        var sizeFile = Path.Combine(Path.GetTempPath(), "messiah-size-" + Environment.ProcessId + ".txt");
+        File.WriteAllText(sizeFile, new string('x', 3000));
+        var sizePair = new KeyValuePair<string, string?>(sizeFile, "KEYS");
+        Check("size: of a file that is there", LeakText.Measure(new[] { sizePair }).Single() is { Size: 3000, Gone: false });
+        var sizeThen = LeakText.SizeOf(sizeFile);
+        File.Delete(sizeFile);
+        var sizeKept = LeakText.Measure(new[] { sizePair }, null, _ => sizeThen).Single();
+        Check("size: deleted since, the size from when it was opened is told", sizeKept is { Size: 3000, Gone: true } && Say(sent, sizeKept).Contains("3 KB, no longer there"));
+        var sizeLost = LeakText.Measure(new[] { sizePair }).Single();
+        Check("size: deleted before it was seen says so, and nothing is concluded from the size", sizeLost is { Size: null, Gone: true } && Say(sent, sizeLost) is var sizeWords && sizeWords.Contains("deleted before its size") && sizeWords.Contains("size is not known") && !sizeWords.Contains("By size"));
+        Check("size: a disk that is not there is not a deleted file", !LeakText.Measure(new[] { new KeyValuePair<string, string?>(@"\\server.example\a\b.txt", null) }).Single().Gone);
         var who = LeakText.Who(new[] { (@"D:\t\k.env", "reader.exe"), (@"D:\t\K.env", "reader.exe") }, new Dictionary<string, long> { ["sender.exe"] = 90 * 1024, ["reader.exe"] = 29 * 1024 });
         var team = Lang.Pick(LeakText.What("sh.exe", "sh.exe", new[] { F("k.env", 10, "KEYS") }, sent, new[] { "x" }, who, null), "en");
         Check("who opened and who sent is told", team.Contains("sh.exe and the programs it started") &&

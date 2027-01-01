@@ -179,9 +179,11 @@ internal sealed class Proc
     }
 
     /// <summary>What kind of secret a file is (null for a personal file) and the program that opened it.</summary>
-    internal readonly record struct Opened(string? Secret, string By);
+    internal readonly record struct Opened(string? Secret, string By, long? Size = null);
 
-    public void Remember(string path, string? secret) => Remember(path, new Opened(secret, Name));
+    // The size is taken at once: a temporary file may be gone when the signal is written.
+    public void Remember(string path, string? secret) =>
+        Remember(path, new Opened(secret, Name, Fresh.Count < LeakText.Measured || secret != null ? LeakText.SizeOf(path) : null));
 
     internal void Remember(string path, Opened opened)
     {

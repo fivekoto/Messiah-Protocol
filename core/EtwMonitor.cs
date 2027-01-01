@@ -1212,6 +1212,7 @@ internal sealed partial class EtwMonitor : IDisposable
         var served = at.ServedAfter > sentAfter / 2;
         var dest = at.SentAfterTo.OrderByDescending(kv => kv.Value).Take(3)
             .Select(kv => $"{Names.Label(kv.Key)} – {Rules.Kb(kv.Value)}").ToList();
+        var sizes = opened.GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Max(kv => kv.Value.Size), StringComparer.OrdinalIgnoreCase);
         var who = LeakText.Who(opened.Select(kv => (kv.Key, kv.Value.By)), at.SentAfterBy);
         if (severity == Severity.Red)
         {
@@ -1241,7 +1242,7 @@ internal sealed partial class EtwMonitor : IDisposable
                         : files == 0 ? T($"{Called(at)} изпрати данни след отваряне на твои файлове")
                         : T($"{Called(at)} изпрати данни след четене на твой файл")) +
                     (away ? T(", докато те нямаше") : ""),
-            What = LeakText.What(at.Name, at.Chain(Called), LeakText.Measure(fresh, unread), sentAfter, dest, who, at.Ai is { } ai ? Called(ai) : null, carried, served, Called(at), above),
+            What = LeakText.What(at.Name, at.Chain(Called), LeakText.Measure(fresh, unread, sizes.GetValueOrDefault), sentAfter, dest, who, at.Ai is { } ai ? Called(ai) : null, carried, served, Called(at), above),
             Why = files == 0
                 ? T("Отворен файл още не е прочетен: така програмите гледат датата и размера. Казваме ти го, защото може да го прочетат по-късно.")
                 : browser
