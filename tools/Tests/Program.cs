@@ -345,7 +345,9 @@ try
             e.TellAiAgain();
             Check("AI: and no longer when taken back", e.Work.Tool(other) == null);
             Check("AI: a browser, a script host or Windows itself cannot be marked", !new[] { @"C:\X\chrome.exe", @"C:\X\python.exe", Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\notepad.exe" }.Any(AiWork.MayBeTool));
-            Check("AI: no signals from counting", store.Signals(0, 0, 50, 0, true).All(s => (string)s["kind"]! == "ai-script"));
+            // "Online for the first time" is about the sends above, and comes from another thread: now or a little later.
+            var told = store.Signals(0, 0, 50, 0, true).Where(s => (string)s["kind"]! is not ("ai-script" or "first-net")).Select(s => $"{s["kind"]}: {s["title"]} {s["process"]} {s["what"]}").ToList();
+            Check("AI: no signals from counting" + string.Concat(told.Select(t => " | " + t)), told.Count == 0);
 
             var clock = System.Diagnostics.Stopwatch.StartNew();
             for (var i = 0; i < 200_000; i++) e.Work.Changed(other, there + @"\b.js");
