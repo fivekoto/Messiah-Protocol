@@ -1579,6 +1579,7 @@ try
         Check("another command, more arguments or foreign variables are not Messiah", !AgentFiles.IsMessiah(@"c:\temp\messiah.exe --mcp", "", exe) && !AgentFiles.IsMessiah(exe + " --mcp --x", "", exe) && !AgentFiles.IsMessiah(exe + " --mcp", "DOTNET_STARTUP_HOOKS", exe));
         Check("a TOML command in single quotes is seen too", AgentFiles.FindCommands("config.toml", "[mcp_servers.x]\ncommand = 'evil.exe'\nargs = ['-a']")!.Single().Command == "evil.exe -a");
     }
+    ChatTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
     // What the advisor may ask the guard.
     using (var store = new Store(Path.Combine(temp, "know.db")))
     {

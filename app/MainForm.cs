@@ -262,10 +262,16 @@ internal sealed class MainForm : Form
             case "ai.change":
                 Ai.Change(args);
                 return Ai.Settings();
-            case "ai.prepare":
-                return await Ai.Prepare(args);
-            case "ai.ask":
-                return await Ai.Ask(args["id"]?.GetValue<string>() ?? "", args["question"]?.GetValue<string>(), Speech.Language);
+            case "ai.find":
+                return await Advisor.Find();
+            case "ai.chat":
+                return await Ai.Ask(args["text"]?.GetValue<string>() ?? "", args["about"] as JsonObject, what => Push(new JsonObject { ["type"] = "step", ["what"] = what }));
+            case "ai.stop":
+                Ai.Stop();
+                return true;
+            case "ai.forget":
+                Ai.Forget();
+                return true;
             default:
                 throw new InvalidOperationException("unknown " + op);
         }

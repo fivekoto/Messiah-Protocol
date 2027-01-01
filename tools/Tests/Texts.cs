@@ -33,13 +33,13 @@ internal static class Texts
                 continue;
             foreach (var n in CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes())
             {
-                if (KeyOf(n) is not { } key || !Bulgarian.IsMatch(key) || Alone.Contains(key) || key.StartsWith("Ти си помощникът"))
+                if (KeyOf(n) is not { } key || !Bulgarian.IsMatch(key) || Alone.Contains(key) || key.StartsWith("Ти си помощникът") || key.Contains("yesterday|") || key.Contains("|month|") || key.Contains("|week|"))
                     continue;
                 used++;
                 if (!Lang.English.ContainsKey(key) && Lang.Pick(key, "en") == key)
                     missing.Add($"{Path.GetFileName(file)}: {key}");
                 // Values are looked up when they are put into a text; a text with places for values must go through T.
-                if (n is InterpolatedStringExpressionSyntax && n.Parent?.Parent?.Parent is not InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: "T" or "Say" } })
+                if (n is InterpolatedStringExpressionSyntax && n.Parent?.Parent?.Parent is not InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.Text: "T" or "Say" } or MemberAccessExpressionSyntax { Name.Identifier.Text: "T" } })
                     unwrapped.Add($"{Path.GetFileName(file)}: {key}");
             }
         }

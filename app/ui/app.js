@@ -61,6 +61,8 @@ if (native) {
         if (msg.offline) setOffline(true);
         p.reject(new Error(msg.error || "?"));
       }
+    } else if (msg.type === "step") {
+      talkStep(msg.what);
     } else if (msg.type === "changed") {
       refresh(true);
     } else if (msg.type === "open") {
@@ -825,79 +827,82 @@ function sentList(rows) {
 const AdviceHeads = ["Какво е", "Какво направи", "Нормално ли е", "Какво да направиш", "What it is", "What it did", "Is it normal", "What to do",
   "Важно", "За проверка", "Шум", "Important", "Worth a look", "Noise"];
 
-// The advisor is off: what it is and the way to turn it on.
-const turnOn = () => [el("p", { text: t("ai.off") }), el("div", { class: "row" }, btn("primary", "sparkle", t("ai.toSettings"), () => { closeDrawer(); show("settings", { tab: "advisor" }); }))];
+// --- One conversation with the model on your computer. Every "Ask" button comes here; it is kept while the window is open. ---
 
-// A question in your own words, for the model on this computer.
-async function openAsk(text, now) {
-  let hours = 24, cfg;
-  const box = el("div", { class: "detail ask-me" }, el("h2", { text: t("ask.title") }));
-  openDrawer(box);
-  try { cfg = await call("ai.settings"); } catch (e) { return fail(e); }
-  if (cfg.mode === "off") return box.append(...turnOn());
-  const question = el("textarea", { class: "ask", rows: 3, maxlength: 1000, placeholder: t("ask.hint"), "aria-label": t("ask.title") });
-  question.value = text || "";
-  const answer = el("div", { class: "answer", "aria-live": "polite" }), target = () => ({ ask: question.value.trim(), hours });
-  const need = () => { if (question.value.trim()) return true; question.focus(); return false; };
-  const bad = e => answer.replaceChildren(el("p", { class: "bad", text: e.message }));
-  const get = async (id, asked) => {
-    answer.replaceChildren(el("p", { class: "muted", text: t("ai.waiting") }));
-    answer.replaceChildren(...renderAdvice(await call("ai.ask", { id, question: asked })), el("p", { class: "muted small", text: t("ai.disclaimer") }));
-  };
-  const send = btn("primary", "sparkle", t("ai.send"), async () => {
-    if (!need() || send.disabled) return;
-    send.disabled = true;
-    const asked = question.value.trim();
-    answer.replaceChildren(el("p", { class: "muted", text: t("ai.gathering") }));
-    try {
-      const prep = await call("ai.prepare", target());
-      await get(prep.id, asked);
-    } catch (e) { bad(e); }
-    send.disabled = false;
-  });
-  const time = el("div", { class: "chips" });
-  const times = () => time.replaceChildren(...[[24, "ask.day"], [168, "ask.week"]].map(([h, k]) => el("button", { class: "chip" + (hours === h ? " on" : ""), "aria-pressed": String(hours === h), text: t(k), onclick: () => { hours = h; times(); } })));
-  times();
-  question.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send.click(); } };
-  box.append(question, time, el("div", { class: "row wrap" }, send), el("p", { class: "muted small", text: t("ask.who.local") }),
-    el("div", { class: "examples" }, ["ask.e1", "ask.e2", "ask.e3"].map(k => el("button", { class: "live-link", text: t(k), onclick: () => { question.value = t(k); question.focus(); } }))), answer);
-  question.focus();
-  if (now) send.click();
+const talk = { items: [], busy: false, step: "", run: 0, box: null };
+
+async function askModel(text, about, title) {
+  if (talk.busy) await call("ai.stop").catch(() => {});
+  const run = ++talk.run, mine = { who: "me", text, title };
+  talk.items.push(mine);
+  talk.busy = true; talk.step = t("ai.gathering").replace("…", ""); drawTalk();
+  let said;
+  try { said = { who: "ai", ...await call("ai.chat", { text, about: about || null }) }; }
+  catch (e) { said = { who: "bad", text: e.message }; }
+  if (!talk.items.includes(mine)) return; // a new conversation was started meanwhile
+  talk.items.splice(talk.items.indexOf(mine) + 1, 0, said);
+  if (run === talk.run) { talk.busy = false; talk.step = ""; }
+  drawTalk();
 }
 
-async function openAdvisor(target, title) {
-  const box = el("div", { class: "detail" }, el("div", { class: "tag ai", text: t("ai.title") }), el("h2", { text: title || "" }));
+function talkStep(what) { if (!talk.busy) return; talk.step = what; const now = talk.box && talk.box.querySelector(".thinking span"); if (now) now.textContent = what + "…"; }
+
+function drawTalk() {
+  if (!talk.box || !talk.box.isConnected) return;
+  const list = talk.box.querySelector(".talk"), stop = talk.box.querySelector(".ask-stop"), send = talk.box.querySelector(".ask-send");
+  list.replaceChildren(...talk.items.map(m => m.who === "me"
+    ? el("div", { class: "say me" }, m.title ? el("span", { class: "muted small", text: m.title }) : null, el("p", { text: m.text }))
+    : m.who === "bad" ? el("div", { class: "say" }, el("p", { class: "bad", text: m.text }), el("button", { class: "live-link", text: t("model.other"), onclick: () => { closeDrawer(); show("settings", { tab: "advisor" }); } }))
+    : el("div", { class: "say answer" }, el("strong", { class: "by" }, icon("sparkle"), m.model), renderAdvice(m.text),
+      el("details", { class: "help" }, el("summary", { text: t("ask.read", { n: m.steps.length, s: m.seconds }) }), m.steps.map(s => el("details", null, el("summary", { text: s.what }), el("pre", { class: "story", text: s.facts })))))));
+  if (talk.busy) list.append(el("p", { class: "thinking muted" }, el("i"), el("span", { text: talk.step + "…" })));
+  stop.hidden = !talk.busy; send.hidden = talk.busy;
+  talk.box.querySelector(".ask-new").hidden = !talk.items.length;
+  talk.box.querySelector(".examples").hidden = talk.items.length > 0;
+  const d = document.getElementById("drawer"), last = list.querySelector(".say:last-of-type");
+  // A new answer is read from its beginning; while waiting, the end is in view.
+  if (talk.busy || !last) d.scrollTop = d.scrollHeight; else d.scrollTop = Math.max(0, last.offsetTop - 90);
+}
+
+// With a text and now = true it is asked at once (from the search); otherwise it waits in the field.
+async function openAsk(text, now, about, title) {
+  const box = el("div", { class: "detail ask-me" }, el("h2", { text: t("ask.title") }));
   openDrawer(box);
   let cfg;
   try { cfg = await call("ai.settings"); } catch (e) { return fail(e); }
-  if (cfg.mode === "off") return box.append(...turnOn());
-  const wait = el("p", { class: "muted", text: t("ai.gathering") });
-  box.append(wait);
-  let prep;
-  try { prep = await call("ai.prepare", target); } catch (e) { wait.remove(); box.append(el("p", { class: "bad", text: e.message })); return; }
-  wait.remove();
-  const question = el("textarea", { class: "ask", rows: 2, placeholder: t("ai.question") });
-  const answer = el("div", { class: "answer" });
-  const send = el("button", { class: "btn primary", text: t("ai.send") });
-  send.onclick = async () => {
-    send.disabled = true;
-    answer.replaceChildren(el("p", { class: "muted", text: t("ai.waiting") }));
-    try {
-      const text = await call("ai.ask", { id: prep.id, question: question.value });
-      answer.replaceChildren(...renderAdvice(text));
-      send.remove(); question.remove();
-    } catch (e) {
-      answer.replaceChildren(el("p", { class: "bad", text: e.message }));
-      send.disabled = false;
-      // The facts are used once: gather them again for another try.
-      try { prep = await call("ai.prepare", target); } catch { }
-    }
+  if (cfg.mode === "off" || !cfg.localUrl) { box.append(el("p", { text: t("ai.off") })); return modelPicker(box, () => openAsk(text, now, about, title)); }
+  const field = el("textarea", { class: "ask", rows: 2, maxlength: 1000, placeholder: t("ask.hint"), "aria-label": t("ask.title") });
+  const go = (q, a, name) => { field.value = ""; askModel(q, a, name); };
+  const send = el("button", { class: "btn primary ask-send", onclick: () => { const q = field.value.trim(); if (q) go(q); else field.focus(); } }, icon("sparkle"), t("ai.send"));
+  field.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!talk.busy) send.click(); } };
+  box.append(el("button", { class: "live-link ask-new", text: t("ask.new"), onclick: async () => { talk.items = []; talk.busy = false; await call("ai.forget").catch(() => {}); drawTalk(); field.focus(); } }),
+    el("div", { class: "talk", "aria-live": "polite" }),
+    el("div", { class: "examples" }, ["ask.e1", "ask.e2", "ask.e3"].map(k => el("button", { class: "live-link", text: t(k), onclick: () => go(t(k)) }))),
+    el("div", { class: "ask-bar" }, field, send, el("button", { class: "btn ask-stop", text: t("ask.stop"), onclick: () => call("ai.stop").catch(fail) }), el("p", { class: "muted small", text: t("ask.who.local") + " " + t("ai.disclaimer") })));
+  talk.box = box;
+  if (now && text) go(text, about, title);
+  else { field.value = text || ""; drawTalk(); }
+  field.focus();
+}
+
+// At a signal, a program, a period or a start-up entry: the question is ready and goes at once.
+const openAdvisor = (about, title) => openAsk(t("ask.explain"), true, about, title);
+
+// The models that run on this computer now: one press and it is chosen.
+async function modelPicker(box, done) {
+  const place = el("div", { class: "models" });
+  box.append(place);
+  const look = async () => {
+    place.replaceChildren(el("p", { class: "muted", text: t("model.looking") }));
+    let found;
+    try { found = await call("ai.find"); } catch (e) { return place.replaceChildren(el("p", { class: "bad", text: e.message })); }
+    const again = btn("quiet", "search", t("model.again"), look);
+    if (!found.length) return place.replaceChildren(el("p", { text: t("model.none") }), el("p", { class: "muted", text: t("model.how") }), el("div", { class: "row" }, again));
+    const pick = el("select", { "aria-label": t("model.pick") }, found.map((m, i) => el("option", { value: i, text: m.model + " · " + m.program })));
+    place.replaceChildren(el("p", { text: t(found.length === 1 ? "model.one" : "model.pick") }), el("div", { class: "row wrap" }, pick,
+      btn("primary", "check", t("model.use"), async () => { const m = found[pick.value]; try { await call("ai.change", { mode: "local", localUrl: m.url, localModel: m.model }); done(m); } catch (e) { fail(e); } }), again));
   };
-  box.append(...[
-    el("p", { class: "muted small", text: t("ai.target", { target: prep.target }) }),
-    el("details", null, el("summary", { text: t("ai.facts") }), el("pre", { class: "story", text: prep.facts })),
-    question, el("div", { class: "row wrap" }, send), answer,
-    el("p", { class: "muted small", text: t("ai.disclaimer") })]);
+  await look();
 }
 
 function renderAdvice(text) {
@@ -1500,12 +1505,14 @@ async function tabAdvisor(box) {
   box.append(el("div", { class: "row" }, mode("off"), mode("local")));
 
   if (cfg.mode === "local") {
+    if (cfg.localUrl) box.append(el("p", { class: "chosen", text: "✓ " + t("model.now", { m: cfg.localModel || cfg.localUrl }) }), el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk())));
+    await modelPicker(box, () => { toast(t("ai.saved")); again(); });
     const url = el("input", { type: "text", value: cfg.localUrl, placeholder: "http://127.0.0.1:1234/v1" });
     const model = el("input", { type: "text", value: cfg.localModel, placeholder: t("ai.localModelHint") });
-    box.append(el("p", { class: "muted", text: t("ai.localHelp") }),
+    box.append(el("details", { class: "help" }, el("summary", { text: t("model.hand") }), el("p", { class: "muted", text: t("ai.localHelp") }),
       el("label", { class: "field" }, el("span", { text: t("ai.localUrl") }), url),
       el("label", { class: "field" }, el("span", { text: t("ai.localModel") }), model),
-      el("button", { class: "btn primary", text: t("ai.save"), onclick: () => save({ localUrl: url.value, localModel: model.value }) }));
+      el("button", { class: "btn primary", text: t("ai.save"), onclick: () => save({ localUrl: url.value, localModel: model.value }) })));
   }
 }
 
@@ -1704,7 +1711,8 @@ const Check = {
       showUpdate();
     }
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
-    const marked = document.querySelector(".live-node.wait .count:not([hidden])")?.closest(".live-node");
+    // The one with a red and a yellow signal: which program is drawn first is not always the same.
+    const marks = [...document.querySelectorAll(".live-node.wait .count:not([hidden])")].map(x => x.closest(".live-node")), marked = marks.find(x => /python/.test(x.textContent)) || marks[0];
     need("a program with signals not looked at is not marked", marked);
     if (marked) {
       await this.go("status marked", () => marked.click());
@@ -1836,13 +1844,24 @@ const Check = {
     }
     await this.go("status, then signals", () => Promise.all([show("status"), show("signals")]));
     need("the start page came along", pages.length === 1 && !document.querySelector(".live-stage"));
-    // A question in your own words: typed, asked, answered; and the same one copied.
+    // A question in your own words, then one from a button: both are in the same conversation, signed by the model.
     await this.go("ask", async () => {
       await openAsk("Какво прави python.exe?");
       need("the question is lost", document.querySelector(".ask-me textarea")?.value.includes("python.exe"));
-      document.querySelector(".ask-me .btn.quiet, .ask-me .btn.primary").click();
-      await new Promise(r => setTimeout(r, 400));
-      need("the question gives nothing", document.querySelector(".ask-me .answer").children.length > 0);
+      document.querySelector(".ask-send").click();
+      await new Promise(r => setTimeout(r, 500));
+      need("the question gives nothing", document.querySelectorAll(".ask-me .answer").length === 1 && document.querySelector(".ask-me .by")?.textContent.length > 1);
+      need("what was read is not shown", document.querySelector(".ask-me .answer pre")?.textContent.length > 1);
+      await openAdvisor({ signal: 1 }, "python.exe");
+      await new Promise(r => setTimeout(r, 500));
+      need("a button starts another conversation", document.querySelectorAll(".ask-me .answer").length === 2);
+      document.querySelector(".ask-new").click();
+      await new Promise(r => setTimeout(r, 100));
+      need("the old conversation is still there", !document.querySelector(".ask-me .say"));
+      const was = await call("ai.settings"); await call("ai.change", { mode: "off" });
+      await openAsk("x", true);
+      need("no model to choose when the advisor is off", document.querySelector(".ask-me .models .btn.primary"));
+      await call("ai.change", { ...was, mode: "local" });
     });
     closeDrawer();
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
@@ -2084,10 +2103,11 @@ const Demo = {
         .map(([owner, country, sent, received]) => ({ owner, country, sent, received, provider: owner === "Example Video", sites: owner === "Example Cloud" ? ["example.com", "files.example.net"] : [] })).sort((x, y) => y.sent + y.received - x.sent - x.received) : [],
         trackers: a.keys.length ? [{ name: "metrics.example.net", owner: "Example Cloud", sent: 5e4, received: 9e3 }, { name: "telemetry.example.org", owner: "Example Hosting", sent: 2e4, received: 4e3 }] : [] }),
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
-      "ai.settings": () => this._ai || (this._ai = { mode: "local", localUrl: "http://127.0.0.1:5001/v1", localModel: "example-model" }),
+      "ai.settings": () => ({ ...(this._ai || (this._ai = { mode: "local", localUrl: "http://127.0.0.1:5001/v1", localModel: "example-model" })) }),
       "ai.change": () => Object.assign(this._ai, a),
-      "ai.prepare": () => a.ask ? { id: "x", target: "example-model", facts: JSON.stringify({ askedAboutPeriod: { sentMost: [{ program: "python.exe", sent: "2.5 MB" }] } }, null, 2) } : ({ id: "x", target: "example-model", facts: JSON.stringify({ messiahSignal: { title: s[0].title, image: "C:\\Users\\<потребител>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe" }, rule: { name: "Изнасяне на данни" } }, null, 2) }),
-      "ai.ask": () => lang === "en" ? "What it is\npython.exe is the Python interpreter, started by Cursor.\n\nWhat it did\nIt read 42 personal files, among them .env with keys, and sent 2.4 MB out.\n\nIs it normal\nIt does not look normal.\n\nWhat to do\nStop it and change the keys." : "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env.",
+      "ai.find": () => [{ url: "http://127.0.0.1:5001/v1", program: "KoboldCpp", model: "example-model" }, { url: "http://127.0.0.1:1234/v1", program: "LM Studio", model: "example-small" }],
+      "ai.stop": () => true, "ai.forget": () => true,
+      "ai.chat": () => ({ model: "example-model", seconds: 4, steps: [{ what: lang === "en" ? "Read signal 12" : "Прочете сигнал 12", facts: '{"program":"python.exe","sent":"2.4 MB"}' }], text: lang === "en" ? "What it is\npython.exe is the Python interpreter, started by Cursor.\n\nWhat it did\nIt read 42 personal files, among them .env with keys, and sent 2.4 MB out.\n\nIs it normal\nIt does not look normal.\n\nWhat to do\nStop it and change the keys." : "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env." }),
     }[op];
     return new Promise((ok, bad) => setTimeout(() => r ? ok(r()) : bad(new Error(op)), 60));
   },

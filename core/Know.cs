@@ -164,9 +164,9 @@ internal static class Know
     private static string Short(DateTime at) => at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     private static List<object> Groups(IEnumerable<Dictionary<string, object?>> signals, int most) => signals.GroupBy(s => (s["process"], s["title"]))
-        .Select(g => (Severity: g.Max(s => (long)s["severity"]!), Last: g.Max(s => At(s["ts"])), Count: g.Count(), g.Key.Item2, Tool: AiTool(g.Last())))
+        .Select(g => (Severity: g.Max(s => (long)s["severity"]!), Last: g.Max(s => At(s["ts"])), Count: g.Count(), g.Key.Item2, Tool: AiTool(g.Last()), Id: g.Last()["id"]))
         .OrderByDescending(g => g.Severity).ThenByDescending(g => g.Last).Take(most)
-        .Select(g => (object)new { Colour = g.Severity == 2 ? "red" : g.Severity == 1 ? "yellow" : "grey", Title = g.Item2, Times = g.Count, Last = Short(g.Last), StartedByAiTool = g.Tool.Length > 0 ? g.Tool : null }).ToList();
+        .Select(g => (object)new { g.Id, Colour = g.Severity == 2 ? "red" : g.Severity == 1 ? "yellow" : "grey", Title = g.Item2, Times = g.Count, Last = Short(g.Last), StartedByAiTool = g.Tool.Length > 0 ? g.Tool : null }).ToList();
 
     internal static string Size(long bytes) => bytes < 1000 ? bytes + " B" : bytes < 1_000_000 ? (bytes / 1e3).ToString("0", CultureInfo.InvariantCulture) + " KB"
         : bytes < 1_000_000_000 ? (bytes / 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " MB" : (bytes / 1e9).ToString("0.##", CultureInfo.InvariantCulture) + " GB";

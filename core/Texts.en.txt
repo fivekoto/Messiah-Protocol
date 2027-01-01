@@ -1864,3 +1864,37 @@ At most 7 days at once.
 The address is not on this computer or the home network.
 Този модел не работи на компютъра ти, а в интернет. Избери друг.
 This model does not run on your computer but on the internet. Choose another.
+Обясни ми това.
+Explain this to me.
+Прочете фактите за това, за което питаш
+Read the facts about what you ask
+Прегледа записаното за този въпрос
+Looked through the records for this question
+На този адрес отговаря нещо друго, не модел.
+Something else answers at this address, not a model.
+Спряно.
+Stopped.
+Моделът не отговаря. Пусната ли е програмата с него?
+The model does not answer. Is the program that runs it started?
+Прегледа сигналите от последните {0} ч.
+Looked at the signals of the last {0} h
+Прегледа какво стана от {0} до {1}
+Looked at what happened from {0} to {1}
+Прегледа какво стана от {0} насам
+Looked at what happened since {0}
+Прочете сигнал {0}
+Read signal {0}
+Потърси „{0}“
+Searched for “{0}”
+Прегледа трафика
+Looked at the traffic
+Прегледа трафика на {0}
+Looked at the traffic of {0}
+Прегледа работата на ИИ инструментите
+Looked at the work of the AI tools
+Провери защитените папки
+Checked the guarded folders
+Провери какво тръгва с Windows
+Checked what starts with Windows
+Отговори сега по прочетеното.
+Answer now from what you have read.

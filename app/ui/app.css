@@ -727,6 +727,25 @@ details.help p { margin: 6px 0 0; }
 /* A question in your own words. */
 #ask-open { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 14px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 #ask-open:hover { background: var(--soft); } #ask-open .ico { color: var(--accent); flex: none; }
-.ask-me .chips { display: flex; gap: 8px; margin: 10px 0; }
 .ask-me .examples { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0; }
 .notice { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; margin: 14px 0; }
+
+/* The conversation: what you ask to the right, the answer across, the field always at hand. */
+.ask-me .ask-new { position: absolute; top: 32px; right: 60px; }
+.talk { display: flex; flex-direction: column; gap: 14px; margin: 6px 0 14px; }
+.say p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.say.me { align-self: flex-end; max-width: 85%; padding: 9px 13px; border-radius: 12px 12px 3px 12px; background: var(--soft); }
+.say.me span { display: block; margin-bottom: 2px; overflow-wrap: anywhere; }
+.say.answer { margin: 0; padding: 12px 15px; border: 1px solid var(--line); border-radius: 12px 12px 12px 3px; }
+.say.answer > p { margin: 0 0 8px; }
+.say .by { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; color: var(--accent); font-size: 13.5px; overflow-wrap: anywhere; }
+.say details { margin-top: 8px; } .say pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thinking { display: flex; align-items: center; gap: 10px; margin: 0; }
+.thinking i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: thinking 1.2s ease-in-out infinite; }
+@keyframes thinking { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .thinking i { animation: none; } }
+.ask-bar { position: sticky; bottom: -40px; margin: 0 -30px -40px; padding: 12px 30px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+.ask-bar .ask { margin: 0 0 10px; } .ask-bar p { margin: 10px 0 0; }
+.ask-me [hidden] { display: none; }
+.models select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; max-width: 100%; }
+.models { margin: 12px 0; }
