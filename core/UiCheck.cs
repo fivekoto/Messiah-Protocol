@@ -33,9 +33,10 @@ internal static class UiCheck
         var temp = Path.Combine(Path.GetTempPath(), "messiah-ui-check-" + Guid.NewGuid().ToString("N")); // a process number comes back, and with it what an earlier check left
         Directory.CreateDirectory(temp);
         Paths.UseTestFolder(Path.Combine(temp, "data"));
+        CoreService? core = null;
         try
         {
-            var core = new CoreService(new Options(NoEtw: true));
+            core = new CoreService(new Options(NoEtw: true));
             var output = Console.Out;
             Console.SetOut(TextWriter.Null); // the made-up signals are not news
             Seed(core);
@@ -53,6 +54,8 @@ internal static class UiCheck
         }
         finally
         {
+            core?.Bus.CloseLog(); // an open file would keep the folder
+            core?.Store.Dispose();
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             try { Directory.Delete(temp, true); } catch { }
         }

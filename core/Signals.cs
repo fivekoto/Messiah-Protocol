@@ -121,6 +121,9 @@ internal sealed class SignalBus
         catch (Exception) { }
     }
 
+    /// <summary>For a check that deletes its folder afterwards.</summary>
+    internal void CloseLog() { lock (gate) { log?.Dispose(); log = null; } }
+
     private void Print(long id, Signal s, bool learned)
     {
         var color = learned ? ConsoleColor.DarkGray : s.Severity switch
