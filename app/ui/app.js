@@ -1289,7 +1289,7 @@ async function tabGuards(box) {
   const [guards, visits] = await Promise.all([call("guards"), call("guardVisits", { days: 7 })]);
   if (!guards.length) { box.append(el("p", { class: "muted", text: t("guards.empty") })); return; }
   const again = () => { loadStatus(); show("settings", { tab: "guards" }); };
-  const run = async (op, args) => { try { await call(op, args); again(); } catch (e) { fail(e); } };
+  const run = async (op, args) => { try { await call(op, args); again(); } catch (e) { again(); fail(e); } };
   box.append(el("ul", { class: "rules guards" }, guards.map(g => {
     const until = g.pausedUntil ? new Date(g.pausedUntil) : null;
     const paused = until && until > new Date();
@@ -1298,7 +1298,10 @@ async function tabGuards(box) {
       : !paused ? t("guards.on")
       : until.getFullYear() > 9000 ? t("guards.pausedForever")
       : t("guards.pausedUntil", { t: until.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) });
-    const pause = el("select", { class: "pick", onchange: e => { if (e.target.value) run("pauseGuard", { path: g.path, minutes: Number(e.target.value) }); } },
+    const said = el("span", { class: "muted small", text: state });
+    // Windows goes through every file, which takes a while in a big folder.
+    const working = (e, text) => { said.textContent = t(text); e.target.closest("li").querySelectorAll("button, select, input").forEach(x => { x.disabled = true; }); };
+    const pause = el("select", { class: "pick", onchange: e => { if (e.target.value && g.locked) working(e, "guards.unlocking"); if (e.target.value) run("pauseGuard", { path: g.path, minutes: Number(e.target.value) }); } },
       el("option", { value: "", text: t(g.locked ? "guards.unlock" : "guards.pause") }),
       el("option", { value: "10", text: t("guards.pause10") }),
       el("option", { value: "60", text: t("guards.pause60") }),
@@ -1309,20 +1312,22 @@ async function tabGuards(box) {
       el("span", { class: "rule-ico" }, icon(paused ? "pause" : "folderLock")),
       el("div", null,
         el("strong", { class: "mono", text: g.path }),
-        el("span", { class: "muted small", text: state }),
+        said,
         allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null,
         guardVisits(g.path, visits.filter(v => v.folder === g.path.toLowerCase()))),
       el("div", { class: "guard-actions" },
         el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!g.locked, onchange: async e => {
+          const on = e.target.checked;
+          working(e, on ? "guards.locking" : "guards.unlocking");
           try {
-            const open = await call("lockGuard", { path: g.path, on: e.target.checked });
+            const open = await call("lockGuard", { path: g.path, on });
             if (open) toast(t("guards.stillOpen", { n: open }));
             again();
-          } catch (err) { e.target.checked = !e.target.checked; fail(err); }
+          } catch (err) { again(); fail(err); }
         } }), t("guards.lock")),
         el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: async e => { try { await call("setGuardKill", { path: g.path, kill: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; fail(err); } } }), t("guards.kill")),
         el("div", { class: "row" },
-          paused ? btn("primary", "folderLock", t(g.locked ? "guards.lockNow" : "guards.resume"), () => run("pauseGuard", { path: g.path, minutes: -1 })) : pause,
+          paused ? btn("primary", "folderLock", t(g.locked ? "guards.lockNow" : "guards.resume"), e => { if (g.locked) working(e, "guards.locking"); run("pauseGuard", { path: g.path, minutes: -1 }); }) : pause,
           btn("", "check", t("guards.allow"), async () => {
             try { const image = await call("app.pickProgram"); if (image) run("allowGuard", { path: g.path, image }); } catch (e) { fail(e); }
           }),

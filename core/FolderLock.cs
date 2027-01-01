@@ -137,9 +137,14 @@ internal static class FolderLock
     /// Makes each folder what the settings say: locked, or open while on pause. Everything is read from the folder
     /// itself, so a stop in the middle is finished the next time. The errors are returned, by folder.
     /// </summary>
-    public static Dictionary<string, string> Sync(Func<Config> config, Action<Action<Config>> change, Action<GuardFolder> outside, SecurityIdentifier? undo = null)
+    public static Dictionary<string, string> Sync(Func<Config> config, Action<Action<Config>> change, Action<GuardFolder> outside, SecurityIdentifier? undo = null, bool wait = true)
     {
         var failed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The guard's own round does not stand and wait while a big folder is being locked from the window.
+        if (!wait && !Monitor.TryEnter(Gate))
+            return failed;
+        if (!wait)
+            Monitor.Exit(Gate);
         lock (Gate)
             foreach (var g in config().Guards.Where(g => g.Locked || g.Rights != null).ToList())
             {
@@ -180,8 +185,9 @@ internal static class FolderLock
                     else if (closed || g.Rights != null)
                     {
                         SeenClosed.Remove(g.Path);
-                        if (closed)
-                            Open(g.Path, g.Rights);
+                        // Also when the folder itself looks open: a big one takes a minute, and after a stop in the middle
+                        // the files inside are locked already and the folder is not yet.
+                        Open(g.Path, g.Rights);
                         if (IsClosed(g.Path))
                             throw new InvalidOperationException(T("Windows не прие отключването."));
                         Set(x => x.Rights = null);
@@ -200,7 +206,7 @@ internal static class FolderLock
         foreach (var g in config.Guards.Where(g => (g.Locked || g.Rights != null) && (only == null || g.Path.Equals(only, StringComparison.OrdinalIgnoreCase))))
             try
             {
-                if (Directory.Exists(g.Path) && IsClosed(g.Path))
+                if (Directory.Exists(g.Path) && (g.Rights != null || IsClosed(g.Path)))
                     Open(g.Path, g.Rights);
                 g.Locked = false;
                 g.Rights = null;

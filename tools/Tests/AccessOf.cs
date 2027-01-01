@@ -17,6 +17,18 @@ internal static class AccessOf
         return allowed;
     }
 
+    /// <summary>Changes the rights of one folder and of nothing inside it, which Windows' newer calls never do.</summary>
+    public static void OnlyThis(string path, string rights)
+    {
+        var s = new DirectorySecurity();
+        s.SetSecurityDescriptorSddlForm(rights, AccessControlSections.Access);
+        if (!SetFileSecurity(path, 4, s.GetSecurityDescriptorBinaryForm()))
+            throw new Win32Exception();
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetFileSecurity(string path, int what, byte[] rights);
+
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool DuplicateToken(nint token, int level, out nint copy);
 

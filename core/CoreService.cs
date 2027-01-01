@@ -61,14 +61,14 @@ internal sealed class CoreService : BackgroundService
     private readonly HashSet<string> lockFailed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Locks and unlocks the folders as the settings say; the ones it could not, with the reason.</summary>
-    internal Dictionary<string, string> SyncLocks() => FolderLock.Sync(() => config, ChangeConfig, g => bus.Raise(new Signal
+    internal Dictionary<string, string> SyncLocks(bool wait = true) => FolderLock.Sync(() => config, ChangeConfig, g => bus.Raise(new Signal
     {
         Kind = "rule-off", Severity = Severity.Yellow, Title = T($"Папката {People.Short(g.Path)} вече не е заключена"),
         What = T($"Някой с права на администратор отключи {g.Path}, без да мине през Messiah. Така става и когато я отвориш в Explorer и натиснеш „Продължи“."),
         Why = T("Messiah не я заключва пак сама, за да не ти пречи. Папката остава защитена с аларма."),
         Todo = T("Ако си бил ти, всичко е наред. Ако не, виж кои програми работят сега и заключи папката отново."),
         Key = $"rule-off|lock|{g.Path.ToLowerInvariant()}|{DateTime.Now:O}",
-    }));
+    }), wait: wait);
 
     /// <summary>A change from the window: written to config.json and in effect at once.</summary>
     public void ChangeConfig(Action<Config> change)
@@ -122,7 +122,7 @@ internal sealed class CoreService : BackgroundService
                 bus.Raise(upgraded);
             etw.FlushUdp();
             UsbDrives.Refresh();
-            var notDone = SyncLocks();
+            var notDone = SyncLocks(wait: false);
             lockFailed.IntersectWith(notDone.Keys);
             foreach (var (path, why) in notDone)
                 if (!lockFailed.Contains(path))

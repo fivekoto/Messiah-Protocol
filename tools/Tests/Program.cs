@@ -708,6 +708,19 @@ try
         g.Locked = true;
         g.Rights = FolderLock.Read(box); // stopped between writing the rights down and locking
         Check("lock: a stop in the middle is finished", Sync().Count == 0 && !Reads() && toldOutside == 1);
+        // As after a power cut while a big folder is being locked: the files inside are locked, the folder is not yet.
+        AccessOf.OnlyThis(box, g.Rights!);
+        var half = !FolderLock.IsClosed(box) && !Reads();
+        g.Locked = false;
+        Check("lock: half locked opens completely", half && Sync().Count == 0 && Reads() && g.Rights == null);
+        g.Locked = true;
+        Sync();
+        cfg.Save();
+        AccessOf.OnlyThis(box, g.Rights!);
+        Check("lock: and when Messiah is removed half way", FolderLock.UnlockAll(_ => { }).Count == 0 && Reads());
+        g.Rights = null;
+        g.Locked = true;
+        Sync();
         cfg.Save();
         Check("lock: removing Messiah unlocks everything", FolderLock.UnlockAll(_ => { }).Count == 0 && Reads() && !Config.Load().Guards[0].Locked);
         FolderLock.Close(box, me);
