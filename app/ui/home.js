@@ -3,6 +3,9 @@
 // Nothing runs while the page is not shown, and it draws less when you work in another program.
 "use strict";
 
+/// Which passwords and keys a program opened, by name: the first ones, and how many more.
+const secretWords = (did, most = 2) => did.secretNames.slice(0, most).join(", ") + (did.secrets > most ? " " + t("live.secrets.more", { n: did.secrets - most }) : "");
+
 const Home = {
   now: null, // the page on the screen, if any
 
@@ -175,7 +178,7 @@ const Home = {
             el("strong", { text: p.label || p.name }), hit && el("p", { text: hit.title + (waitCount(hit) > 1 ? " " + t("live.wait.more", { n: waitCount(hit) - 1 }) : "") }),
             el("dl", { class: "live-facts" },
               row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"),
-              row(t("live.files"), some("personal")), row(t("live.secrets"), some("secrets"), did && did.secrets ? "bad" : null),
+              row(t("live.files"), some("personal")), row(t("live.secrets"), did && did.secrets ? secretWords(did) : some("secrets"), did && did.secrets ? "bad" : null),
               did && did.entered.length > 0 && row(t("live.guards"), t("live.guards.in", { list: did.entered.join(", ") })),
               p.blocked != null && row(t("live.net"), t("live.net.off"))),
             el("p", { class: "muted small", text: t("live.tip") })].filter(Boolean));
@@ -513,6 +516,7 @@ const Home = {
       call("touched", { id: p.id }).then(d => {
         const some = (n, dd) => { dd.textContent = n ? t("live.files.n", { n }) : t(d.uncounted ? "live.files.reader" : "live.files.none"); };
         some(d.personal, files); some(d.secrets, secrets);
+        if (d.secrets) secrets.replaceChildren(...d.secretNames.map(x => el("div", { text: x })));
         secrets.classList.toggle("bad", d.secrets > 0);
         guards.textContent = !d.guards ? t("live.guards.no") : d.entered.length ? t("live.guards.in", { list: d.entered.join(", ") })
           : d.paused === d.guards ? t("live.guards.paused") : p.id === "windows" ? t("live.files.reader") : t("live.guards.none") + (d.paused ? " " + t("live.guards.some", { n: d.paused }) : "");

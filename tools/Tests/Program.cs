@@ -675,10 +675,12 @@ try
         var part = Start(e, web, @"C:\Apps\Web\msedgewebview2.exe");
         foreach (var p in new[] { web, part }) { e.OnSend(p, Out1, 443, 10); e.Read(p, docs + "same.txt"); }
         e.Read(part, @"C:\work\.env");
+        e.Read(part, @"C:\work\other\.env");
         e.OnGuard(e.Find(part)!, @"D:\Work\a.txt", new GuardFolder { Path = @"D:\Work", Kill = false }, false);
         var id = e.Dots(new Dictionary<string, long>()).Single(d => d.Name == "msedgewebview2.exe").Id;
         var did = e.Touched(id);
         Check("panel: one file opened by two of its processes is one, secrets apart", did is { Personal: 1, Secrets: 1, Uncounted: false } && did.Since != null);
+        Check("panel: the passwords and keys it opened are named, one kind once", did.SecretNames.Count == 1 && did.SecretNames[0].Contains(".env"));
         Check("panel: a shared part says which program uses it", did.Users.SequenceEqual(new[] { "launcher.exe" }));
         Check("panel: a guarded folder it entered is remembered", e.Find(part)!.Entered.Contains(@"D:\Work"));
         Check("panel: a folder no longer guarded is not listed", did.Guards == 0 && did.Entered.Count == 0);

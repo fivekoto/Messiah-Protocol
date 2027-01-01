@@ -1376,7 +1376,7 @@ internal sealed partial class EtwMonitor : IDisposable
     internal Picture.Touched Touched(string id)
     {
         var personal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var secrets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var secrets = new HashSet<string>();
         var entered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var users = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         DateTime? since = null;
@@ -1387,7 +1387,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 if (p.Pid == ownPid || p.Pid != 4 && p.Image.Length == 0 || (IsWindowsItself(p) ? "windows" : Traffic.KeyOf(p)) != id)
                     continue;
                 personal.UnionWith(p.Personal);
-                secrets.UnionWith(p.Secrets.Keys);
+                secrets.UnionWith(p.Secrets.Values); // by name: one browser keeps its cookies in several files
                 entered.UnionWith(p.Entered);
                 uncounted |= p.IsReader;
                 var from = p.Start > watchingSince ? p.Start : watchingSince;
@@ -1399,7 +1399,7 @@ internal sealed partial class EtwMonitor : IDisposable
         var guards = config().Guards.Where(g => g.Path.Length >= 3).ToList();
         return new Picture.Touched
         {
-            Personal = personal.Count, Secrets = secrets.Count, Uncounted = uncounted, Since = since?.ToString("O"),
+            Personal = personal.Count, Secrets = secrets.Count, SecretNames = secrets.Order(StringComparer.CurrentCulture).ToList(), Uncounted = uncounted, Since = since?.ToString("O"),
             Entered = entered.Where(e => guards.Any(g => g.Path.Equals(e, StringComparison.OrdinalIgnoreCase))).Order().ToList(),
             Guards = guards.Count, Paused = guards.Count(g => g.Paused),
             Users = users.Select(Labels.Of).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList(),

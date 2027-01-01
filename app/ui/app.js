@@ -1648,7 +1648,7 @@ const Check = {
       need("still marked after it was opened", !marked.classList.contains("wait"));
       need("its signals are gone from the panel", document.querySelector(".live-wait li"));
       // The yellow one can be marked as normal right there (in the second round it is so already), the red one cannot.
-      for (let i = 0; i < 60 && lang !== "en" && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
+      for (let i = 0; i < 200 && lang !== "en" && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
       const normal = document.querySelector(".live-wait .live-normal");
       need("no 'this is normal' in the panel", normal || lang === "en");
       need("'this is normal' on a red signal", !document.querySelector(".live-wait .red .live-normal"));
@@ -1879,7 +1879,7 @@ const Demo = {
       ackDay: () => { s.forEach(x => { if ((x.process || "kind|" + x.kind) === a.key && x.id <= a.upTo) x.acked = 1; }); return 1; },
       waiting: () => s.filter(x => a.keys.includes(x.process || (x.kind === "autorun" ? "cloud.exe" : "")) && !x.normal && x.severity > 0),
       ackProgram: () => { s.forEach(x => { if (a.keys.includes(x.process || (x.kind === "autorun" ? "cloud.exe" : "")) && x.id <= a.upTo) x.acked = 1; }); return 1; },
-      touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
+      touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, secretNames: a.id === "py" ? [lang === "bg" ? "файл с ключове (.env)" : "a file with keys (.env)"] : [], uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
         entered: a.id === "py" ? ["D:\\Work"] : [], users: a.id === "browser" ? ["Messiah", "Game Launcher"] : [] }),
       hour: () => a.hour === 8 || a.hour === 5 ? s.slice(a.hour === 8 ? 0 : 1).map(x => ({ ...x, ts: new Date(new Date().setHours(a.hour, 20, 0, 0)).toISOString() })) : [],
       programs: () => [

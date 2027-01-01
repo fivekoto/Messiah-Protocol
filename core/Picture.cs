@@ -33,6 +33,8 @@ internal static class Picture
     {
         public int Personal { get; init; }
         public int Secrets { get; init; }
+        /// <summary>What they are: "the cookies of Firefox".</summary>
+        public List<string> SecretNames { get; init; } = new();
         /// <summary>It reads files for a living (search, antivirus, sync), so they are not counted.</summary>
         public bool Uncounted { get; init; }
         public string? Since { get; init; }
