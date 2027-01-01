@@ -1,0 +1,154 @@
+using System.Net;
+using System.Security.Cryptography;
+using Messiah;
+
+/// <summary>Finding, downloading and loading a model: a made-up server and made-up files, nothing from the internet.</summary>
+internal static class ModelTests
+{
+    private const long Gb = 1L << 30;
+
+    public static async Task Run(Action<string, bool> check)
+    {
+        var dir = Directory.CreateTempSubdirectory("messiah-models-").FullName;
+        try
+        {
+            Suggest(check);
+            Find(check, dir);
+            await Get(check, dir);
+            await NoStart(check, dir);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void Suggest(Action<string, bool> check)
+    {
+        Room With(long card, long ram) => new(card * Gb, "card", ram * Gb, 20 * Gb);
+        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32))?.Id == "gemma-12b");
+        check("model: 8 GB card gets the E4B", Models.Best(With(8, 16))?.Id == "gemma-e4b");
+        check("model: no card, 16 GB memory gets the smallest", Models.Best(With(0, 16))?.Id == "gemma-e2b");
+        check("model: too weak gets none", Models.Best(With(0, 8)) == null);
+        check("model: room is checked", Models.Fits(5 * Gb, With(16, 32)) && !Models.Fits(14 * Gb, With(16, 32)));
+        check("model: this computer's memory is read", Room.Now() is { Ram: > 0, Free: > 0 });
+        check("model: every offer has a full fingerprint and a fixed version", Models.Offers.Append(Models.Runner).All(o => o.Sha.Length == 64 && o.Size > 0 && o.Url.StartsWith("https://") && !o.Url.Contains("/main/")));
+    }
+
+    private static void Find(Action<string, bool> check, string dir)
+    {
+        var place = Directory.CreateDirectory(Path.Combine(dir, "ai", "maker", "one")).FullName;
+        void Make(string name)
+        {
+            using var f = File.Create(Path.Combine(place, name));
+            f.Write("GGUF"u8);
+        }
+        Make("small.gguf");
+        check("model: a tiny file is not a model to talk to", Models.Here([dir]).Count == 0);
+        check("model: names that do not talk are left out", !Models.Talks("mmproj-x.gguf", Gb) && !Models.Talks("x-embedding-1.gguf", Gb) && !Models.Talks("x-00002-of-00003.gguf", Gb)
+            && Models.Talks("x-00001-of-00003.gguf", Gb) && Models.Talks("example-12b.gguf", Gb));
+        check("model: the file is known by its first letters", Models.IsModel(Path.Combine(place, "small.gguf")));
+        try
+        {
+            var link = File.CreateSymbolicLink(Path.Combine(place, "link.gguf"), Path.Combine(place, "small.gguf"));
+            check("model: a link has the size of the file behind it", Models.SizeOf(new FileInfo(link.FullName)) == 4);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine("-     model: links need a right this account lacks"); }
+        File.WriteAllText(Path.Combine(place, "text.gguf"), "hello");
+        check("model: another file under that name is refused", !Models.IsModel(Path.Combine(place, "text.gguf")));
+    }
+
+    private static async Task Get(Action<string, bool> check, string dir)
+    {
+        var data = new byte[3_000_000];
+        new Random(7).NextBytes(data);
+        var ranges = new List<string>();
+        var cut = true;
+        var port = Free();
+        using var web = new HttpListener();
+        web.Prefixes.Add($"http://127.0.0.1:{port}/");
+        web.Start();
+        _ = Task.Run(async () =>
+        {
+            while (web.IsListening)
+                try
+                {
+                    var c = await web.GetContextAsync();
+                    var range = c.Request.Headers["Range"] ?? "";
+                    lock (ranges) ranges.Add(range);
+                    var from = range.Length > 0 ? int.Parse(range[6..].TrimEnd('-')) : 0;
+                    c.Response.StatusCode = from > 0 ? 206 : 200;
+                    c.Response.ContentLength64 = data.Length - from;
+                    if (cut)
+                    {
+                        cut = false; // the line breaks in the middle
+                        await c.Response.OutputStream.WriteAsync(data.AsMemory(from, 1_000_000));
+                        await c.Response.OutputStream.FlushAsync();
+                        await Task.Delay(300);
+                        c.Response.Abort();
+                        continue;
+                    }
+                    await c.Response.OutputStream.WriteAsync(data.AsMemory(from));
+                    c.Response.Close();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException or IOException) { }
+        });
+        var file = Path.Combine(dir, "got", "m.gguf");
+        var offer = new Models.Offer("x", "x", "m.gguf", $"http://127.0.0.1:{port}/m", data.Length, Convert.ToHexStringLower(SHA256.HashData(data)), 0, 0);
+        long last = 0;
+        await Models.Download(offer, file, (have, _) => last = have, default);
+        check("model: a broken download goes on from where it stopped", ranges.Count == 2 && ranges[0] == "" && ranges[1].StartsWith("bytes=") && ranges[1] != "bytes=0-");
+        check("model: the whole file arrived", File.ReadAllBytes(file).AsSpan().SequenceEqual(data) && !File.Exists(file + ".part"));
+        check("model: the check is told", last == -1);
+
+        var other = Path.Combine(dir, "got", "other.gguf");
+        var refused = false;
+        try { await Models.Download(offer with { Sha = new string('0', 64) }, other, (_, _) => { }, default); }
+        catch (InvalidOperationException) { refused = true; }
+        check("model: a file with another fingerprint is deleted", refused && !File.Exists(other) && !File.Exists(other + ".part"));
+
+        using var stop = new CancellationTokenSource();
+        var stopped = false;
+        try { await Models.Download(offer, other, (_, _) => stop.Cancel(), stop.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        check("model: a stopped download keeps its part", stopped && !File.Exists(other) && File.Exists(other + ".part"));
+        web.Stop();
+    }
+
+    /// <summary>A program that ends at once: a calm error, nothing left running. (A real load: --load.)</summary>
+    private static async Task NoStart(Action<string, bool> check, string dir)
+    {
+        using var engine = new Engine(() => Path.Combine(Environment.SystemDirectory, "where.exe"), TimeSpan.FromSeconds(1));
+        var (said, told) = ("", false);
+        try { using var use = await engine.Ready(Path.Combine(dir, "none.gguf"), () => told = true, default); }
+        catch (InvalidOperationException ex) { said = ex.Message; }
+        check("model: a failed load is told and leaves nothing", said.Contains("не се зареди") && told && engine.Loaded == null);
+    }
+
+    private static int Free()
+    {
+        using var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        return ((IPEndPoint)l.LocalEndpoint).Port;
+    }
+
+    /// <summary>By hand: --load llama-server.exe model.gguf. Loads for real, asks, waits for it to be freed.</summary>
+    public static async Task Load(string exe, string model)
+    {
+        var size = Models.SizeOf(new FileInfo(model));
+        var room = Room.Now();
+        Console.WriteLine($"card {room.CardName} {room.Card / (double)Gb:0.0} GB, free memory {room.Free / (double)Gb:0.0} GB, needs {Models.Needs(size) / (double)Gb:0.0}, fits {Models.Fits(size, room)}, best {Models.Best(room)?.Name}");
+        foreach (var m in Models.Here()) Console.WriteLine($"here: {m.Name} {m.Size / (double)Gb:0.0} GB");
+        if (!Models.Fits(size, room)) return;
+        using var engine = new Engine(() => exe, TimeSpan.FromSeconds(8));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using (var use = await engine.Ready(model, () => Console.WriteLine("loading"), default))
+        {
+            Console.WriteLine($"loaded in {clock.Elapsed.TotalSeconds:0.0} s, memory taken {(room.Free - Room.Now().Free) / (double)Gb:0.0} GB");
+            using var http = new HttpClient();
+            Console.WriteLine($"without the key: {(int)(await http.PostAsync(use.Url + "/chat/completions", new StringContent("{}"))).StatusCode}");
+            var chat = new Chat((_, _) => Task.FromResult<System.Text.Json.Nodes.JsonNode?>(new System.Text.Json.Nodes.JsonObject()), _ => Task.FromResult(new System.Text.Json.Nodes.JsonObject()));
+            var r = await chat.Ask(use.Url + "/chat/completions", Path.GetFileNameWithoutExtension(model), "Какво е защитна стена? Отговори с едно изречение.", null, "bg", _ => { }, use.Key);
+            Console.WriteLine($"{r.Model}, {r.Seconds} s: {r.Text}");
+        }
+        await Task.Delay(11000);
+        Console.WriteLine($"after the quiet time: loaded = {engine.Loaded ?? "nothing"}, free memory {Room.Now().Free / (double)Gb:0.0} GB");
+    }
+}

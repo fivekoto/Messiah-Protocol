@@ -15,5 +15,7 @@
     <Compile Include="..\..\app\PopupWords.cs" Link="PopupWords.cs" />
     <Compile Include="..\..\app\AiPrograms.cs" Link="AiPrograms.cs" />
     <Compile Include="..\..\app\Chat.cs" Link="Chat.cs" />
+    <Compile Include="..\..\app\Models.cs" Link="Models.cs" />
+    <Compile Include="..\..\app\Engine.cs" Link="Engine.cs" />
   </ItemGroup>
 </Project>

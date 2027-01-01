@@ -1932,3 +1932,37 @@ Close programs you do not use. If it happens without many programs open, look at
 Memory is running out
 Windows почти няма памет за програмите. Казва кои я държат.
 Windows has almost no memory left for programs. Says which ones hold it.
+Няма място на диска: трябват още {0} GB на {1}
+There is no room on the disk: {0} GB more are needed on {1}
+Изтегленото не е това, което трябва. Изтрито е.
+What was downloaded is not what it should be. It is deleted.
+Изтеглянето прекъсна: {0} Натисни пак, за да продължи оттам, докъдето е стигнало.
+The download broke off: {0} Press again to go on from where it stopped.
+Моделът не се зареди.
+The model did not load.
+Моделът не се зареди за 5 минути.
+The model did not load in 5 minutes.
+Моделът не се зареди: в Windows липсва „Visual C++ Redistributable“ на Microsoft.
+The model did not load: Windows lacks Microsoft’s “Visual C++ Redistributable”.
+Паметта не стигна за този модел. Затвори нещо голямо или избери по-малък.
+There was not enough memory for this model. Close something large or choose a smaller one.
+Моделът не се зареди (код {0}). {1}
+The model did not load (code {0}). {1}
+Файлът на модела го няма. Избери друг.
+The model’s file is gone. Choose another.
+Липсва програмата, която зарежда модела. Избери модела още веднъж.
+The program that loads the model is missing. Choose the model once more.
+Паметта няма да стигне: за модела трябват около {0} GB, а свободни са {1}. Затвори нещо голямо или избери по-малък модел.
+Memory will not be enough: the model needs about {0} GB and {1} are free. Close something large or choose a smaller model.
+Зарежда модела
+Loading the model
+Този файл не е модел. Трябва файл .gguf.
+This file is not a model. A .gguf file is needed.
+Вече се изтегля нещо. Изчакай го или го спри.
+Something is already being downloaded. Wait for it or stop it.
+Спряно. Натисни пак, за да продължи оттам, докъдето е стигнало.
+Stopped. Press again to go on from where it stopped.
+Избери модел
+Choose a model
+Модели
+Models

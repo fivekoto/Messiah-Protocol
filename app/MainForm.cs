@@ -262,8 +262,25 @@ internal sealed class MainForm : Form
             case "ai.change":
                 Ai.Change(args);
                 return Ai.Settings();
-            case "ai.find":
-                return await Advisor.Find();
+            case "ai.home":
+                return await Ai.Home();
+            case "ai.fetch":
+                return Ai.State();
+            case "ai.use":
+                Ai.UseFile(args["file"]?.GetValue<string>() ?? "");
+                return true;
+            case "ai.get":
+                Ai.Get(args["id"]?.GetValue<string>() ?? "");
+                return true;
+            case "ai.getStop":
+                Ai.StopGet();
+                return true;
+            case "ai.letGo":
+                Ai.LetGo();
+                return true;
+            case "ai.pick":
+                using (var dialog = new OpenFileDialog { Title = Say("Избери модел"), Filter = Say("Модели") + " (*.gguf)|*.gguf" })
+                    return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
             case "ai.chat":
                 return await Ai.Ask(args["text"]?.GetValue<string>() ?? "", args["about"] as JsonObject, what => Push(new JsonObject { ["type"] = "step", ["what"] = what }));
             case "ai.stop":

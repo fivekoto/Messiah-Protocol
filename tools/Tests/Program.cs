@@ -28,6 +28,11 @@ void Check(string what, bool ok)
     output.WriteLine($"{(ok ? "ok  " : "FAIL")}  {what}");
 }
 
+if (args is ["--load", var runner, var modelFile])
+{
+    await ModelTests.Load(runner, modelFile);
+    return 0;
+}
 if (args is ["--know", var copy, ..])
     return args.Contains("--ask") ? KnowProbe.Ask(copy, args[2], args[3], args.Skip(5).ToArray()) : KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
 if (args.Contains("--no-memory"))
@@ -1585,6 +1590,7 @@ try
         Check("a TOML command in single quotes is seen too", AgentFiles.FindCommands("config.toml", "[mcp_servers.x]\ncommand = 'evil.exe'\nargs = ['-a']")!.Single().Command == "evil.exe -a");
     }
     ChatTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
+    ModelTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
     // What the advisor may ask the guard.
     using (var store = new Store(Path.Combine(temp, "know.db")))
     {

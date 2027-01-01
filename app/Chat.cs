@@ -29,7 +29,7 @@ internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func
     public void Stop() => running?.Cancel();
 
     /// <summary>One question. <paramref name="subject"/> is a signal, a program, a period or a start-up entry it is about (its facts stay for the next questions).</summary>
-    public async Task<Reply> Ask(string url, string model, string question, JsonObject? subject, string lang, Action<string> progress)
+    public async Task<Reply> Ask(string url, string model, string question, JsonObject? subject, string lang, Action<string> progress, string key = "")
     {
         string Say(string s) => Lang.Pick(Lang.T(s), lang);
         question = question.Trim();
@@ -71,6 +71,8 @@ internal sealed class Chat(Func<string, JsonObject, Task<JsonNode?>> guard, Func
             stop.Token.ThrowIfCancellationRequested();
 
             using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            if (key.Length > 0)
+                http.DefaultRequestHeaders.Authorization = new("Bearer", key);
             var messages = new List<JsonObject> { Message("system", Rules(lang)) };
             foreach (var (q, a) in talk.TakeLast(6))
             {

@@ -44,6 +44,7 @@ internal sealed class Advisor
 
     private string Mode => cfg["mode"]?.ToString() == "local" ? "local" : "off";
     private string LocalUrl => cfg["localUrl"]?.GetValue<string>() ?? "";
+    private string ModelFile => cfg["modelFile"]?.GetValue<string>() ?? "";
     private string LocalModel => cfg["localModel"]?.GetValue<string>() ?? "";
 
     public JsonObject Settings() => new()
@@ -51,6 +52,10 @@ internal sealed class Advisor
         ["mode"] = Mode,
         ["localUrl"] = LocalUrl,
         ["localModel"] = LocalModel,
+        ["modelFile"] = ModelFile,
+        ["name"] = ModelFile.Length > 0 ? Path.GetFileNameWithoutExtension(ModelFile) : LocalModel.Length > 0 ? Chat.NameOf(LocalModel, null) : LocalUrl,
+        ["ready"] = Mode == "local" && (LocalUrl.Length > 0 || ModelFile.Length > 0),
+        ["loaded"] = engine.Loaded != null,
     };
 
     public void Change(JsonObject a)
@@ -63,10 +68,13 @@ internal sealed class Advisor
             if (url.Length > 0 && !IsLocal(url))
                 throw new InvalidOperationException(Say("Адресът не е на този компютър или в домашната мрежа."));
             cfg["localUrl"] = url;
+            cfg.Remove("modelFile"); // one of the two answers, never both
         }
         if (a["localModel"]?.GetValue<string>() is { } model)
             cfg["localModel"] = model.Trim();
         Save();
+        if (Mode == "off" || ModelFile.Length == 0)
+            engine.LetGo();
     }
 
     /// <summary>
@@ -186,8 +194,10 @@ internal sealed class Advisor
 
     public async Task<JsonObject> Ask(string question, JsonObject? about, Action<string> progress)
     {
-        if (Mode == "off" || LocalUrl.Length == 0)
+        if (Mode == "off" || LocalUrl.Length == 0 && ModelFile.Length == 0)
             throw new InvalidOperationException(Say("Помощникът е изключен. Включи го в Настройки → Помощник."));
+        if (ModelFile.Length > 0)
+            return await AskOwn(question, about, progress);
         if (!IsLocal(LocalUrl))
             throw new InvalidOperationException(Say("Адресът не е на този компютър или в домашната мрежа."));
         if (Chat.Elsewhere(LocalModel))
@@ -195,17 +205,142 @@ internal sealed class Advisor
         var url = LocalUrl.TrimEnd('/');
         if (!url.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
             url += "/chat/completions";
-        var reply = await chat.Ask(url, LocalModel, question, about, Speech.Language, progress);
-        return new JsonObject
+        return Shown(await chat.Ask(url, LocalModel, question, about, Speech.Language, progress));
+    }
+
+    private static JsonObject Shown(Chat.Reply reply) => new()
         {
             ["text"] = reply.Text, ["model"] = reply.Model, ["seconds"] = reply.Seconds,
             ["steps"] = new JsonArray(reply.Steps.Select(x => (JsonNode)new JsonObject { ["what"] = x.What, ["facts"] = x.Facts }).ToArray()),
         };
+
+    // --- A model that Messiah loads itself ------------------------------------------------------------------------
+
+    private readonly Engine engine = new(() => Models.RunnerExe, TimeSpan.FromMinutes(5));
+    private CancellationTokenSource? loading;
+
+    private async Task<JsonObject> AskOwn(string question, JsonObject? about, Action<string> progress)
+    {
+        var file = ModelFile;
+        var name = Path.GetFileNameWithoutExtension(file);
+        // The same model already runs in another program: it is not loaded twice.
+        if (engine.Loaded == null && (await Chat.Find()).FirstOrDefault(f => Chat.NameOf(f.Model, null).Equals(name, StringComparison.OrdinalIgnoreCase)) is { } there)
+            return Shown(await chat.Ask(there.Url + "/chat/completions", there.Model, question, about, Speech.Language, progress));
+        if (!File.Exists(file))
+            throw new InvalidOperationException(Say("Файлът на модела го няма. Избери друг."));
+        if (!File.Exists(Models.RunnerExe))
+            throw new InvalidOperationException(Say("Липсва програмата, която зарежда модела. Избери модела още веднъж."));
+        var size = Models.SizeOf(new FileInfo(file));
+        if (engine.Loaded != file && Room.Now() is var room && !Models.Fits(size, room))
+            throw new InvalidOperationException(Say($"Паметта няма да стигне: за модела трябват около {Models.Needs(size) / 1073741824.0:0.0} GB, а свободни са {room.Free / 1073741824.0:0.0}. Затвори нещо голямо или избери по-малък модел."));
+        loading?.Cancel();
+        using var stop = loading = new CancellationTokenSource();
+        try
+        {
+            using var use = await engine.Ready(file, () => progress(Say("Зарежда модела")), stop.Token);
+            return Shown(await chat.Ask(use.Url + "/chat/completions", name, question, about, Speech.Language, progress, use.Key));
+        }
+        catch (OperationCanceledException) { throw new InvalidOperationException(Say("Спряно.")); }
+        catch (InvalidOperationException ex) { throw new InvalidOperationException(Lang.Pick(ex.Message, Speech.Language)); }
+        finally { loading = null; }
     }
 
-    public void Stop() => chat.Stop();
-    public void Forget() => chat.Forget();
+    /// <summary>Frees the memory at once, without waiting for the five minutes.</summary>
+    public void LetGo() => engine.LetGo();
 
-    /// <summary>The models that run on this computer now, so nobody has to know an address.</summary>
-    public static async Task<JsonArray> Find() => new((await Chat.Find()).Select(f => (JsonNode)new JsonObject { ["url"] = f.Url, ["program"] = f.Program, ["model"] = f.Model }).ToArray());
+    /// <summary>One download at a time. It goes on while you look at something else.</summary>
+    private sealed class Fetch
+    {
+        public readonly CancellationTokenSource Stop = new();
+        public required string Name;
+        public long Have, Total;
+        public bool Done;
+        public string Error = "";
+    }
+
+    private Fetch? fetch;
+
+    /// <summary>Everything for choosing a model: what is here, what runs now, what can be downloaded and what this computer carries.</summary>
+    public async Task<JsonObject> Home()
+    {
+        var running = Chat.Find();
+        var (here, room) = await Task.Run(() => (Models.Here(), Room.Now()));
+        var best = Models.Best(room);
+        return new JsonObject
+        {
+            ["here"] = new JsonArray(here.Select(m => (JsonNode)new JsonObject { ["file"] = m.Path, ["name"] = m.Name, ["size"] = m.Size, ["big"] = room.Card > 0 && Models.Needs(m.Size) > room.Card }).ToArray()),
+            ["running"] = new JsonArray((await running).Select(f => (JsonNode)new JsonObject { ["url"] = f.Url, ["program"] = f.Program, ["model"] = f.Model, ["name"] = Chat.NameOf(f.Model, null) }).ToArray()),
+            ["offers"] = new JsonArray(Models.Offers.Where(o => here.All(m => !Path.GetFileName(m.Path).Equals(o.File, StringComparison.OrdinalIgnoreCase)))
+                .Select(o => (JsonNode)new JsonObject { ["id"] = o.Id, ["name"] = o.Name, ["size"] = o.Size, ["best"] = o == best, ["folder"] = Models.FolderFor(o.Size) }).ToArray()),
+            ["weak"] = best == null, ["card"] = room.Card, ["cardName"] = room.CardName, ["ram"] = room.Ram,
+            ["runner"] = File.Exists(Models.RunnerExe) ? 0 : Models.Runner.Size,
+            ["chosen"] = ModelFile, ["fetch"] = State(),
+        };
+    }
+
+    /// <summary>How far the download is; null when there is none. An error is told until the next one begins.</summary>
+    public JsonObject? State() => fetch is not { } f ? null : new JsonObject { ["name"] = f.Name, ["have"] = f.Have, ["total"] = f.Total, ["done"] = f.Done, ["error"] = Lang.Pick(f.Error, Speech.Language) };
+
+    /// <summary>A model that is here, by its file. The program that loads it is downloaded the first time.</summary>
+    public void UseFile(string file)
+    {
+        if (!file.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) || !Path.IsPathFullyQualified(file) || !Models.IsModel(file))
+            throw new InvalidOperationException(Say("Този файл не е модел. Трябва файл .gguf."));
+        Begin(async f => { await Runner(f); Choose(file); }, Models.Runner.Name);
+    }
+
+    /// <summary>One of the offered models, by its name here: the page cannot give an address.</summary>
+    public void Get(string id)
+    {
+        var offer = Models.Offers.First(o => o.Id == id);
+        var file = Path.Combine(Models.FolderFor(offer.Size), offer.File);
+        Begin(async f =>
+        {
+            await Runner(f);
+            f.Name = offer.Name;
+            if (!File.Exists(file) || new FileInfo(file).Length != offer.Size)
+                await Models.Download(offer, file, (have, total) => (f.Have, f.Total) = (have, total), f.Stop.Token);
+            Choose(file);
+        }, offer.Name);
+    }
+
+    public void StopGet() => fetch?.Stop.Cancel();
+
+    private void Begin(Func<Fetch, Task> work, string name)
+    {
+        if (fetch is { Done: false })
+            throw new InvalidOperationException(Say("Вече се изтегля нещо. Изчакай го или го спри."));
+        var f = fetch = new Fetch { Name = name };
+        _ = Task.Run(async () =>
+        {
+            try { await work(f); }
+            catch (OperationCanceledException) { f.Error = Lang.T("Спряно. Натисни пак, за да продължи оттам, докъдето е стигнало."); }
+            catch (Exception ex) { f.Error = ex.Message; }
+            finally { f.Done = true; }
+        });
+    }
+
+    private static async Task Runner(Fetch f)
+    {
+        if (File.Exists(Models.RunnerExe))
+            return;
+        f.Name = Models.Runner.Name;
+        var zip = Path.Combine(Models.Home, Models.Runner.File);
+        await Models.Download(Models.Runner, zip, (have, total) => (f.Have, f.Total) = (have, total), f.Stop.Token);
+        Models.Unpack(zip, Path.GetDirectoryName(Models.RunnerExe)!);
+    }
+
+    private void Choose(string file)
+    {
+        if (engine.Loaded is { } old && old != file)
+            engine.LetGo();
+        cfg["mode"] = "local";
+        cfg["modelFile"] = file;
+        cfg.Remove("localUrl");
+        cfg.Remove("localModel");
+        Save();
+    }
+
+    public void Stop() { loading?.Cancel(); chat.Stop(); }
+    public void Forget() => chat.Forget();
 }

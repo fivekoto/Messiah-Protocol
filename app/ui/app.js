@@ -870,7 +870,7 @@ async function openAsk(text, now, about, title) {
   openDrawer(box);
   let cfg;
   try { cfg = await call("ai.settings"); } catch (e) { return fail(e); }
-  if (cfg.mode === "off" || !cfg.localUrl) { box.append(el("p", { text: t("ai.off") })); return modelPicker(box, () => openAsk(text, now, about, title)); }
+  if (!cfg.ready) { box.append(el("p", { text: t("ai.off") })); return modelPicker(box, () => openAsk(text, now, about, title)); }
   const field = el("textarea", { class: "ask", rows: 2, maxlength: 1000, placeholder: t("ask.hint"), "aria-label": t("ask.title") });
   const go = (q, a, name) => { field.value = ""; askModel(q, a, name); };
   const send = el("button", { class: "btn primary ask-send", onclick: () => { const q = field.value.trim(); if (q) go(q); else field.focus(); } }, icon("sparkle"), t("ai.send"));
@@ -888,19 +888,57 @@ async function openAsk(text, now, about, title) {
 // At a signal, a program, a period or a start-up entry: the question is ready and goes at once.
 const openAdvisor = (about, title) => openAsk(t("ask.explain"), true, about, title);
 
-// The models that run on this computer now: one press and it is chosen.
+// One menu: the models that run now, the files on this computer, and the ones that can be downloaded. Nothing is downloaded before the press.
 async function modelPicker(box, done) {
   const place = el("div", { class: "models" });
   box.append(place);
-  const look = async () => {
+  const bad = e => el("p", { class: "bad", text: e.message || e });
+  // The download goes on in Messiah; this only shows how far it is.
+  const follow = async () => {
+    const what = el("p", { role: "status" }), bar = el("i"), line = el("div", { class: "lock-bar" }, bar);
+    place.replaceChildren(what, line, el("p", { class: "muted small", text: t("model.goesOn") }), el("div", { class: "row" }, btn("quiet", "stop", t("model.stop"), () => call("ai.getStop").catch(fail))));
+    while (true) {
+      let f;
+      try { f = await call("ai.fetch"); } catch (e) { return place.replaceChildren(bad(e)); }
+      if (!place.isConnected) return;
+      if (!f || f.done) { if (f && !f.error) return done(); return look(f && f.error); }
+      const checking = f.have < 0, known = f.total > 0 && !checking;
+      what.textContent = checking ? t("model.checking", { m: f.name }) : t("model.getting", { m: f.name, have: kb(f.have), total: kb(f.total) });
+      line.classList.toggle("looking", !known);
+      bar.style.width = known ? 100 * f.have / f.total + "%" : "";
+      await new Promise(r => setTimeout(r, 800));
+    }
+  };
+  const look = async error => {
     place.replaceChildren(el("p", { class: "muted", text: t("model.looking") }));
-    let found;
-    try { found = await call("ai.find"); } catch (e) { return place.replaceChildren(el("p", { class: "bad", text: e.message })); }
-    const again = btn("quiet", "search", t("model.again"), look);
-    if (!found.length) return place.replaceChildren(el("p", { text: t("model.none") }), el("p", { class: "muted", text: t("model.how") }), el("div", { class: "row" }, again));
-    const pick = el("select", { "aria-label": t("model.pick") }, found.map((m, i) => el("option", { value: i, text: m.model + " · " + m.program })));
-    place.replaceChildren(el("p", { text: t(found.length === 1 ? "model.one" : "model.pick") }), el("div", { class: "row wrap" }, pick,
-      btn("primary", "check", t("model.use"), async () => { const m = found[pick.value]; try { await call("ai.change", { mode: "local", localUrl: m.url, localModel: m.model }); done(m); } catch (e) { fail(e); } }), again));
+    let h;
+    try { h = await call("ai.home"); } catch (e) { return place.replaceChildren(bad(e)); }
+    if (h.fetch && !h.fetch.done) return follow();
+    const own = async (op, args) => { try { await call(op, args); await follow(); } catch (e) { fail(e); } };
+    const first = h.runner ? " " + t("model.runner", { size: kb(h.runner) }) : "";
+    const all = [
+      ...h.running.map(m => ({ group: "model.g.running", name: m.name + " · " + m.program, say: t("model.s.running", { p: m.program }), act: t("model.use"),
+        go: async () => { try { await call("ai.change", { mode: "local", localUrl: m.url, localModel: m.model }); done(); } catch (e) { fail(e); } } })),
+      ...h.here.map(m => ({ group: "model.g.here", name: m.name + " · " + kb(m.size), file: m.file, say: t("model.s.here") + (m.big ? " " + t("model.s.big") : "") + first, act: t("model.use"), go: () => own("ai.use", { file: m.file }) })),
+      ...h.offers.map(m => ({ group: "model.g.offers", name: m.name + " · " + kb(m.size) + (m.best ? " · " + t("model.best") : ""), best: m.best,
+        say: t("model.s.offer", { size: kb(m.size), folder: m.folder }) + first, act: t("model.get", { size: kb(m.size + h.runner) }), go: () => own("ai.get", { id: m.id }) }))];
+    const pick = el("select", { "aria-label": t("model.pick") }, ["model.g.running", "model.g.here", "model.g.offers"].map(g => {
+      const mine = all.map((m, i) => [m, i]).filter(([m]) => m.group === g);
+      return mine.length ? el("optgroup", { label: t(g) }, mine.map(([m, i]) => el("option", { value: i, text: m.name }))) : null;
+    }));
+    const say = el("p", { class: "muted", role: "status" }), act = el("div", { class: "row wrap" });
+    const draw = () => {
+      const m = all[pick.value];
+      say.textContent = m ? m.say : "";
+      act.replaceChildren(...[m ? btn("primary", "check", m.act, m.go) : null, btn("quiet", "fileText", t("model.file"), async () => { const file = await call("ai.pick").catch(fail); if (file) own("ai.use", { file }); }),
+        btn("quiet", "search", t("model.again"), () => look())].filter(Boolean));
+    };
+    // What is chosen now; else what runs, what is here, and last what would have to be downloaded.
+    const start = [all.findIndex(m => m.file && m.file === h.chosen), h.running.length ? 0 : -1, all.findIndex(m => m.file && !h.here.find(x => x.file === m.file).big), all.findIndex(m => m.best), 0].find(i => i >= 0);
+    pick.value = start;
+    pick.onchange = draw;
+    place.replaceChildren(...[error ? bad(error) : null, el("p", { text: t("model.pick") }), pick, say, h.weak && !h.running.length ? el("p", { class: "muted", text: t("model.weak") }) : null, act].filter(Boolean));
+    draw();
   };
   await look();
 }
@@ -1505,7 +1543,8 @@ async function tabAdvisor(box) {
   box.append(el("div", { class: "row" }, mode("off"), mode("local")));
 
   if (cfg.mode === "local") {
-    if (cfg.localUrl) box.append(el("p", { class: "chosen", text: "✓ " + t("model.now", { m: cfg.localModel || cfg.localUrl }) }), el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk())));
+    if (cfg.ready) box.append(el("p", { class: "chosen", text: "✓ " + t("model.now", { m: cfg.name }) }), cfg.modelFile ? el("p", { class: "muted", text: t(cfg.loaded ? "model.loaded" : "model.sleeps") }) : "",
+      el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk()), cfg.loaded ? btn("quiet", "power", t("model.free"), async () => { try { await call("ai.letGo"); again(); } catch (e) { fail(e); } }) : null));
     await modelPicker(box, () => { toast(t("ai.saved")); again(); });
     const url = el("input", { type: "text", value: cfg.localUrl, placeholder: "http://127.0.0.1:1234/v1" });
     const model = el("input", { type: "text", value: cfg.localModel, placeholder: t("ai.localModelHint") });
@@ -1861,7 +1900,17 @@ const Check = {
       const was = await call("ai.settings"); await call("ai.change", { mode: "off" });
       await openAsk("x", true);
       need("no model to choose when the advisor is off", document.querySelector(".ask-me .models .btn.primary"));
-      await call("ai.change", { ...was, mode: "local" });
+      const menu = document.querySelector(".ask-me .models select");
+      need("the model menu lacks a group", menu && menu.querySelectorAll("optgroup").length === 3);
+      menu.value = [...menu.options].find(o => /Gemma/.test(o.text)).value; menu.onchange();
+      need("the size of a download is not told before the press", /GB/.test(document.querySelector(".ask-me .models .btn.primary").textContent));
+      document.querySelector(".ask-me .models .btn.primary").click();
+      await new Promise(r => setTimeout(r, 400));
+      need("no progress of the download", document.querySelector(".ask-me .models .lock-bar") && /GB/.test(document.querySelector(".ask-me .models [role=status]").textContent));
+      document.querySelector(".ask-me .models .btn").click();
+      await new Promise(r => setTimeout(r, 1300));
+      need("a stopped download does not say so", document.querySelector(".ask-me .models .bad") && document.querySelector(".ask-me .models select"));
+      await call("ai.change", { ...was, mode: "local" }); await openAsk("");
     });
     closeDrawer();
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
@@ -2103,9 +2152,15 @@ const Demo = {
         .map(([owner, country, sent, received]) => ({ owner, country, sent, received, provider: owner === "Example Video", sites: owner === "Example Cloud" ? ["example.com", "files.example.net"] : [] })).sort((x, y) => y.sent + y.received - x.sent - x.received) : [],
         trackers: a.keys.length ? [{ name: "metrics.example.net", owner: "Example Cloud", sent: 5e4, received: 9e3 }, { name: "telemetry.example.org", owner: "Example Hosting", sent: 2e4, received: 4e3 }] : [] }),
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
-      "ai.settings": () => ({ ...(this._ai || (this._ai = { mode: "local", localUrl: "http://127.0.0.1:5001/v1", localModel: "example-model" })) }),
+      "ai.settings": () => { const x = this._ai || (this._ai = { mode: "local", localUrl: "http://127.0.0.1:5001/v1", localModel: "example-model" }); return { modelFile: "", loaded: !!x.modelFile, ...x, name: x.modelFile ? x.modelFile.split("\\").pop().replace(".gguf", "") : x.localModel, ready: x.mode === "local" }; },
       "ai.change": () => Object.assign(this._ai, a),
-      "ai.find": () => [{ url: "http://127.0.0.1:5001/v1", program: "KoboldCpp", model: "example-model" }, { url: "http://127.0.0.1:1234/v1", program: "LM Studio", model: "example-small" }],
+      "ai.home": () => ({ running: [{ url: "http://127.0.0.1:5001/v1", program: "KoboldCpp", model: "example-model", name: "example-model" }], here: [{ file: "F:\\models\\example-12b.gguf", name: "example-12b", size: 6.9e9, big: false }, { file: "F:\\models\\example-30b.gguf", name: "example-30b", size: 1.7e10, big: true }],
+        offers: [{ id: "gemma-12b", name: "Gemma 4 12B", size: 6975879296, best: true, folder: "D:\\Messiah models" }, { id: "gemma-e4b", name: "Gemma 4 E4B", size: 5154941280, best: false, folder: "D:\\Messiah models" }], weak: false, runner: 31272953, chosen: (this._ai || {}).modelFile || "", fetch: this._get || null }),
+      "ai.get": () => { this._get = { name: "Gemma 4 12B", have: 0, total: 6975879296, done: false, error: "" }; return true; },
+      "ai.use": () => { this._ai = { mode: "local", modelFile: a.file, localUrl: "", localModel: "" }; this._get = { name: "", have: 0, total: 0, done: true, error: "" }; return true; },
+      "ai.fetch": () => { const g = this._get; if (g && !g.done) g.have = Math.min(g.total, g.have + 1.2e9); return g || null; },
+      "ai.getStop": () => { Object.assign(this._get, { done: true, error: lang === "en" ? "Stopped. Press again to go on from where it stopped." : "Спряно. Натисни пак, за да продължи оттам, докъдето е стигнало." }); return true; },
+      "ai.pick": () => null, "ai.letGo": () => true,
       "ai.stop": () => true, "ai.forget": () => true,
       "ai.chat": () => ({ model: "example-model", seconds: 4, steps: [{ what: lang === "en" ? "Read signal 12" : "Прочете сигнал 12", facts: '{"program":"python.exe","sent":"2.4 MB"}' }], text: lang === "en" ? "What it is\npython.exe is the Python interpreter, started by Cursor.\n\nWhat it did\nIt read 42 personal files, among them .env with keys, and sent 2.4 MB out.\n\nIs it normal\nIt does not look normal.\n\nWhat to do\nStop it and change the keys." : "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env." }),
     }[op];
