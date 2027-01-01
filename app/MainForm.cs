@@ -252,7 +252,7 @@ internal sealed class MainForm : Form
         return await core.Call("confirmed", new JsonObject { ["ticket"] = ticket });
     }
 
-    /// <summary>The advisor's settings and questions. Secrets (the key, the MCP token) are never sent to the screens, except the token on request.</summary>
+    /// <summary>The advisor's settings and questions.</summary>
     private async Task<JsonNode?> AiOp(string op, JsonObject args)
     {
         switch (op)
@@ -262,26 +262,10 @@ internal sealed class MainForm : Form
             case "ai.change":
                 Ai.Change(args);
                 return Ai.Settings();
-            case "ai.newToken":
-                return Ai.NewTokenForAll();
-            case "ai.programs":
-                return Ai.Programs();
-            case "ai.connect":
-                return await Ai.Connect(args["id"]!.GetValue<string>());
-            case "ai.disconnect":
-                Ai.Disconnect(args["id"]!.GetValue<string>());
-                return true;
-            case "ai.token":
-                return Ai.Token();
             case "ai.prepare":
                 return await Ai.Prepare(args);
-            case "ai.forCopy":
-                return await Ai.ForCopy(args);
             case "ai.ask":
                 return await Ai.Ask(args["id"]?.GetValue<string>() ?? "", args["question"]?.GetValue<string>(), Speech.Language);
-            case "ai.copy":
-                Clipboard.SetText(args["text"]?.GetValue<string>() ?? "");
-                return true;
             default:
                 throw new InvalidOperationException("unknown " + op);
         }

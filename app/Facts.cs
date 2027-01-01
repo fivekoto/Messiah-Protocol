@@ -12,7 +12,7 @@ namespace Messiah.App;
 
 /// <summary>
 /// Facts the window gathers itself, with your rights (never the guard's): a file's profile, a script read without
-/// running it, an address. Read only. Also hides the personal parts of paths before anything leaves the computer.
+/// running it, an address. Read only.
 /// </summary>
 internal static class Facts
 {
@@ -233,58 +233,6 @@ internal static class Facts
             >= 224 and <= 239 => Say("групово (multicast)"),
             _ => Say("интернет"),
         };
-    }
-
-    // --- Hiding the personal parts ------------------------------------------------------------------------------
-
-    private static List<(string Real, string Label)>? hidden;
-
-    private static List<(string Real, string Label)> Hidden()
-    {
-        if (hidden != null)
-            return hidden;
-        var list = new List<(string, string)>();
-        void Add(Environment.SpecialFolder f, string label)
-        {
-            var path = Environment.GetFolderPath(f);
-            if (!string.IsNullOrEmpty(path)) list.Add((path.TrimEnd('\\'), label));
-        }
-        Add(Environment.SpecialFolder.MyDocuments, "<Документи>");
-        Add(Environment.SpecialFolder.DesktopDirectory, "<Работен плот>");
-        Add(Environment.SpecialFolder.MyPictures, "<Снимки>");
-        Add(Environment.SpecialFolder.MyVideos, "<Видео>");
-        Add(Environment.SpecialFolder.MyMusic, "<Музика>");
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\');
-        list.Add((Path.Combine(home, "Downloads"), "<Изтеглени>"));
-        var oneDrive = Environment.GetEnvironmentVariable("OneDrive");
-        if (!string.IsNullOrEmpty(oneDrive)) list.Add((oneDrive.TrimEnd('\\'), "<OneDrive>"));
-        list.Add((home, "<профил>"));
-        // Longest first, so the most precise label wins.
-        hidden = list.Distinct().OrderByDescending(x => x.Item1.Length).ToList();
-        return hidden;
-    }
-
-    /// <summary>Replaces your user name, computer name and personal folders with labels (&lt;Документи&gt;\*.pdf), and blanks keys and passwords.</summary>
-    public static string Redact(string text)
-    {
-        text = HiddenKeys.Blank(text, Say("<скрит ключ>"));
-        foreach (var (real, label) in Hidden())
-            text = text.Replace(real, Say(label), StringComparison.OrdinalIgnoreCase)
-                       .Replace(real.Replace("\\", "\\\\"), Say(label), StringComparison.OrdinalIgnoreCase); // as written inside JSON
-        text = Regex.Replace(text, @"(?i)([A-Z]:\\{1,2}Users\\{1,2})(?!Public\b)[^\\""\s]+", "$1" + Say("<потребител>"));
-        foreach (var name in new[] { Environment.UserName, Environment.MachineName })
-            if (name.Length >= 3)
-                text = Regex.Replace(text, @"\b" + Regex.Escape(name) + @"\b", name == Environment.UserName ? Say("<потребител>") : Say("<компютър>"), RegexOptions.IgnoreCase);
-        return text;
-    }
-
-    /// <summary>The other way, for paths an outside client sends back to Messiah.</summary>
-    public static string Unredact(string text)
-    {
-        foreach (var (real, label) in Hidden())
-            text = text.Replace(label, real).Replace(Say(label), real);
-        return text.Replace("<потребител>", Environment.UserName).Replace("<компютър>", Environment.MachineName)
-            .Replace(Say("<потребител>"), Environment.UserName).Replace(Say("<компютър>"), Environment.MachineName);
     }
 
     // --- Small helpers -----------------------------------------------------------------------------------------

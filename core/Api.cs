@@ -146,7 +146,7 @@ internal sealed class Api
             ["unblock"] = a => Reactions.Unblock(Long(a, "id"), store, bus),
             ["noStart"] = a => NoStart.Do(Long(a, "id"), store, bus),
             ["measures"] = a => store.Measures(Bool(a, "active")),
-            // For the advisor and MCP: facts only, nothing here changes anything.
+            // For the advisor: facts only, nothing here changes anything.
             ["aiSignal"] = AiSignal,
             ["know.overview"] = a => Know.Overview(store, core.Config, (int)Long(a, "hours", 24)),
             ["know.period"] = a => Know.Period(store, Know.Moment(Str(a, "from")), Opt(a, "to") is { } to ? Know.Moment(to) : DateTime.Now, (int)Long(a, "min")),

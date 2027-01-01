@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Messiah.Core;
 
 /// <summary>
-/// What an AI may ask Messiah (through MCP, or the button at a signal) to understand one thing: short answers, grouped,
+/// What the model on your computer may ask Messiah to understand one thing: short answers, grouped,
 /// with numbers of signals to ask further about. Only reading; nothing here changes anything or looks inside files.
 /// </summary>
 internal static class Know

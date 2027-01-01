@@ -12,9 +12,9 @@ You will get an answer as soon as possible. Once a fix is out, you will be credi
 
 ## Scope
 
-In scope: the guard service (`core/`), the window (`app/`), the pipe between them, the installer, the advisor and the
-MCP server. For example: a way for an ordinary program to change the guard's settings, to talk to the guard as if it
-were the window, to stop or blind the guard without a signal, or to make the advisor send data you did not approve.
+In scope: the guard service (`core/`), the window (`app/`), the pipe between them, the installer and the
+advisor. For example: a way for an ordinary program to change the guard's settings, to talk to the guard as if it
+were the window, to stop or blind the guard without a signal, or to make the advisor send anything outside the home network.
 
 Out of scope: a threat that Messiah does not notice. That is a missed detection; please open a normal issue for it.
 

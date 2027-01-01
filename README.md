@@ -117,8 +117,7 @@ Messiah does not read the content of your traffic and sends nothing about you an
 | Downloads the public list of known data leaks ([Have I Been Pwned](https://haveibeenpwned.com/), CC BY 4.0); your sites are compared with it on your PC, nothing is sent | once a day, only if you marked a site; also when you open that page | ✅ remove your sites |
 | Sends an e-mail address of yours to [XposedOrNot](https://xposedornot.com/) to see which leaks it is in | only when you press **Check**; once a day for one you asked to be remembered | ✅ **Forget it** |
 | Looks up the SHA-256 of an unsigned program (never the file) with a file-checking service | only if you add your own key | ✅ remove the key |
-| **Advisor**: explains a signal with an AI model you choose (a local model, or Claude). You see the facts first, your user and computer names are removed, nothing is sent until you press **Send** | only when you ask | ✅ off by default |
-| **MCP server** (`Messiah.exe --mcp`): read-only access to Messiah's findings for an AI tool | only with a token you create | ✅ off by default |
+| **Advisor**: explains a signal with an AI model running on your PC or in your home network (LM Studio, Ollama, KoboldCpp, llama.cpp). Messiah has no connection to any AI on the internet | only when you ask | ✅ off by default |
 
 Keys are stored encrypted for your Windows user (DPAPI).
 

@@ -724,10 +724,9 @@ details.help ul { margin: 8px 0 0; padding-left: 18px; }
 details.help li + li { margin-top: 6px; }
 details.help p { margin: 6px 0 0; }
 
-/* A question in your own words, and connecting an AI program. */
+/* A question in your own words. */
 #ask-open { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 14px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 #ask-open:hover { background: var(--soft); } #ask-open .ico { color: var(--accent); flex: none; }
 .ask-me .chips { display: flex; gap: 8px; margin: 10px 0; }
 .ask-me .examples { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0; }
-.connect select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; min-width: 220px; }
 .notice { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; margin: 14px 0; }

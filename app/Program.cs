@@ -9,12 +9,9 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        // For outside AI clients: facts over stdin/stdout, no window, no icon.
+        // Other AI programs could ask Messiah until 2.0.13. One that still tries gets nothing, and no window either.
         if (args.Contains("--mcp"))
-        {
-            Mcp.Run().GetAwaiter().GetResult();
             return;
-        }
         // From Installed apps: ask, then let the guard remove Messiah (as administrator).
         if (args.Contains("--uninstall"))
         {
@@ -36,6 +33,7 @@ internal static class Program
             return;
         }
         ShowRequest = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        Task.Run(() => { try { Advisor.ForgetCloud(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } });
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm(startHidden: args.Contains("--tray")));
     }

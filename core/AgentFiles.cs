@@ -257,7 +257,7 @@ internal sealed class AgentFiles : IDisposable
     private static readonly string Own = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Messiah.exe"));
 
     /// <summary>
-    /// Messiah's own connection, which you turn on with a button in its window: this very program with this one argument, which can only answer.
+    /// Messiah's own connection from an earlier version, until the window takes it out: with this one argument the program now does nothing at all.
     /// Not if the file also sets variables that could load foreign code into it.
     /// </summary>
     public static bool IsMessiah(string command, string text, string own) =>
