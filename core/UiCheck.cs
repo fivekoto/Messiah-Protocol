@@ -30,7 +30,7 @@ internal static class UiCheck
             Console.WriteLine("Няма Edge за проверката.");
             return 2;
         }
-        var temp = Path.Combine(Path.GetTempPath(), "messiah-ui-check-" + Environment.ProcessId);
+        var temp = Path.Combine(Path.GetTempPath(), "messiah-ui-check-" + Guid.NewGuid().ToString("N")); // a process number comes back, and with it what an earlier check left
         Directory.CreateDirectory(temp);
         Paths.UseTestFolder(Path.Combine(temp, "data"));
         try
