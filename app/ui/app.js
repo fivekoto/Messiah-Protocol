@@ -1277,7 +1277,7 @@ function ruleList(rules) {
 }
 
 async function tabGuards(box) {
-  box.append(el("p", { class: "help", text: t("guards.help") }), el("p", { class: "help", text: t("guards.safe") }));
+  box.append(el("p", { class: "help", text: t("guards.help") }), el("p", { class: "help", text: t("guards.safe") }), el("p", { class: "help", text: t("guards.lockHelp") }));
   box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
     try {
       const path = await call("app.pickFolder");
@@ -1293,11 +1293,13 @@ async function tabGuards(box) {
   box.append(el("ul", { class: "rules guards" }, guards.map(g => {
     const until = g.pausedUntil ? new Date(g.pausedUntil) : null;
     const paused = until && until > new Date();
-    const state = !paused ? t("guards.on")
+    const time = paused ? until.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : "";
+    const state = g.locked ? !paused ? t("guards.locked") : until.getFullYear() > 9000 ? t("guards.unlockedForever") : t("guards.unlockedUntil", { t: time })
+      : !paused ? t("guards.on")
       : until.getFullYear() > 9000 ? t("guards.pausedForever")
       : t("guards.pausedUntil", { t: until.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) });
     const pause = el("select", { class: "pick", onchange: e => { if (e.target.value) run("pauseGuard", { path: g.path, minutes: Number(e.target.value) }); } },
-      el("option", { value: "", text: t("guards.pause") }),
+      el("option", { value: "", text: t(g.locked ? "guards.unlock" : "guards.pause") }),
       el("option", { value: "10", text: t("guards.pause10") }),
       el("option", { value: "60", text: t("guards.pause60") }),
       el("option", { value: "0", text: t("guards.pauseOff") }));
@@ -1311,9 +1313,16 @@ async function tabGuards(box) {
         allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null,
         guardVisits(g.path, visits.filter(v => v.folder === g.path.toLowerCase()))),
       el("div", { class: "guard-actions" },
+        el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!g.locked, onchange: async e => {
+          try {
+            const open = await call("lockGuard", { path: g.path, on: e.target.checked });
+            if (open) toast(t("guards.stillOpen", { n: open }));
+            again();
+          } catch (err) { e.target.checked = !e.target.checked; fail(err); }
+        } }), t("guards.lock")),
         el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: async e => { try { await call("setGuardKill", { path: g.path, kill: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; fail(err); } } }), t("guards.kill")),
         el("div", { class: "row" },
-          paused ? btn("primary", "folderLock", t("guards.resume"), () => run("pauseGuard", { path: g.path, minutes: -1 })) : pause,
+          paused ? btn("primary", "folderLock", t(g.locked ? "guards.lockNow" : "guards.resume"), () => run("pauseGuard", { path: g.path, minutes: -1 })) : pause,
           btn("", "check", t("guards.allow"), async () => {
             try { const image = await call("app.pickProgram"); if (image) run("allowGuard", { path: g.path, image }); } catch (e) { fail(e); }
           }),
@@ -1958,9 +1967,9 @@ const Demo = {
         { kind: "leak", group: "files", name: "Изнасяне на данни", meaning: "Програма прочете твои файлове и изпрати данни навън.", canTurnOff: true, on: true },
         { kind: "ai-script", group: "commands", name: "Команди на ИИ агенти", meaning: "ИИ инструмент пуска скрипт или команда (сиво, за историята).", canTurnOff: true, on: false },
         { kind: "messiah-stopped", group: "messiah", name: "Messiah беше спрян", meaning: "Пазачът е бил спрян, докато Windows работи.", canTurnOff: false, on: true }],
-      guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true, allow: ["C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"], pausedUntil: null },
+      guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true, allow: ["C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"], pausedUntil: null }, { path: lang === "bg" ? "D:\\Договори" : "D:\\Contracts", kill: true, canary: true, locked: true, allow: [], pausedUntil: null },
                      { path: "D:\\Архив", kill: false, canary: true, allow: [], pausedUntil: new Date(Date.now() + 600000).toISOString() }],
-      pauseGuard: () => true, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,
+      pauseGuard: () => true, lockGuard: () => 0, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,
       normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" },
         ...[24571, 27108, 26408, 24060].map(p => ({ key: "listen|system|" + p, since: this.ago(60), how: "learned", title: "System чака връзки от мрежата" })),
         { key: "sweep|c:\\windows\\system32\\sihost.exe|Работен плот", since: this.ago(500), how: "user", title: "sihost.exe претърсва лични файлове" }],

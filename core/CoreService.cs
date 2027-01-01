@@ -58,6 +58,18 @@ internal sealed class CoreService : BackgroundService
         api = new Api(this, store, bus, etw, watchers, updater);
     }
 
+    private readonly HashSet<string> lockFailed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Locks and unlocks the folders as the settings say; the ones it could not, with the reason.</summary>
+    internal Dictionary<string, string> SyncLocks() => FolderLock.Sync(() => config, ChangeConfig, g => bus.Raise(new Signal
+    {
+        Kind = "rule-off", Severity = Severity.Yellow, Title = T($"Папката {People.Short(g.Path)} вече не е заключена"),
+        What = T($"Някой с права на администратор отключи {g.Path}, без да мине през Messiah. Така става и когато я отвориш в Explorer и натиснеш „Продължи“."),
+        Why = T("Messiah не я заключва пак сама, за да не ти пречи. Папката остава защитена с аларма."),
+        Todo = T("Ако си бил ти, всичко е наред. Ако не, виж кои програми работят сега и заключи папката отново."),
+        Key = $"rule-off|lock|{g.Path.ToLowerInvariant()}|{DateTime.Now:O}",
+    }));
+
     /// <summary>A change from the window: written to config.json and in effect at once.</summary>
     public void ChangeConfig(Action<Config> change)
     {
@@ -110,6 +122,15 @@ internal sealed class CoreService : BackgroundService
                 bus.Raise(upgraded);
             etw.FlushUdp();
             UsbDrives.Refresh();
+            var notDone = SyncLocks();
+            lockFailed.IntersectWith(notDone.Keys);
+            foreach (var (path, why) in notDone)
+                if (!lockFailed.Contains(path))
+                {
+                    lockFailed.Add(path);
+                    bus.Info(T($"Ключалката на {path} не се промени: {why}"));
+                }
+            guard.HoldBait();
             etw.CheckUsb(DateTime.Now);
             if (silence.Look(etw.FileEvents, EtwRunning, Environment.TickCount64))
             {
@@ -151,6 +172,7 @@ internal sealed class CoreService : BackgroundService
             catch (TaskCanceledException) { break; }
         }
 
+        guard.Baits.Dispose();
         etw.Stop();
         dns.Stop();
         etwThread?.Join(TimeSpan.FromSeconds(5));

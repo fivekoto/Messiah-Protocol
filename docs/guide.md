@@ -60,8 +60,18 @@ check the computer with your antivirus: Messiah stops a program but does not rem
 ## Protect a folder
 
 In **Settings → Guarded folders** press **Add a folder** and choose one with private things. When a program you have not
-allowed enters it, Messiah tells you at once. With **Stop the program** on, it also stops it. Messiah puts a hidden bait file in the
-folder; leave it there.
+allowed enters it, Messiah tells you at once. With **Stop the program** on, it also stops it. Messiah puts two hidden bait files in
+the folder; leave them there. A program that reads everything meets one of them first and waits until Messiah has decided.
+
+This is an alarm with a brake: a small file may already have been read before the program is stopped. For a folder you open
+rarely, tick **Locked**. Then Windows itself lets no ordinary program in. You cannot go in either until you press
+**Unlock for…**, and afterwards it locks itself again. A program with administrator rights can still get in.
+
+A locked folder cannot stay locked forever, even if Messiah is gone:
+
+- Removing Messiah unlocks everything first. If a folder cannot be unlocked, Messiah is not removed.
+- Without Messiah, open the folder in Explorer and press **Continue**.
+- Or run this as administrator: `icacls "D:\My folder" /reset /T`
 
 ## Too many notifications?
 

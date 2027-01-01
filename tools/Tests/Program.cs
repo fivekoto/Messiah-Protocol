@@ -31,6 +31,11 @@ void Check(string what, bool ok)
 if (args.Contains("--live-scan"))
     return RefusedProbe.Run();
 
+// The lock and the waiting bait with Windows' own events. Needs an administrator, and ends by undoing everything:
+//   dotnet run --project tools\Tests -- --live-lock
+if (args.Contains("--live-lock"))
+    return LockProbe.Run(temp);
+
 // Real files and Windows' own events, for what made-up ones cannot show. Needs an administrator:
 //   dotnet run --project tools\Tests -- --live
 // Makes its own dummy project and a link to it, deletes the dummy files through the link, and removes both.
@@ -666,6 +671,77 @@ try
     Check("a script piped into python is", Rules.DangerousCommand("curl https://one.example/a.py | python -") != null && Rules.DangerousCommand("curl https://one.example/a.sh | bash") != null);
     Check("also when python -c runs what comes", Rules.DangerousCommand("curl https://one.example/a | python -c 'import sys; exec(sys.stdin.read())'") != null);
     Check("and when a harmless pipe comes first", Rules.DangerousCommand("curl http://a.example/1 | python -c 'print(1)'; curl http://a.example/2 | bash") != null);
+
+    // --- Locked folders and the waiting bait: real files in the throw-away folder ---
+    {
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var rights = FolderLock.Closed();
+        rights.SetOwner(me);
+        rights.SetGroup(me);
+        Check("lock: a program of the owner can neither read, write, delete nor take the lock off", new uint[] { 0x1, 0x2, 0x10000, 0x40000, 0x80000 }.All(r => !AccessOf.Me(rights, r)));
+        var box = Path.Combine(temp, "lock-me");
+        Directory.CreateDirectory(Path.Combine(box, "deep"));
+        var paper = Path.Combine(box, "deep", "paper.txt");
+        File.WriteAllText(paper, "x");
+        var was = (FolderLock.Read(box), new FileInfo(paper).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count);
+        var cfg = new Config { Guards = { new GuardFolder { Path = box, Locked = true } } };
+        var toldOutside = 0;
+        Dictionary<string, string> Sync() => FolderLock.Sync(() => cfg, c => c(cfg), _ => toldOutside++, me);
+        bool Reads() { try { File.ReadAllText(paper); return true; } catch (UnauthorizedAccessException) { return false; } }
+        var g = cfg.Guards[0];
+        Check("lock: closed, and nothing inside can be read", Sync().Count == 0 && !Reads() && g.Rights != null);
+        g.PausedUntil = DateTime.Now.AddMinutes(10);
+        Check("lock: open while it is unlocked for a while", Sync().Count == 0 && Reads() && g.Rights == null);
+        g.PausedUntil = DateTime.Now.AddMinutes(-1);
+        using (new FileStream(paper, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            Check("lock: waits while a document is open in a program", Sync().Count == 0 && g.Paused);
+        g.PausedUntil = DateTime.Now.AddMinutes(-1);
+        Check("lock: closes by itself afterwards", Sync().Count == 0 && !Reads() && g.PausedUntil == null);
+        FolderLock.Open(box, null);
+        Check("lock: opened past Messiah stays open and is told once", Sync().Count == 0 && Sync().Count == 0 && Reads() && !g.Locked && toldOutside == 1);
+        g.Locked = true;
+        Sync();
+        g.Locked = false;
+        string Plain(string sddl) => sddl.Replace("AI", "").Replace("AR", "");
+        Check("lock: afterwards the rights are the ones from before", Sync().Count == 0 && Reads() && g.Rights == null && Plain(FolderLock.Read(box)) == Plain(was.Item1) &&
+            new FileInfo(paper).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count == was.Count);
+        g.Locked = true;
+        g.Rights = FolderLock.Read(box); // stopped between writing the rights down and locking
+        Check("lock: a stop in the middle is finished", Sync().Count == 0 && !Reads() && toldOutside == 1);
+        cfg.Save();
+        Check("lock: removing Messiah unlocks everything", FolderLock.UnlockAll(_ => { }).Count == 0 && Reads() && !Config.Load().Guards[0].Locked);
+        FolderLock.Close(box, me);
+        Check("lock: opens by hand when the settings are lost", FolderLock.UnlockAll(_ => { }, box).Count == 0 && Reads());
+        File.Delete(Paths.ConfigFile);
+        Check("lock: not for Windows, whole disks, programs' folders or the Documents folder", new[] { windows, @"C:\", programs, docs[..docs.IndexOf(@"\messiah-test")], Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) }.All(p => FolderLock.WhyNot(p) != null));
+
+        foreach (var n in new[] { "0.txt", "a.txt", "Z.txt", "(1).txt", "договор.txt" }) File.WriteAllText(Path.Combine(box, n), "x");
+        cfg.Guards = new() { new GuardFolder { Path = box } };
+        var lockGuard = new Guard(() => cfg);
+        lockGuard.PlantBait();
+        Check("bait: Windows lists it before the other files", Path.GetFileName(Directory.GetFiles(box)[0]) == Guard.BaitNames[0] && Guard.BaitNames.All(b => lockGuard.Match(Path.Combine(box, b))?.Bait == true));
+        var bait = Path.Combine(box, Guard.BaitNames[0]);
+        lockGuard.HoldBait();
+        var baitClock = System.Diagnostics.Stopwatch.StartNew();
+        var reading = Task.Run(() => { File.ReadAllText(bait); return baitClock.ElapsedMilliseconds; });
+        Thread.Sleep(700);
+        var waited = !reading.IsCompleted;
+        lockGuard.Baits.Decided(bait);
+        Check("bait: whoever opens it waits for the guard, and goes on after", waited && reading.Wait(2000));
+        lockGuard.Baits.Dispose();
+        lockGuard = new Guard(() => cfg);
+        lockGuard.HoldBait();
+        baitClock.Restart();
+        reading = Task.Run(() => { File.ReadAllText(bait); return baitClock.ElapsedMilliseconds; });
+        Check("bait: without a decision, never longer than a few seconds", reading.Wait(6000) && reading.Result is > 2000 and < 5000);
+        lockGuard.Baits.Dispose();
+        lockGuard = new Guard(() => cfg);
+        lockGuard.HoldBait();
+        Directory.Move(box, box + "2");
+        Directory.Delete(box + "2", true);
+        Check("bait: the folder can still be renamed and deleted", !Directory.Exists(box + "2"));
+        lockGuard.Baits.Dispose();
+    }
 
     // --- What a program did with your files, for its panel ---
     With((e, _) =>

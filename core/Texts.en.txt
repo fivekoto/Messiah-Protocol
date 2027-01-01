@@ -1884,3 +1884,45 @@ An address you asked Messiah to remember turned up in a new leak.
 The whole command:
 Така програмите проверяват дали новата им версия е истинска, преди да я инсталират.
 This is how programs check that their new version is genuine before they install it.
+Няма такава папка на този компютър.
+There is no such folder on this computer.
+Заключват се само папки на вътрешен диск. На флашка или външен диск ключалката не пази: на друг компютър не важи.
+Only folders on an internal disk can be locked. On a USB stick or an external disk the lock protects nothing: another computer ignores it.
+Това е връзка към друга папка. Избери самата папка.
+This is a link to another folder. Choose the folder itself.
+Windows и програмите ползват тази папка постоянно и без нея няма да работят. Избери папка вътре в нея, например Документи\Договори.
+Windows and the programs use this folder all the time and will not work without it. Choose a folder inside it, for example Documents\Contracts.
+Тази папка се пази и в облака. Заключена няма да може да се обновява, затова избери папка извън OneDrive.
+This folder is kept in the cloud too. Locked, it could not be updated, so choose a folder outside OneDrive.
+Windows не прие ключалката.
+Windows did not accept the lock.
+Windows не прие отключването.
+Windows did not accept the unlocking.
+Отключена: {0}
+Unlocked: {0}
+{0} не беше пусната в заключена папка
+{0} was not let into a locked folder
+{0} опита да отвори {1}. Папката е заключена и нищо не е прочетено.
+{0} tried to open {1}. The folder is locked and nothing was read.
+Ключалката свърши работа. Но е добре да знаеш кой е опитал.
+The lock did its job. But it is good to know who tried.
+Ако ти си искал да влезеш, отключи папката за малко от Настройки → Защитени папки. Ако не познаваш програмата, провери я.
+If you wanted to go in, unlock the folder for a while in Settings → Guarded folders. If you do not know the program, check it.
+Ключалката на {0} не се промени: {1}
+The lock of {0} was not changed: {1}
+Папката {0} вече не е заключена
+The folder {0} is no longer locked
+Някой с права на администратор отключи {0}, без да мине през Messiah. Така става и когато я отвориш в Explorer и натиснеш „Продължи“.
+Someone with administrator rights unlocked {0} without going through Messiah. This also happens when you open it in Explorer and press "Continue".
+Messiah не я заключва пак сама, за да не ти пречи. Папката остава защитена с аларма.
+Messiah does not lock it again by itself, so as not to get in your way. The folder is still guarded with an alarm.
+Ако си бил ти, всичко е наред. Ако не, виж кои програми работят сега и заключи папката отново.
+If it was you, all is well. If not, see which programs run now and lock the folder again.
+Папката е заключена, а дискът ѝ не е свързан. Свържи го и опитай пак.
+The folder is locked and its disk is not connected. Connect it and try again.
+Папката {0} е заключена.
+The folder {0} is locked.
+Папката {0} е отключена.
+The folder {0} is unlocked.
+За отключване трябват права на администратор.
+Unlocking needs administrator rights.

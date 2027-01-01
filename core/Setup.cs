@@ -301,6 +301,12 @@ internal static class Setup
         try
         {
             StopService();
+            // Nothing stays locked without Messiah. If a folder cannot be unlocked, Messiah stays.
+            if (FolderLock.UnlockAll(Say) is { Count: > 0 } left)
+            {
+                try { Sc($"start {ServiceName}"); } catch { }
+                return Fail(T($"Тези папки не се отключиха, затова Messiah остава: {string.Join(", ", left)}", $"These folders could not be unlocked, so Messiah stays: {string.Join(", ", left)}"), quiet);
+            }
             UndoBlocks();
             RemoveBait();
             try { Sc($"delete {ServiceName}"); } catch { }
@@ -355,7 +361,8 @@ internal static class Setup
             if (!File.Exists(Paths.ConfigFile))
                 return;
             foreach (var g in Config.Load().Guards)
-                try { File.Delete(Path.Combine(g.Path, Guard.BaitName)); } catch { }
+                foreach (var bait in Guard.BaitNames)
+                    try { File.Delete(Path.Combine(g.Path, bait)); } catch { }
         }
         catch { }
     }

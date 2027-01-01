@@ -16,6 +16,12 @@ internal sealed class GuardFolder
     /// <summary>On pause until then (DateTime.MaxValue: until you resume it). Folder, bait and settings stay.</summary>
     public DateTime? PausedUntil { get; set; }
 
+    /// <summary>Windows lets no program in, except on pause (see FolderLock).</summary>
+    public bool Locked { get; set; }
+
+    /// <summary>Who could do what in the folder before it was locked.</summary>
+    public string? Rights { get; set; }
+
     [JsonIgnore]
     public bool Paused => PausedUntil is { } until && until > DateTime.Now;
 

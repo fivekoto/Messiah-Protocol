@@ -41,7 +41,7 @@ internal sealed class Confirm
         {
             "setRule" => !On("on"),
             "setNotify" or "setNotifyRule" => Notify.Weaker(config(), op, a["value"]?.ToString() ?? "", a["kind"]?.ToString() ?? ""),
-            "removeGuard" or "allowGuard" or "unblock" => true,
+            "removeGuard" or "allowGuard" or "unblock" or "lockGuard" => true,
             "pauseGuard" => Number("minutes") >= 0,
             "setGuardKill" => !On("kill"),
             "startup.off" => ForEveryone(a["key"]?.ToString()),

@@ -30,6 +30,7 @@ internal sealed partial class EtwMonitor : IDisposable
     private readonly Dictionary<ulong, (Proc P, string Path)> pendingCreates = new();
     // "Open, or create if missing": a read only if the file was already there.
     private readonly Dictionary<ulong, (Proc P, string Path, ulong Handle)> pendingOpenIf = new();
+    private readonly Dictionary<ulong, (Proc P, string Path, GuardFolder Folder, bool AsFile)> pendingLocked = new();
     // Opened only to be deleted when closed ("del" does it so): there is no separate event for the deletion.
     private readonly Dictionary<ulong, (int Pid, string Path)> pendingDeletes = new();
     private readonly JustMade justMade = new();
@@ -433,6 +434,8 @@ internal sealed partial class EtwMonitor : IDisposable
             pendingWork.Clear();
         if (pendingVisits.Count > 20000)
             pendingVisits.Clear();
+        if (pendingLocked.Count > 20000)
+            pendingLocked.Clear();
         Work.Prune(pid => live.ContainsKey(pid) || justEnded.ContainsKey(pid));
         foreach (var p in live.Values.Where(p => p.Probes.Count > 0 && p.ProbeRaised == null && DateTime.Now - p.ProbeAt > TimeSpan.FromSeconds(30)).ToList())
             RaiseScan(p);
@@ -484,6 +487,9 @@ internal sealed partial class EtwMonitor : IDisposable
             return;
         if (((int)d.CreateOptions & FileDirectoryFile) != 0 && (int)d.CreateDisposition == 2)
             Work.MadeFolder(pid, path);
+        if (guard.Locked(path.TrimEnd('\\')) is { } locked)
+            lock (gate)
+                pendingLocked[d.IrpPtr] = (Get(pid), path, locked, ((int)d.CreateOptions & FileDirectoryFile) == 0 && !path.EndsWith('\\'));
         // A folder named with a trailing "\" is a folder, not a file. Listing a folder shows names, not contents:
         // not even a guarded one counts (the bait file catches programs that sweep everything).
         if (path.EndsWith('\\'))
@@ -527,8 +533,12 @@ internal sealed partial class EtwMonitor : IDisposable
         lock (gate)
         {
             var p = Get(pid);
-            if (guarded is { } g)
+            if (guarded is { } g && !(g.Folder.Locked && !g.Folder.Paused)) // a locked one: when it is known whether Windows let it in
+            {
                 OnGuard(p, path, g.Folder, g.Bait);
+                if (g.Bait)
+                    guard.Baits.Decided(path);
+            }
             // Only a create that may replace the file can be a change (supersede, overwrite, overwrite-if, open-if);
             // a plain open for reading is not.
             var disposition = (int)d.CreateDisposition;
@@ -633,10 +643,17 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>The create finished: was the file new, or an existing one that got overwritten?</summary>
     private void OnOpEnd(FileIOOpEndTraceData d)
     {
-        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0 && pendingWork.Count == 0 && pendingVisits.Count == 0)
+        if (pendingCreates.Count == 0 && pendingOpenIf.Count == 0 && pendingDeletes.Count == 0 && pendingWork.Count == 0 && pendingVisits.Count == 0 && pendingLocked.Count == 0)
             return;
         lock (gate)
         {
+            if (pendingLocked.Remove(d.IrpPtr, out var shut))
+            {
+                if (d.NtStatus == unchecked((int)0xC0000022)) // access denied
+                    OnRefused(shut.P, shut.Folder);
+                else if (d.NtStatus == 0 && shut.AsFile && !shut.Path.Equals(shut.Folder.Path, StringComparison.OrdinalIgnoreCase))
+                    OnGuard(shut.P, shut.Path, shut.Folder, bait: false);
+            }
             if (pendingWork.Remove(d.IrpPtr, out var work) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
                 Work.Opened(work.Handle, work.Pid, work.Path, Tells);
             if (pendingVisits.Remove(d.IrpPtr, out var visit) && d.NtStatus == 0 && (ulong)d.ExtraInfo == FileOpened)
@@ -1259,6 +1276,27 @@ internal sealed partial class EtwMonitor : IDisposable
     }
 
     // --- Guard folders -----------------------------------------------------------------------------
+
+    /// <summary>Windows did not let a program into a locked folder. Nothing was read, so nothing is stopped.</summary>
+    internal void OnRefused(Proc p, GuardFolder folder)
+    {
+        if (p.Pid == 4 || guard.Allowed(p) || folder.Allows(p.Image))
+            return;
+        var once = folder.Path + "|refused";
+        if (DateTime.Now - p.GuardAt.GetValueOrDefault(once) <= Again)
+            return;
+        p.GuardAt[once] = DateTime.Now;
+        bus.Raise(new Signal
+        {
+            Kind = "guard", Severity = Severity.Yellow,
+            Title = T($"{p.Name} не беше пусната в заключена папка"),
+            What = T($"{p.Chain()} опита да отвори {People.Short(folder.Path)}. Папката е заключена и нищо не е прочетено."),
+            Why = T("Ключалката свърши работа. Но е добре да знаеш кой е опитал."),
+            Todo = T("Ако ти си искал да влезеш, отключи папката за малко от Настройки → Защитени папки. Ако не познаваш програмата, провери я."),
+            Key = $"guard|{p.KeyProgram}|{folder.Path.ToLowerInvariant()}|refused",
+            Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+        });
+    }
 
     internal void OnGuard(Proc p, string path, GuardFolder folder, bool bait)
     {

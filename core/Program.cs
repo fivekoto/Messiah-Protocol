@@ -62,6 +62,16 @@ internal static class Program
             return Updater.VerifyFolder(args[1]);
         if (args.Length == 2 && args[0] == "confirm")
             return Confirm.Run(args[1]);
+        if (args.Length is 1 or 2 && args[0] == "unlock")
+        {
+            // By hand, also when the service does not run: Messiah.Core.exe unlock ["D:\folder"]
+            if (!Paths.IsElevated())
+            {
+                Console.WriteLine(T("За отключване трябват права на администратор."));
+                return 2;
+            }
+            return FolderLock.UnlockAll(Console.WriteLine, args.Length == 2 ? Path.GetFullPath(args[1]).TrimEnd('\\') : null).Count == 0 ? 0 : 1;
+        }
         if (args.Length == 2 && args[0] == "--apply")
             return Updater.Apply(args[1]);
 
