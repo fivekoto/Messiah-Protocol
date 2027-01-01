@@ -447,7 +447,7 @@ async function viewSearch(box, opts) {
           el("span", { class: "r-body" },
             el("span", { class: "s-title", text: p.name + " (" + p.pid + ")" + (p.end ? " · " + t("search.ended") : "") }),
             el("span", { class: "muted small", text: [p.why, p.sent ? t("search.sent", { kb: kb(p.sent), n: p.places }) : "", p.personal ? t("search.personal", { n: p.personal }) : "", p.secrets ? t("search.secrets", { n: p.secrets }) : ""].filter(Boolean).join(" · ") })),
-          el("span", { class: "s-proc", text: p.ai ? t("programs.ai") + p.ai : "" }),
+          el("span", { class: "s-proc", text: p.ai ? t("signals.ai") + p.ai : "" }),
           el("time", { text: when(p.start) }))))));
   }
   if (r.signals.length) box.append(el("h2", { text: t("search.signals") }), signalList(r.signals, { last: "" }));
@@ -2149,7 +2149,7 @@ const Demo = {
         const P = (name, percent, more) => ({ key: name.toLowerCase(), name, image: "C:\\Program Files\\" + name.split(".")[0] + "\\" + name, service: null, says: null, percent, seconds: percent * 9000, unknown: false, pid: 100, ...more });
         const S = (service, name, says, percent) => P(name, percent, { key: "service|" + service, service, says, image: "C:\\Windows\\System32\\svchost.exe", pid: 0 });
         const work = [P("game.exe", 21.4), P("browser.exe", 4.8), P("editor.exe", 3.1), P("MsMpEng.exe", 1.2, { name: "Антивирусната на Windows", says: "проверява файловете" }), P("cloud.exe", .9), P("chat.exe", .7), S("WSearch", "Windows Search", "услуга", .4), P("helper32.exe", .06, { unknown: true, image: "C:\\Users\\Ivan\\AppData\\Roaming\\helper\\helper32.exe" })];
-        const away = [P("helper32.exe", 18.6, { unknown: true, image: "C:\\Users\\Ivan\\AppData\\Roaming\\helper\\helper32.exe", pid: 9120 }), work[3], S("wuauserv", "Windows Update", "услуга: търси и слага обновления", 2.6), P("browser.exe", 1.9), S("Audiosrv,Dhcp,EventLog", "Звукът на Windows и още 2", "3 услуги в един процес, не могат да се разделят", .1)];
+        const away = [P("helper32.exe", 18.6, { unknown: true, image: "C:\\Users\\Ivan\\AppData\\Roaming\\helper\\helper32.exe", pid: 9120 }), S("wuauserv", "Windows Update", "услуга: търси и слага обновления", 2.6), P("browser.exe", 1.9), work[3], S("Audiosrv,Dhcp,EventLog", "Звукът на Windows и още 2", "3 услуги в един процес, не могат да се разделят", .1)];
         if (!a.days) return { now: true, total: 33, work: { seconds: 0, programs: work } };
         const from = new Date(Date.now() - (a.days - 1) * 86400000).toISOString().slice(0, 10);
         return { now: false, first: from, from, work: { seconds: 36000 * a.days, programs: work }, away: { seconds: 43200 * a.days, programs: away } };

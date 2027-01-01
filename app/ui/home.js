@@ -182,7 +182,7 @@ const Home = {
             hit && el("div", { class: "tag " + sevClass(hit) }, kindIcon(hit.kind), sevLabel(hit) + " · " + when(hit.ts)),
             el("strong", { text: p.label || p.name }), hit && el("p", { text: hit.title + (waitCount(hit) > 1 ? " " + t("live.wait.more", { n: waitCount(hit) - 1 }) : "") }),
             el("dl", { class: "live-facts" },
-              row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"), p.load >= .1 && row(t("live.load"), p.load.toFixed(1) + "%"),
+              row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"), p.load >= .1 && row(t("live.cpu"), p.load.toFixed(1) + "%"),
               row(t("live.files"), some("personal")), row(t("live.secrets"), did && did.secrets ? secretWords(did) : some("secrets"), did && did.secrets ? "bad" : null),
               did && did.entered.length > 0 && row(t("live.guards"), t("live.guards.in", { list: did.entered.join(", ") })),
               p.blocked != null && row(t("live.net"), t("live.net.off"))),
