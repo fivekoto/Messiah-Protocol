@@ -18,6 +18,26 @@ internal static class FolderLock
     // Without a line for it, the owner of a folder may always change its rights, and so may any program the owner runs.
     private static readonly SecurityIdentifier Owner = new("S-1-3-4");
     private static readonly object Gate = new();
+
+    /// <summary>What is being locked or unlocked at this moment.</summary>
+    public static volatile LockWork? Now;
+
+    private static void Working(string path, bool on, Action change)
+    {
+        var work = new LockWork { Path = path, On = on };
+        Now = work;
+        try
+        {
+            try { work.Look(); } catch { } // only for the bar
+            change();
+        }
+        finally
+        {
+            work.Done = true;
+            Now = null;
+        }
+    }
+
     private static readonly HashSet<string> SeenClosed = new(StringComparer.OrdinalIgnoreCase); // since the guard started
 
     /// <param name="undo">For the tests, which are not administrators: may put the rights back, and nothing else.</param>
@@ -117,7 +137,7 @@ internal static class FolderLock
         return n;
     }
 
-    private static IEnumerable<FileSystemInfo> Within(string path) => new DirectoryInfo(path).EnumerateFileSystemInfos("*",
+    internal static IEnumerable<FileSystemInfo> Within(string path) => new DirectoryInfo(path).EnumerateFileSystemInfos("*",
         new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint });
 
     /// <summary>A program holds a file here open (a document being written): locking now would make its next save fail.</summary>
@@ -137,14 +157,9 @@ internal static class FolderLock
     /// Makes each folder what the settings say: locked, or open while on pause. Everything is read from the folder
     /// itself, so a stop in the middle is finished the next time. The errors are returned, by folder.
     /// </summary>
-    public static Dictionary<string, string> Sync(Func<Config> config, Action<Action<Config>> change, Action<GuardFolder> outside, SecurityIdentifier? undo = null, bool wait = true)
+    public static Dictionary<string, string> Sync(Func<Config> config, Action<Action<Config>> change, Action<GuardFolder> outside, SecurityIdentifier? undo = null)
     {
         var failed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // The guard's own round does not stand and wait while a big folder is being locked from the window.
-        if (!wait && !Monitor.TryEnter(Gate))
-            return failed;
-        if (!wait)
-            Monitor.Exit(Gate);
         lock (Gate)
             foreach (var g in config().Guards.Where(g => g.Locked || g.Rights != null).ToList())
             {
@@ -165,7 +180,7 @@ internal static class FolderLock
                         if (SeenClosed.Remove(g.Path) || (g.Rights != null && g.Rights != now))
                         {
                             // An administrator opened it past Messiah, most likely you in Explorer. Never fight over it.
-                            Open(g.Path, g.Rights);
+                            Working(g.Path, false, () => Open(g.Path, g.Rights));
                             Set(x => { x.Locked = false; x.Rights = null; });
                             outside(g);
                             continue;
@@ -176,7 +191,7 @@ internal static class FolderLock
                             continue;
                         }
                         Set(x => x.Rights = now); // first, so that they are never lost
-                        Close(g.Path, undo);
+                        Working(g.Path, true, () => Close(g.Path, undo));
                         if (!IsClosed(g.Path))
                             throw new InvalidOperationException(T("Windows не прие ключалката."));
                         SeenClosed.Add(g.Path);
@@ -187,7 +202,7 @@ internal static class FolderLock
                         SeenClosed.Remove(g.Path);
                         // Also when the folder itself looks open: a big one takes a minute, and after a stop in the middle
                         // the files inside are locked already and the folder is not yet.
-                        Open(g.Path, g.Rights);
+                        Working(g.Path, false, () => Open(g.Path, g.Rights));
                         if (IsClosed(g.Path))
                             throw new InvalidOperationException(T("Windows не прие отключването."));
                         Set(x => x.Rights = null);

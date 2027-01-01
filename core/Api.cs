@@ -140,6 +140,7 @@ internal sealed class Api
             ["disallowGuard"] = a => { core.ChangeConfig(c => c.Guards.Where(g => Same(g.Path, Str(a, "path"))).ToList().ForEach(g => g.Allow.RemoveAll(x => Same(x, Str(a, "image"))))); return true; },
             ["setGuardKill"] = SetGuardKill,
             ["lockGuard"] = LockGuard,
+            ["lockState"] = a => core.LockState(Str(a, "path")),
             ["kill"] = a => Reactions.Kill((int)Long(a, "pid"), store, bus),
             ["block"] = a => Reactions.Block(Str(a, "image"), store, bus),
             ["unblock"] = a => Reactions.Unblock(Long(a, "id"), store, bus),
@@ -289,8 +290,8 @@ internal sealed class Api
         });
         if (!found)
             throw new InvalidOperationException(T("Няма такава защитена папка."));
-        if (core.SyncLocks().TryGetValue(path, out var failed))
-            throw new InvalidOperationException(failed);
+        if (core.Config.Guards.Any(g => Same(g.Path, path) && (g.Locked || g.Rights != null)))
+            core.StartLock(path, on: until == null, _ => { });
         bus.Info(until == null ? T($"Защитената папка {path} пази отново.")
             : until == DateTime.MaxValue ? T($"Защитената папка {path} е на пауза, докато не я пуснеш отново.")
             : T($"Защитената папка {path} е на пауза до {until:HH:mm}."));
@@ -336,21 +337,38 @@ internal sealed class Api
     private object RemoveGuard(JsonObject a)
     {
         var path = Str(a, "path");
-        var gone = 0;
-        if (core.Config.Guards.Any(g => Same(g.Path, path) && (g.Locked || g.Rights != null)))
+        void Remove()
         {
-            // Never forgotten while it is locked.
-            if (!Directory.Exists(path) && !Directory.Exists(Path.GetPathRoot(path)))
-                throw new InvalidOperationException(T("Папката е заключена, а дискът ѝ не е свързан. Свържи го и опитай пак."));
-            LockGuard(new JsonObject { ["path"] = path, ["on"] = false });
+            var gone = 0;
+            core.ChangeConfig(c => gone = c.Guards.RemoveAll(g => Same(g.Path, path)));
+            if (gone > 0)
+                Weaker(T($"Папката {path} вече не е защитена"), T("Програмите пак могат да влизат в нея, без Messiah да каже."), path);
         }
-        core.ChangeConfig(c => gone = c.Guards.RemoveAll(g => Same(g.Path, path)));
-        if (gone > 0)
-            Weaker(T($"Папката {path} вече не е защитена"), T("Програмите пак могат да влизат в нея, без Messiah да каже."), path);
+        if (!core.Config.Guards.Any(g => Same(g.Path, path) && (g.Locked || g.Rights != null)))
+        {
+            Remove();
+            return true;
+        }
+        // Never forgotten while it is locked.
+        if (!Directory.Exists(path) && !Directory.Exists(Path.GetPathRoot(path)))
+            throw new InvalidOperationException(T("Папката е заключена, а дискът ѝ не е свързан. Свържи го и опитай пак."));
+        SetLocked(path, false);
+        core.StartLock(path, on: false, work =>
+        {
+            if (work.Error == null)
+                Remove();
+        });
         return true;
     }
 
-    /// <summary>Locks a guarded folder or takes the lock off for good. Answers how many things inside stay open.</summary>
+    private void SetLocked(string path, bool locked) => core.ChangeConfig(c => c.Guards.Where(g => Same(g.Path, path)).ToList().ForEach(g =>
+    {
+        g.Locked = locked;
+        if (locked)
+            g.PausedUntil = null;
+    }));
+
+    /// <summary>Starts locking a guarded folder, or taking the lock off for good. How far it is: lockState.</summary>
     private object LockGuard(JsonObject a)
     {
         var path = Str(a, "path");
@@ -359,24 +377,21 @@ internal sealed class Api
             throw new InvalidOperationException(T("Няма такава защитена папка."));
         if (on && FolderLock.WhyNot(path) is { } why)
             throw new InvalidOperationException(why);
-        void Set(bool locked) => core.ChangeConfig(c => c.Guards.Where(g => Same(g.Path, path)).ToList().ForEach(g =>
+        SetLocked(path, on);
+        core.StartLock(path, on, work =>
         {
-            g.Locked = locked;
-            if (locked)
-                g.PausedUntil = null;
-        }));
-        Set(on);
-        if (core.SyncLocks().TryGetValue(path, out var failed))
-        {
-            if (on)
+            if (work.Error != null && on)
             {
-                Set(false);
+                SetLocked(path, false);
                 core.SyncLocks();
             }
-            throw new InvalidOperationException(failed);
-        }
-        bus.Info(on ? T($"Папката {path} е заключена.") : T($"Папката {path} е отключена."));
-        return on ? FolderLock.StillOpen(path) : 0;
+            if (work.Error != null)
+                return;
+            if (on)
+                work.StillOpen = FolderLock.StillOpen(path);
+            bus.Info(on ? T($"Папката {path} е заключена.") : T($"Папката {path} е отключена."));
+        });
+        return true;
     }
 
     private object SetGuardKill(JsonObject a)

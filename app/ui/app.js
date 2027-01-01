@@ -1299,9 +1299,42 @@ async function tabGuards(box) {
       : until.getFullYear() > 9000 ? t("guards.pausedForever")
       : t("guards.pausedUntil", { t: until.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) });
     const said = el("span", { class: "muted small", text: state });
-    // Windows goes through every file, which takes a while in a big folder.
-    const working = (e, text) => { said.textContent = t(text); e.target.closest("li").querySelectorAll("button, select, input").forEach(x => { x.disabled = true; }); };
-    const pause = el("select", { class: "pick", onchange: e => { if (e.target.value && g.locked) working(e, "guards.unlocking"); if (e.target.value) run("pauseGuard", { path: g.path, minutes: Number(e.target.value) }); } },
+    // Windows goes through every file, which takes a while in a big folder: the guard is asked how far it is.
+    const bar = el("i"), track = el("div", { class: "lock-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": g.path, hidden: true }, bar);
+    const watch = async () => {
+      let on = null;
+      for (;;) {
+        let w;
+        try { w = await call("lockState", { path: g.path }); } catch (e) { again(); return fail(e); }
+        if (!said.isConnected && on !== null) return;
+        if (!w.working) {
+          if (w.error) fail(new Error(w.error));
+          if (w.stillOpen) toast(t("guards.stillOpen", { n: w.stillOpen }));
+          if (on === null && !w.error) return;
+          bar.style.width = "100%";
+          track.classList.remove("looking");
+          said.textContent = t("guards.ready");
+          await new Promise(r => setTimeout(r, 700));
+          if (said.isConnected) again();
+          return;
+        }
+        if (on === null) said.closest("li").querySelectorAll("button, select, input").forEach(x => { x.disabled = true; });
+        on = w.on;
+        track.hidden = false;
+        track.classList.toggle("looking", w.percent == null);
+        said.textContent = w.percent == null ? t("guards.looking") : t(on ? "guards.locking" : "guards.unlocking", { n: w.percent });
+        if (w.percent != null) { bar.style.width = w.percent + "%"; track.setAttribute("aria-valuenow", w.percent); }
+        await new Promise(r => setTimeout(r, 400));
+      }
+    };
+    const change = async (op, args) => {
+      said.textContent = t("guards.asking");
+      said.closest("li").querySelectorAll("button, select, input").forEach(x => { x.disabled = true; });
+      try { await call(op, args); } catch (e) { again(); return fail(e); }
+      again();
+    };
+    if (g.locked || g.rights) setTimeout(watch);
+    const pause = el("select", { class: "pick", onchange: e => { if (e.target.value) (g.locked ? change : run)("pauseGuard", { path: g.path, minutes: Number(e.target.value) }); } },
       el("option", { value: "", text: t(g.locked ? "guards.unlock" : "guards.pause") }),
       el("option", { value: "10", text: t("guards.pause10") }),
       el("option", { value: "60", text: t("guards.pause60") }),
@@ -1312,26 +1345,18 @@ async function tabGuards(box) {
       el("span", { class: "rule-ico" }, icon(paused ? "pause" : "folderLock")),
       el("div", null,
         el("strong", { class: "mono", text: g.path }),
-        said,
+        said, track,
         allowed.length ? el("div", { class: "pills" }, el("span", { class: "muted small", text: t("guards.allowed") }), allowed) : null,
         guardVisits(g.path, visits.filter(v => v.folder === g.path.toLowerCase()))),
       el("div", { class: "guard-actions" },
-        el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!g.locked, onchange: async e => {
-          const on = e.target.checked;
-          working(e, on ? "guards.locking" : "guards.unlocking");
-          try {
-            const open = await call("lockGuard", { path: g.path, on });
-            if (open) toast(t("guards.stillOpen", { n: open }));
-            again();
-          } catch (err) { again(); fail(err); }
-        } }), t("guards.lock")),
+        el("label", { class: "check" }, el("input", { type: "checkbox", checked: !!g.locked, onchange: e => change("lockGuard", { path: g.path, on: e.target.checked }) }), t("guards.lock")),
         el("label", { class: "check" }, el("input", { type: "checkbox", checked: g.kill, onchange: async e => { try { await call("setGuardKill", { path: g.path, kill: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; fail(err); } } }), t("guards.kill")),
         el("div", { class: "row" },
-          paused ? btn("primary", "folderLock", t(g.locked ? "guards.lockNow" : "guards.resume"), e => { if (g.locked) working(e, "guards.locking"); run("pauseGuard", { path: g.path, minutes: -1 }); }) : pause,
+          paused ? btn("primary", "folderLock", t(g.locked ? "guards.lockNow" : "guards.resume"), () => (g.locked ? change : run)("pauseGuard", { path: g.path, minutes: -1 })) : pause,
           btn("", "check", t("guards.allow"), async () => {
             try { const image = await call("app.pickProgram"); if (image) run("allowGuard", { path: g.path, image }); } catch (e) { fail(e); }
           }),
-          el("button", { class: "btn quiet", text: t("act.remove"), onclick: () => run("removeGuard", { path: g.path }) }))));
+          el("button", { class: "btn quiet", text: t("act.remove"), onclick: () => (g.locked ? change : run)("removeGuard", { path: g.path }) }))));
   })));
 }
 
@@ -1974,7 +1999,8 @@ const Demo = {
         { kind: "messiah-stopped", group: "messiah", name: "Messiah беше спрян", meaning: "Пазачът е бил спрян, докато Windows работи.", canTurnOff: false, on: true }],
       guards: () => [{ path: "C:\\Users\\Ivan\\Documents\\Лично", kill: true, canary: true, allow: ["C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"], pausedUntil: null }, { path: lang === "bg" ? "D:\\Договори" : "D:\\Contracts", kill: true, canary: true, locked: true, allow: [], pausedUntil: null },
                      { path: "D:\\Архив", kill: false, canary: true, allow: [], pausedUntil: new Date(Date.now() + 600000).toISOString() }],
-      pauseGuard: () => true, lockGuard: () => 0, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,
+      pauseGuard: () => true, lockGuard: () => { this.lockAt = Date.now(); return true; },
+      lockState: () => { const s = (Date.now() - (this.lockAt || 0)) / 1000; return /Договори|Contracts/.test(a.path) && s < 9 ? { working: true, on: false, percent: s < 1 ? null : Math.round((s - 1) * 12) } : { working: false }; }, allowGuard: () => "WINWORD.EXE", disallowGuard: () => true, "app.pickProgram": () => null,
       normalList: () => [{ key: "net|spotify", since: this.ago(300), how: "learned", title: "Spotify.exe излезе в интернет за първи път" },
         ...[24571, 27108, 26408, 24060].map(p => ({ key: "listen|system|" + p, since: this.ago(60), how: "learned", title: "System чака връзки от мрежата" })),
         { key: "sweep|c:\\windows\\system32\\sihost.exe|Работен плот", since: this.ago(500), how: "user", title: "sihost.exe претърсва лични файлове" }],

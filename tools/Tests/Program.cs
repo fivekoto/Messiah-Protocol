@@ -708,6 +708,38 @@ try
         g.Locked = true;
         g.Rights = FolderLock.Read(box); // stopped between writing the rights down and locking
         Check("lock: a stop in the middle is finished", Sync().Count == 0 && !Reads() && toldOutside == 1);
+        // The bar: counted from the files themselves.
+        g.Locked = false;
+        Sync();
+        for (var i = 0; i < 40; i++) File.WriteAllText(Path.Combine(box, "deep", $"f{i}.txt"), "x");
+        var bar = new LockWork { Path = box, On = true };
+        var unknown = bar.Percent;
+        bar.Look();
+        var none = bar.Percent;
+        var shut = FolderLock.Closed(me).GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access);
+        for (var i = 0; i < 20; i++) AccessOf.OnlyThis(Path.Combine(box, "deep", $"f{i}.txt"), shut);
+        Thread.Sleep(250);
+        var some = bar.Percent;
+        FolderLock.Close(box, me);
+        Thread.Sleep(250);
+        Check($"lock: the bar says how far it is ({unknown?.ToString() ?? "-"}, {none}, {some}, {bar.Percent})", unknown == null && none == 0 && some is > 35 and < 60 && bar.Percent == 99);
+        bar.Done = true;
+        Check("lock: and is full only at the end", bar.Percent == 100);
+        FolderLock.Open(box, null);
+        // Unlocking: the guard may look inside a locked folder, so here this account may too.
+        var seenInside = FolderLock.Closed();
+        seenInside.AddAccessRule(new(me, System.Security.AccessControl.FileSystemRights.FullControl, System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+        new DirectoryInfo(box).SetAccessControl(seenInside);
+        var back = new LockWork { Path = box, On = false };
+        back.Look();
+        var still = back.Percent;
+        FolderLock.Open(box, null);
+        Thread.Sleep(250);
+        Check($"lock: the bar moves when unlocking too ({still}, {back.Percent})", still == 0 && back.Percent == 99);
+        for (var i = 0; i < 40; i++) { AccessOf.OnlyThis(Path.Combine(box, "deep", $"f{i}.txt"), "D:(A;;FA;;;" + me.Value + ")"); File.Delete(Path.Combine(box, "deep", $"f{i}.txt")); }
+        g.Locked = true;
+        Sync();
         // As after a power cut while a big folder is being locked: the files inside are locked, the folder is not yet.
         AccessOf.OnlyThis(box, g.Rights!);
         var half = !FolderLock.IsClosed(box) && !Reads();
