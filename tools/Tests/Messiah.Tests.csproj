@@ -13,5 +13,6 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
     <ProjectReference Include="..\..\core\Messiah.Core.csproj" />
     <Compile Include="..\..\app\PopupWords.cs" Link="PopupWords.cs" />
+    <Compile Include="..\..\app\AiPrograms.cs" Link="AiPrograms.cs" />
   </ItemGroup>
 </Project>

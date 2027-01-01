@@ -263,7 +263,14 @@ internal sealed class MainForm : Form
                 Ai.Change(args);
                 return Ai.Settings();
             case "ai.newToken":
-                return Ai.NewToken();
+                return Ai.NewTokenForAll();
+            case "ai.programs":
+                return Ai.Programs();
+            case "ai.connect":
+                return await Ai.Connect(args["id"]!.GetValue<string>());
+            case "ai.disconnect":
+                Ai.Disconnect(args["id"]!.GetValue<string>());
+                return true;
             case "ai.token":
                 return Ai.Token();
             case "ai.prepare":

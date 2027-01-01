@@ -225,7 +225,7 @@ internal sealed class AgentFiles : IDisposable
     // --- Settings and MCP lists: commands the agent runs by itself -------------------------------------
 
     private static readonly JsonDocumentOptions JsonOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip, MaxDepth = 128 };
-    private static readonly Regex TomlCommand = new(@"^\s*command\s*=\s*""([^""]+)""(?:\s*\r?\n\s*args\s*=\s*\[([^\]]*)\])?", RegexOptions.Multiline | RegexOptions.Compiled);
+    private static readonly Regex TomlCommand = new(@"^\s*command\s*=\s*(?:""([^""]+)""|'([^']+)')(?:\s*\r?\n\s*args\s*=\s*\[([^\]]*)\])?", RegexOptions.Multiline | RegexOptions.Compiled);
 
     /// <summary>Commands an agent runs by itself, listed in a settings or MCP file. Null if the file is not readable yet.</summary>
     public static List<(string What, string Command, bool Bad)>? FindCommands(string path, string text)
@@ -234,7 +234,7 @@ internal sealed class AgentFiles : IDisposable
         if (path.EndsWith(".toml", StringComparison.OrdinalIgnoreCase))
         {
             foreach (Match m in TomlCommand.Matches(text))
-                found.Add((T("MCP сървър"), (m.Groups[1].Value + " " + m.Groups[2].Value.Replace("\"", "").Replace(",", " ")).Trim()));
+                found.Add((T("MCP сървър"), (m.Groups[1].Value + m.Groups[2].Value + " " + m.Groups[3].Value.Replace("\"", "").Replace("'", "").Replace(",", " ")).Trim()));
         }
         else
         {
@@ -254,12 +254,21 @@ internal sealed class AgentFiles : IDisposable
             .ToList();
     }
 
+    private static readonly string Own = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Messiah.exe"));
+
+    /// <summary>
+    /// Messiah's own connection, which you turn on with a button in its window: this very program with this one argument, which can only answer.
+    /// Not if the file also sets variables that could load foreign code into it.
+    /// </summary>
+    public static bool IsMessiah(string command, string text, string own) =>
+        command.Equals(own + " --mcp", StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(text, "DOTNET_|COMPlus_|CORECLR_|COR_|WEBVIEW2_", RegexOptions.IgnoreCase);
+
     private void CheckCommands(string path, string text, Touch who)
     {
         foreach (var (what, command, bad) in FindCommands(path, text) ?? new())
         {
             var norm = Regex.Replace(command.Trim().ToLowerInvariant(), @"\s+", " ");
-            if (norm.Length == 0 || !bus.Store.FirstTime("agent-cmd|" + norm))
+            if (norm.Length == 0 || IsMessiah(norm, text, Own) || !bus.Store.FirstTime("agent-cmd|" + norm))
                 continue;
             bus.Raise(new Signal
             {

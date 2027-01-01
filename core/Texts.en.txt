@@ -1978,3 +1978,5 @@ Signals and their severity come from Messiah's rules; actions (stopping, blockin
 Look at overview first, then explain_alert for one signal and what_happened for the time around it. Messiah sees which files were opened and how much was sent, but not what was sent: do not claim it. 
 Отговаряй просто и кратко, за човек без технически опит. Ако сигналът е за теб самия (ИИ инструмент), кажи го ясно и остави човека да прецени.
 Answer simply and briefly, for a person without technical experience. If the signal is about yourself (an AI tool), say so clearly and let the person decide.
+Не успях да променя {0}, затова не съм пипал нищо. Затвори програмата и опитай пак.
+I could not change {0}, so nothing was touched. Close the program and try again.

@@ -1551,6 +1551,44 @@ try
     }
 
     // --- Traffic and cleaning up ---
+    // One press connects an AI program; the rest of its settings stays as it was. Only made-up folders and tokens.
+    {
+        string home = Path.Combine(temp, "ai-home"), roaming = Path.Combine(temp, "ai-roaming"), local = Path.Combine(temp, "ai-local");
+        foreach (var d in new[] { Path.Combine(home, ".codex"), Path.Combine(home, ".lmstudio"), Path.Combine(home, ".gemini"), Path.Combine(local, "Packages", "Claude_x1", "LocalCache", "Roaming", "Claude"), roaming })
+            Directory.CreateDirectory(d);
+        const string exe = @"C:\Program Files\Messiah\Messiah.exe", one = "made-up-token-one", two = "made-up-token-two";
+        string json = "{\n  \"big\": 12345678901234567890,\n  \"име\": \"<тест> & 1\",\n  \"mcpServers\": {\n    \"other\": {\n      \"url\": \"http://127.0.0.1:1/x\"\n    }\n  },\n  \"last\": 1.50\n}";
+        string toml = "model = \"x\"\r\n\r\n[mcp_servers.other]\r\ncommand = \"o.exe\"\r\n\r\n[windows]\r\nsandbox = \"on\"\r\n";
+        File.WriteAllText(Path.Combine(home, ".claude.json"), json);
+        File.WriteAllText(Path.Combine(home, ".codex", "config.toml"), toml);
+        File.WriteAllText(Path.Combine(home, ".gemini", "settings.json"), "{ // a note\n \"a\": 1 }");
+        var ai = new Messiah.AiPrograms(home, roaming, local);
+        Check("connect: only programs that are here are offered", string.Join(",", ai.All().Where(p => p.Found).Select(p => p.Id)) == "claude-code,claude-desktop,codex,gemini,lmstudio");
+        foreach (var id in new[] { "claude-code", "claude-desktop", "codex", "lmstudio" })
+        {
+            var p = ai.Get(id);
+            var was = File.Exists(p.File) ? File.ReadAllText(p.File) : null;
+            Messiah.AiPrograms.Connect(p, exe, one);
+            var first = Messiah.AiPrograms.Connected(p, one) && !Messiah.AiPrograms.Connected(p, two);
+            Messiah.AiPrograms.Connect(p, exe, two);
+            var text = File.ReadAllText(p.File);
+            Check($"connect {id}: a new token replaces the old one", first && Messiah.AiPrograms.Connected(p, two) && !text.Contains(one) && text.Split("MESSIAH_MCP_TOKEN").Length == 2);
+            var commands = AgentFiles.FindCommands(p.File, text)!;
+            Check($"connect {id}: the guard reads it as Messiah itself", commands.Count(c => AgentFiles.IsMessiah(c.Command, text, exe)) == 1);
+            Messiah.AiPrograms.Disconnect(p);
+            var after = File.ReadAllText(p.File);
+            Check($"connect {id}: taken out, the rest is as before", !Messiah.AiPrograms.Connected(p, two) && !after.Contains("essiah") && (was == null || after.TrimEnd() == was.TrimEnd()) && !File.Exists(p.File + ".messiah-new"));
+        }
+        // Our section in the middle, with others after it.
+        File.WriteAllText(ai.Get("codex").File, toml.Replace("[windows]", $"[mcp_servers.messiah]\r\ncommand = 'old'\r\n\r\n[mcp_servers.messiah.env]\r\nMESSIAH_MCP_TOKEN = '{one}'\r\n\r\n[windows]"));
+        var middle = Messiah.AiPrograms.Connected(ai.Get("codex"), one);
+        Messiah.AiPrograms.Disconnect(ai.Get("codex"));
+        Check("connect codex: our section in the middle is cut out whole", middle && File.ReadAllText(ai.Get("codex").File) is { } t3 && t3.Contains("[windows]\r\nsandbox") && t3.Contains("[mcp_servers.other]") && !t3.Contains("essiah"));
+        bool left; try { Messiah.AiPrograms.Connect(ai.Get("gemini"), exe, one); left = false; } catch (Messiah.AiPrograms.NotChanged) { left = File.ReadAllText(ai.Get("gemini").File).Contains("// a note"); }
+        Check("connect: settings we cannot read fully are left alone", left);
+        Check("another command, more arguments or foreign variables are not Messiah", !AgentFiles.IsMessiah(@"c:\temp\messiah.exe --mcp", "", exe) && !AgentFiles.IsMessiah(exe + " --mcp --x", "", exe) && !AgentFiles.IsMessiah(exe + " --mcp", "DOTNET_STARTUP_HOOKS", exe));
+        Check("a TOML command in single quotes is seen too", AgentFiles.FindCommands("config.toml", "[mcp_servers.x]\ncommand = 'evil.exe'\nargs = ['-a']")!.Single().Command == "evil.exe -a");
+    }
     // What an AI may ask, and what never goes out to it.
     using (var store = new Store(Path.Combine(temp, "know.db")))
     {

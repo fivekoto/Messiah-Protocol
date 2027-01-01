@@ -1466,7 +1466,28 @@ async function tabAdvisor(box) {
   const save = async (change, msg) => {
     try { cfg = await call("ai.change", change); toast(msg || t("ai.saved")); again(); } catch (e) { fail(e); }
   };
-  box.append(el("p", { class: "help", text: t("ai.help") }));
+  // Your own AI program: one press, no files and no keys.
+  const programs = await call("ai.programs").catch(() => []), on = programs.filter(p => p.connected);
+  box.append(el("h3", { class: "sub", text: t("conn.title") }), el("p", { class: "help", text: t("conn.help") }));
+  if (!programs.length) box.append(el("p", { class: "muted", text: t("conn.none") }));
+  const press = (p, op) => async e => {
+    const b = e.currentTarget; b.disabled = true; if (op === "ai.connect") b.textContent = t("conn.busy");
+    try {
+      const r = await call(op, { id: p.id });
+      toast(op === "ai.disconnect" ? t("conn.off", { p: p.name }) : r.works ? t("conn.works", { p: p.name }) : t("conn.noAnswer"));
+      again();
+    } catch (x) { fail(x); again(); }
+  };
+  box.append(el("ul", { class: "rules connect" }, programs.map(p => el("li", null,
+    el("div", null, el("strong", { text: p.name }), el("span", { class: p.connected ? "ok-text" : "muted", text: t(p.connected ? "conn.yes" : "conn.no") })),
+    p.connected ? el("button", { class: "btn quiet", text: t("conn.stop"), onclick: press(p, "ai.disconnect") })
+      : el("button", { class: "btn primary", text: t("conn.start"), onclick: press(p, "ai.connect") })))));
+  if (on.length) box.append(el("div", { class: "notice" }, el("p", { text: t("conn.next", { p: on.map(p => p.name).join(", ") }) }),
+    el("p", null, el("strong", { text: "„" + t("conn.question") + "“" })),
+    el("button", { class: "btn", text: t("conn.copy"), onclick: async () => { await call("ai.copy", { text: t("conn.question") }); toast(t("mcp.copied")); } })));
+  box.append(el("p", { class: "muted small", text: t("conn.privacy") }));
+
+  box.append(el("h3", { class: "sub", text: t("conn.inside") }), el("p", { class: "help", text: t("ai.help") }));
   const mode = m => el("button", { class: "chip" + (cfg.mode === m ? " on" : ""), text: t("ai.mode." + m), onclick: () => save({ mode: m }) });
   box.append(el("div", { class: "row" }, mode("off"), mode("local"), mode("claude")));
 
@@ -1489,15 +1510,16 @@ async function tabAdvisor(box) {
         cfg.hasKey ? el("button", { class: "btn quiet", text: t("ai.forgetKey"), onclick: () => save({ forgetKey: true }) }) : null));
   }
 
-  // MCP for outside AI clients.
-  box.append(el("h3", { class: "sub", text: t("mcp.title") }), el("p", { class: "help", text: t("mcp.help") }), moreOf("mcp.help"));
-  box.append(el("ul", { class: "rules" }, el("li", null,
+  // Any other program, by hand.
+  const hand = el("details", { class: "help" }, el("summary", { text: t("mcp.title") }), el("p", { class: "help", text: t("mcp.help") }));
+  box.append(hand);
+  hand.append(el("ul", { class: "rules" }, el("li", null,
     el("div", null, el("strong", { text: t("mcp.on") }), el("span", { class: "muted", text: t("mcp.onNote") })),
     el("label", { class: "switch" }, el("input", { type: "checkbox", checked: cfg.mcpOn, onchange: e => save({ mcpOn: e.target.checked }) }), el("i")))));
   if (cfg.mcpOn) {
     const config = token => JSON.stringify({ mcpServers: { messiah: { command: cfg.mcpCommand, args: ["--mcp"], env: { MESSIAH_MCP_TOKEN: token } } } }, null, 2);
     const pre = el("pre", { class: "story", text: config("••••••••") });
-    box.append(el("p", { class: "muted", text: t("mcp.config") }), pre,
+    hand.append(el("p", { class: "muted", text: t("mcp.config") }), pre,
       el("div", { class: "row wrap" },
         el("button", { class: "btn", text: t("mcp.show"), onclick: async () => { pre.textContent = config(await call("ai.token")); } }),
         el("button", { class: "btn", text: t("mcp.copy"), onclick: async () => { await call("ai.copy", { text: config(await call("ai.token")) }); toast(t("mcp.copied")); } }),
@@ -2075,6 +2097,9 @@ const Demo = {
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
       "ai.settings": () => this._ai || (this._ai = { mode: "claude", localUrl: "", localModel: "", claudeModel: "claude-opus-5-5", hasKey: true, mcpOn: true, hasToken: true, mcpCommand: "C:\\Program Files\\Messiah\\Messiah.exe" }),
       "ai.change": () => Object.assign(this._ai, a),
+      "ai.programs": () => this._conn || (this._conn = [{ id: "claude-code", name: "Claude Code", connected: false }, { id: "codex", name: "Codex", connected: false }, { id: "lmstudio", name: "LM Studio", connected: false }]),
+      "ai.connect": () => { this._conn.find(p => p.id === a.id).connected = true; return { works: true }; },
+      "ai.disconnect": () => { this._conn.find(p => p.id === a.id).connected = false; return true; },
       "ai.token": () => "demo-token", "ai.newToken": () => "demo-token-2", "ai.copy": () => true,
       "ai.prepare": () => ({ id: "x", cloud: true, target: "Claude (claude-opus-5-5)", facts: JSON.stringify({ messiahSignal: { title: s[0].title, image: "C:\\Users\\<потребител>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe" }, rule: { name: "Изнасяне на данни" } }, null, 2) }),
       "ai.forCopy": () => ({ intro: t("ai.title"), facts: "{ }" }),

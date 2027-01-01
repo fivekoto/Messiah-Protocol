@@ -723,3 +723,8 @@ details.help summary { cursor: pointer; }
 details.help ul { margin: 8px 0 0; padding-left: 18px; }
 details.help li + li { margin-top: 6px; }
 details.help p { margin: 6px 0 0; }
+
+/* Connecting an AI program. */
+.connect .ok-text { color: var(--accent); font-weight: 600; }
+.notice { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; margin: 16px 0; }
+.notice p { margin: 0 0 10px; }

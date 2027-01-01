@@ -104,6 +104,76 @@ internal sealed class Advisor
     /// <summary>The token, for showing it again in Settings (only you can decrypt it, on this computer).</summary>
     public string? Token() => cfg["mcpToken"]?.GetValue<string>() is { } t ? Unprotect(t) : null;
 
+    /// <summary>The AI programs on this computer, and whether each can ask Messiah now.</summary>
+    public JsonArray Programs()
+    {
+        var token = cfg["mcpOn"]?.GetValue<bool>() == true ? Token() : null;
+        return new JsonArray(AiPrograms.Mine().All().Where(p => p.Found).Select(p => (JsonNode)new JsonObject
+            { ["id"] = p.Id, ["name"] = p.Name, ["connected"] = AiPrograms.Connected(p, token) }).ToArray());
+    }
+
+    /// <summary>One press: the access is turned on, the program gets it, and Messiah asks itself the same way to see that it answers.</summary>
+    public async Task<JsonObject> Connect(string id)
+    {
+        var program = AiPrograms.Mine().Get(id);
+        if (cfg["mcpOn"]?.GetValue<bool>() != true || Token() == null)
+        {
+            if (Token() == null)
+                NewToken();
+            cfg["mcpOn"] = true;
+            Save();
+        }
+        Write(() => AiPrograms.Connect(program, McpCommand(), Token()!));
+        return new JsonObject { ["works"] = await Answers(Token()!) };
+    }
+
+    public void Disconnect(string id) => Write(() => AiPrograms.Disconnect(AiPrograms.Mine().Get(id)));
+
+    /// <summary>A new token also goes to every program that is connected, so nothing has to be done by hand.</summary>
+    public string NewTokenForAll()
+    {
+        var old = Token();
+        var connected = AiPrograms.Mine().All().Where(p => p.Found && AiPrograms.Connected(p, old)).ToList();
+        var token = NewToken();
+        foreach (var p in connected)
+            Write(() => AiPrograms.Connect(p, McpCommand(), token));
+        return token;
+    }
+
+    private static void Write(Action change)
+    {
+        try { change(); }
+        catch (AiPrograms.NotChanged ex) { throw new InvalidOperationException(Say($"Не успях да променя {Path.GetFileName(ex.Message)}, затова не съм пипал нищо. Затвори програмата и опитай пак.")); }
+    }
+
+    /// <summary>Starts Messiah.exe --mcp as an AI program would and asks one question.</summary>
+    private static async Task<bool> Answers(string token)
+    {
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(McpCommand(), "--mcp") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true };
+            start.Environment["MESSIAH_MCP_TOKEN"] = token;
+            using var process = System.Diagnostics.Process.Start(start)!;
+            try
+            {
+                using var late = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"messiah-check","version":"1"}}}""");
+                await process.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recent_alerts","arguments":{}}}""");
+                await process.StandardInput.FlushAsync();
+                while (await process.StandardOutput.ReadLineAsync(late.Token) is { } line)
+                    if (JsonNode.Parse(line) is JsonObject answer && answer["id"]?.ToString() == "2")
+                        return answer["result"] is JsonObject r && r["isError"]?.GetValue<bool>() != true;
+                return false;
+            }
+            finally
+            {
+                if (!process.HasExited)
+                    process.Kill();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or OperationCanceledException or JsonException or InvalidOperationException) { return false; }
+    }
+
     public static bool McpAllowed(string? token)
     {
         var c = Load();
