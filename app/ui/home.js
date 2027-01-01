@@ -526,7 +526,7 @@ const Home = {
         secrets.classList.toggle("bad", d.secrets > 0);
         guards.textContent = !d.guards ? t("live.guards.no") : d.entered.length ? t("live.guards.in", { list: d.entered.join(", ") })
           : d.paused === d.guards ? t("live.guards.paused") : p.id === "windows" ? t("live.files.reader") : t("live.guards.none") + (d.paused ? " " + t("live.guards.some", { n: d.paused }) : "");
-        note.textContent = t("live.files.note", { when: when(d.since) });
+        note.replaceChildren(t("live.files.note", { when: when(d.since) }), moreOf("live.files.note"));
         if (d.users.length) guards.parentNode.append(el("dt", { text: t("live.users") }), el("dd", { text: d.users.join(", ") }));
       }).catch(() => { files.textContent = secrets.textContent = guards.textContent = "–"; });
       try {

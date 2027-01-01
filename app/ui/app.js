@@ -98,6 +98,11 @@ function el(tag, attrs, ...kids) {
 }
 
 // A button with a picture in front of its words.
+/// The rest of an explanation (key.more in i18n.js), for those who want it.
+function moreOf(key) {
+  return DICT.bg[key + ".more"] ? el("details", { class: "help" }, el("summary", { text: t("more.know") }), el("p", { text: t(key + ".more") })) : "";
+}
+
 function btn(cls, ico, label, onclick) {
   return el("button", { class: "btn" + (cls ? " " + cls : ""), onclick }, icon(ico), label);
 }
@@ -596,7 +601,7 @@ async function viewAi(box, opts) {
         : el("p", { class: "muted", text: t("tools.noSent") }),
       one.ran.length > 0 && el("h3", { text: t("tools.ran") }), one.ran.length > 0 && el("p", { text: one.ran.map(x => x.name + " ×" + num(x.times)).join(" · ") }),
       one.marked && el("div", { class: "row wrap" }, el("span", { class: "muted", text: t("tools.marked") }), btn("quiet", "ban", t("tools.unmark"), async () => { if (await markAi(one.id, false)) show("ai"); })),
-      el("p", { class: "muted small ai-unseen", text: t("tools.unseen") }))));
+      el("p", { class: "muted small ai-unseen", text: t("tools.unseen") }), moreOf("tools.unseen"))));
 }
 
 // --- Traffic: how much each program sent and received over a longer time -----------------------------------------
@@ -610,7 +615,7 @@ async function viewTraffic(box) {
   const sent = x => (o.home ? x.homeSent : x.sent) || 0, got = x => (o.home ? x.homeReceived : x.received) || 0;
   const value = { total: x => sent(x) + got(x), sent, received: got }[o.order];
   const chip = (on, text, onclick) => el("button", { class: "chip" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", text, onclick });
-  box.append(el("p", { class: "help", text: t("traffic.help") }),
+  box.append(el("p", { class: "help", text: t("traffic.help") }), moreOf("traffic.help"),
     el("div", { class: "toolbar traffic-bar" },
       [1, 7, 30, 365].map(n => chip(o.days === n, t("traffic.d" + n), () => change({ days: n }))),
       el("span", { class: "grow" }),
@@ -665,11 +670,11 @@ function talksList(d, few) {
   return [el("ul", { class: "talks" }, d.owners.slice(0, few).map(o => line(o.owner || t("talks.unknown"), country(o.country), o))),
     rest > 0 && el("p", { class: "muted small", text: t("talks.more", { n: rest }) }),
     el("p", { class: "small talks-track" + (d.trackers.length ? " some" : ""), text: d.trackers.length ? t(d.trackers.length === 1 ? "talks.tracker" : "talks.trackers", { n: d.trackers.length }) : t(d.browser ? "talks.noTrackersBrowser" : "talks.noTrackers") }),
-    d.browser && el("p", { class: "muted small", text: t("talks.browser") })];
+    d.browser && el("p", { class: "muted small", text: t("talks.browser") }), moreOf("talks.browser")];
 }
 async function talksOf(program, days) {
   const d = await call("talks", { keys: [program], days });
-  return el("section", { class: "talks-box" }, el("h3", { text: t("talks.title") }), el("p", { class: "help", text: t("talks.help") }),
+  return el("section", { class: "talks-box" }, el("h3", { text: t("talks.title") }), el("p", { class: "help", text: t("talks.help") }), moreOf("talks.help"),
     days > 31 && el("p", { class: "muted small", text: t("talks.month") }),
     d.owners.length > 0 && d.first && d.first > d.from && el("p", { class: "muted small", text: t("talks.since", { d: day(d.first + "T12:00:00") }) }), talksList(d, 12).filter(Boolean),
     d.trackers.length > 0 && el("ul", { class: "talks" }, d.trackers.slice(0, 40).map(x => el("li", null, el("span", { class: "who" }, x.name === "*" ? el("span", { text: t("talks.hidden") }) : el("span", { class: "mono", text: x.name }),
@@ -722,7 +727,7 @@ function trafficChart(d, sent, got) {
 const askTimes = n => t(n === 1 ? "asks.once" : "asks.times", { n });
 async function asksList() {
   const rows = await call("asks", { keys: [] });
-  return el("section", { class: "talks-box asks-box" }, el("h3", { text: t("asks.title") }), el("p", { class: "help", text: t("asks.help") }),
+  return el("section", { class: "talks-box asks-box" }, el("h3", { text: t("asks.title") }), el("p", { class: "help", text: t("asks.help") }), moreOf("asks.help"),
     rows.length ? el("ul", { class: "talks" }, rows.map(p => el("li", null,
       el("span", { class: "who" }, el("strong", { text: p.name }), el("div", { class: "muted small mono", text: p.image })),
       el("div", { class: "small" }, p.items.map(i => el("div", { text: t("asks." + i.what) + ": " + askTimes(i.times) }))))))
@@ -1021,7 +1026,7 @@ async function viewStartup(box, opts) {
   box.append(el("h1", { class: "page-title", text: t("startup.title") }),
     el("div", { class: "toolbar" }, ["start", "background", "settings"].map(x =>
       el("button", { class: "chip" + (tab === x ? " on" : ""), text: t("startup.tab." + x), onclick: () => show("startup", { tab: x }) }))),
-    el("p", { class: "help", text: t("startup.help." + tab) }));
+    el("p", { class: "help", text: t("startup.help." + tab) }), moreOf("startup.help." + tab));
   if (tab === "background") return viewBackground(box);
   const wait = el("p", { class: "muted", text: t("startup.loading") });
   box.append(wait);
@@ -1330,7 +1335,7 @@ function lockWork(g, text, row, again, tick) {
 
 async function tabGuards(box) {
   box.append(el("dl", { class: "guard-help" }, ["guards", "lock"].flatMap(k => [el("dt", { text: t("guards.h." + k) }), el("dd", { text: t("guards.h." + k + "Is") })])),
-    el("details", { class: "help" }, el("summary", { text: t("guards.h.more") }), el("ul", null, ["fast", "bait", "admin", "out"].map(k => el("li", { text: t("guards.h." + k) })))));
+    el("details", { class: "help" }, el("summary", { text: t("more.know") }), el("ul", null, ["fast", "bait", "admin", "out"].map(k => el("li", { text: t("guards.h." + k) })))));
   box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
     try {
       const path = await call("app.pickFolder");
@@ -1469,7 +1474,7 @@ async function tabAdvisor(box) {
   if (cfg.mode === "claude") {
     const model = el("input", { type: "text", value: cfg.claudeModel });
     const key = el("input", { type: "password", placeholder: cfg.hasKey ? t("ai.keySet") : "sk-ant-…", autocomplete: "off" });
-    box.append(el("p", { class: "muted", text: t("ai.claudeHelp") }),
+    box.append(el("p", { class: "muted", text: t("ai.claudeHelp") }), moreOf("ai.claudeHelp"),
       el("label", { class: "field" }, el("span", { text: t("ai.claudeModel") }), model),
       el("label", { class: "field" }, el("span", { text: t("ai.key") }), key),
       el("div", { class: "row" },
@@ -1478,7 +1483,7 @@ async function tabAdvisor(box) {
   }
 
   // MCP for outside AI clients.
-  box.append(el("h3", { class: "sub", text: t("mcp.title") }), el("p", { class: "help", text: t("mcp.help") }));
+  box.append(el("h3", { class: "sub", text: t("mcp.title") }), el("p", { class: "help", text: t("mcp.help") }), moreOf("mcp.help"));
   box.append(el("ul", { class: "rules" }, el("li", null,
     el("div", null, el("strong", { text: t("mcp.on") }), el("span", { class: "muted", text: t("mcp.onNote") })),
     el("label", { class: "switch" }, el("input", { type: "checkbox", checked: cfg.mcpOn, onchange: e => save({ mcpOn: e.target.checked }) }), el("i")))));
@@ -1513,7 +1518,7 @@ async function tabUpdate(box) {
     el("label", { class: "switch" }, el("input", { type: "checkbox", checked: u.checkOn, onchange: async e => {
       try { await call("update.setCheck", { on: e.target.checked }); } catch (err) { fail(err); }
     } }), el("i"))), el("li", null,
-    el("div", null, el("strong", { text: t("talks.lists") }), el("span", { class: "muted", text: t("talks.listsNote") })),
+    el("div", null, el("strong", { text: t("talks.lists") }), el("span", { class: "muted", text: t("talks.listsNote") }), moreOf("talks.listsNote")),
     el("label", { class: "switch" }, el("input", { type: "checkbox", checked: (await call("talks", { keys: [], days: 1 })).on, onchange: async e => {
       try { await call("talks.set", { on: e.target.checked }); } catch (err) { fail(err); }
     } }), el("i")))));
@@ -1612,7 +1617,7 @@ function checkFileButton(path, holder) {
 }
 
 async function tabAbout(box) {
-  box.append(el("p", { class: "about", text: t("about.text") }));
+  box.append(el("p", { class: "about", text: t("about.text") }), moreOf("about.text"));
   box.append(el("dl", { class: "facts" },
     el("dt", { text: t("about.version") }), el("dd", { text: status ? status.version : "?" }),
     el("dt", { text: t("about.data") }), el("dd", { class: "mono", text: "C:\\ProgramData\\Messiah" }),

@@ -722,3 +722,4 @@ details.help { margin-bottom: 14px; }
 details.help summary { cursor: pointer; }
 details.help ul { margin: 8px 0 0; padding-left: 18px; }
 details.help li + li { margin-top: 6px; }
+details.help p { margin: 6px 0 0; }
