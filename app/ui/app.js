@@ -1329,7 +1329,7 @@ function lockWork(g, text, row, again, tick) {
 }
 
 async function tabGuards(box) {
-  box.append(el("dl", { class: "guard-help" }, ["guards", "lock"].map(k => [el("dt", { text: t("guards.h." + k) }), el("dd", { text: t("guards.h." + k + "Is") })])),
+  box.append(el("dl", { class: "guard-help" }, ["guards", "lock"].flatMap(k => [el("dt", { text: t("guards.h." + k) }), el("dd", { text: t("guards.h." + k + "Is") })])),
     el("details", { class: "help" }, el("summary", { text: t("guards.h.more") }), el("ul", null, ["fast", "bait", "admin", "out"].map(k => el("li", { text: t("guards.h." + k) })))));
   box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
     try {
@@ -1654,6 +1654,7 @@ const Check = {
     this.steps.push(step);
     try { await action(); } catch (e) { this.errors.push(step + ": " + (e && e.message || e)); }
     await new Promise(r => setTimeout(r, 400)); // parts that load on their own (the report, the drawer)
+    if (/\[object |\bundefined\b|\bNaN\b/.test(document.body.innerText)) this.errors.push(step + ": something is shown that is not text");
     // In English no Bulgarian word may be left on the page (but for the name of the language itself).
     // Names that are Bulgarian on this very computer (a service, a folder) are not ours to translate.
     if (lang === "en") for (const line of document.body.innerText.split("\n"))
