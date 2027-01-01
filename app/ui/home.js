@@ -3,6 +3,11 @@
 // Nothing runs while the page is not shown, and it draws less when you work in another program.
 "use strict";
 
+/// Which files of yours a program opened: how many, in which folders, and the last ones by name.
+const personalWords = d => [el("div", { text: t("live.files.n", { n: d.personal }) }),
+  el("ul", { class: "live-files" }, d.personalFolders.map(f => el("li", { text: f.folder + " · " + f.files })), d.moreFolders > 0 && el("li", { text: t("live.files.folders", { n: d.moreFolders }) })),
+  d.personalLast.length > 0 && el("div", { class: "muted small", text: t("live.files.last") }),
+  d.personalLast.length > 0 && el("ul", { class: "live-files" }, d.personalLast.map(f => el("li", { title: f.path }, el("span", { text: f.file }), el("span", { class: "muted", text: " · " + when(f.at) }))))].filter(Boolean);
 /// Which passwords and keys a program opened, by name: the first ones, and how many more.
 const secretWords = (did, most = 2) => did.secretNames.slice(0, most).join(", ") + (did.secrets > most ? " " + t("live.secrets.more", { n: did.secrets - most }) : "");
 
@@ -516,6 +521,7 @@ const Home = {
       call("touched", { id: p.id }).then(d => {
         const some = (n, dd) => { dd.textContent = n ? t("live.files.n", { n }) : t(d.uncounted ? "live.files.reader" : "live.files.none"); };
         some(d.personal, files); some(d.secrets, secrets);
+        if (d.personal) files.replaceChildren(...personalWords(d));
         if (d.secrets) secrets.replaceChildren(...d.secretNames.map(x => el("div", { text: x })));
         secrets.classList.toggle("bad", d.secrets > 0);
         guards.textContent = !d.guards ? t("live.guards.no") : d.entered.length ? t("live.guards.in", { list: d.entered.join(", ") })

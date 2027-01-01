@@ -29,9 +29,17 @@ internal static class Picture
     }
 
     /// <summary>What a program did with your files, for its panel.</summary>
+    internal const int LastFiles = 5, MostFolders = 3;
+    internal readonly record struct FolderCount(string Folder, int Files);
+    internal readonly record struct LastFile(string File, string Path, string At);
+
     internal sealed class Touched
     {
         public int Personal { get; init; }
+        /// <summary>In which folders they are, the fullest first, and the last ones by name.</summary>
+        public List<FolderCount> PersonalFolders { get; init; } = new();
+        public int MoreFolders { get; init; }
+        public List<LastFile> PersonalLast { get; init; } = new();
         public int Secrets { get; init; }
         /// <summary>What they are: "the cookies of Firefox".</summary>
         public List<string> SecretNames { get; init; } = new();

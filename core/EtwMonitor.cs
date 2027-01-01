@@ -718,6 +718,9 @@ internal sealed partial class EtwMonitor : IDisposable
         var cfg = config();
         var now = DateTime.Now;
         p.RecentPersonal.Enqueue(now);
+        p.LastPersonal.Enqueue((now, path));
+        if (p.LastPersonal.Count > Picture.LastFiles)
+            p.LastPersonal.Dequeue();
         while (p.RecentPersonal.Count > 0 && now - p.RecentPersonal.Peek() > TimeSpan.FromSeconds(cfg.SweepSeconds))
             p.RecentPersonal.Dequeue();
 
@@ -1376,6 +1379,7 @@ internal sealed partial class EtwMonitor : IDisposable
     internal Picture.Touched Touched(string id)
     {
         var personal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var last = new List<(DateTime At, string Path)>();
         var secrets = new HashSet<string>();
         var entered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var users = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1387,6 +1391,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 if (p.Pid == ownPid || p.Pid != 4 && p.Image.Length == 0 || (IsWindowsItself(p) ? "windows" : Traffic.KeyOf(p)) != id)
                     continue;
                 personal.UnionWith(p.Personal);
+                last.AddRange(p.LastPersonal);
                 secrets.UnionWith(p.Secrets.Values); // by name: one browser keeps its cookies in several files
                 entered.UnionWith(p.Entered);
                 uncounted |= p.IsReader;
@@ -1397,9 +1402,16 @@ internal sealed partial class EtwMonitor : IDisposable
                     users.Add(user);
             }
         var guards = config().Guards.Where(g => g.Path.Length >= 3).ToList();
+        var folders = personal.GroupBy(f => Path.GetDirectoryName(f) ?? f, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ToList();
         return new Picture.Touched
         {
-            Personal = personal.Count, Secrets = secrets.Count, SecretNames = secrets.Order(StringComparer.CurrentCulture).ToList(), Uncounted = uncounted, Since = since?.ToString("O"),
+            Personal = personal.Count,
+            PersonalFolders = folders.Take(Picture.MostFolders).Select(g => new Picture.FolderCount(People.Short(g.Key), g.Count())).ToList(),
+            MoreFolders = Math.Max(0, folders.Count - Picture.MostFolders),
+            PersonalLast = last.OrderByDescending(f => f.At).DistinctBy(f => f.Path, StringComparer.OrdinalIgnoreCase).Take(Picture.LastFiles)
+                .Select(f => new Picture.LastFile(Path.GetFileName(f.Path), People.Short(f.Path), f.At.ToString("O"))).ToList(),
+            Secrets = secrets.Count, SecretNames = secrets.Order(StringComparer.CurrentCulture).ToList(), Uncounted = uncounted, Since = since?.ToString("O"),
             Entered = entered.Where(e => guards.Any(g => g.Path.Equals(e, StringComparison.OrdinalIgnoreCase))).Order().ToList(),
             Guards = guards.Count, Paused = guards.Count(g => g.Paused),
             Users = users.Select(Labels.Of).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList(),

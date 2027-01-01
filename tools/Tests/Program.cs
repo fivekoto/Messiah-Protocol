@@ -680,6 +680,15 @@ try
         var id = e.Dots(new Dictionary<string, long>()).Single(d => d.Name == "msedgewebview2.exe").Id;
         var did = e.Touched(id);
         Check("panel: one file opened by two of its processes is one, secrets apart", did is { Personal: 1, Secrets: 1, Uncounted: false } && did.Since != null);
+        e.Read(web, docs + "Work\\first.txt");
+        e.Read(part, docs + "Work\\second.txt");
+        var files = e.Touched(id);
+        Check("panel: your files by folder, the fullest first", files.Personal == 3 && files.PersonalFolders.Count == 2 && files.PersonalFolders[0].Files == 2 && files.PersonalFolders[0].Folder.EndsWith("Work") && files.MoreFolders == 0);
+        Check("panel: the last files by name, the newest first, one opened twice is one", files.PersonalLast.Select(f => f.File).SequenceEqual(new[] { "second.txt", "first.txt", "same.txt" }));
+        for (var i = 0; i < 9; i++)
+            e.Read(part, docs + $@"More{i}\a{i}.txt");
+        var many = e.Touched(id);
+        Check("panel: only a few folders and names are listed, the rest are counted", many.PersonalFolders.Count == 3 && many.MoreFolders == 8 && many.PersonalLast.Count == 5 && many.PersonalLast[0].File == "a8.txt");
         Check("panel: the passwords and keys it opened are named, one kind once", did.SecretNames.Count == 1 && did.SecretNames[0].Contains(".env"));
         Check("panel: a shared part says which program uses it", did.Users.SequenceEqual(new[] { "launcher.exe" }));
         Check("panel: a guarded folder it entered is remembered", e.Find(part)!.Entered.Contains(@"D:\Work"));

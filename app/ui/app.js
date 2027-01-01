@@ -1879,7 +1879,8 @@ const Demo = {
       ackDay: () => { s.forEach(x => { if ((x.process || "kind|" + x.kind) === a.key && x.id <= a.upTo) x.acked = 1; }); return 1; },
       waiting: () => s.filter(x => a.keys.includes(x.process || (x.kind === "autorun" ? "cloud.exe" : "")) && !x.normal && x.severity > 0),
       ackProgram: () => { s.forEach(x => { if (a.keys.includes(x.process || (x.kind === "autorun" ? "cloud.exe" : "")) && x.id <= a.upTo) x.acked = 1; }); return 1; },
-      touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, secretNames: a.id === "py" ? [lang === "bg" ? "файл с ключове (.env)" : "a file with keys (.env)"] : [], uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
+      touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, personalFolders: a.id === "py" ? [{ folder: lang === "bg" ? "<Документи>\\Договори" : "<Documents>\\Contracts", files: 30 }, { folder: lang === "bg" ? "<Работен плот>" : "<Desktop>", files: 12 }] : [], moreFolders: 0,
+        personalLast: a.id === "py" ? (lang === "bg" ? ["договор 2026.pdf", "сметка декември.xlsx", "снимка.jpg"] : ["contract 2026.pdf", "bill december.xlsx", "photo.jpg"]).map((file, i) => ({ file, path: file, at: this.ago(3 + i) })) : [], secretNames: a.id === "py" ? [lang === "bg" ? "файл с ключове (.env)" : "a file with keys (.env)"] : [], uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
         entered: a.id === "py" ? ["D:\\Work"] : [], users: a.id === "browser" ? ["Messiah", "Game Launcher"] : [] }),
       hour: () => a.hour === 8 || a.hour === 5 ? s.slice(a.hour === 8 ? 0 : 1).map(x => ({ ...x, ts: new Date(new Date().setHours(a.hour, 20, 0, 0)).toISOString() })) : [],
       programs: () => [

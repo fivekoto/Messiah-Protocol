@@ -597,6 +597,8 @@ button.sort.on { color: var(--ink); }
 .live-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; margin: 14px 0; font-size: 14px; }
 .live-note { max-width: 60ch; margin: 0 0 14px; }
 .live-facts dt { color: var(--muted); }
+.live-files { list-style: none; margin: 2px 0 6px; padding: 0; font-size: 13px; }
+.live-files li { overflow-wrap: anywhere; }
 .live-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .live-acts { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding-top: 14px; }
 .live-day { margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 14px 18px 10px; }

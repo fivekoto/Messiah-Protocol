@@ -36,6 +36,8 @@ internal sealed class Proc
     public readonly HashSet<string> Deleted = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<string, long> SentTo = new();
     public readonly Queue<DateTime> RecentPersonal = new();
+    /// <summary>The last of them by name, for the panel. Only in memory.</summary>
+    public readonly Queue<(DateTime At, string Path)> LastPersonal = new();
     public readonly Queue<DateTime> RecentChanges = new();
     /// <summary>Deleted outside the personal folders, where it may be a project: the last ones, until they are looked at.</summary>
     public readonly Queue<(DateTime At, string Path)> RecentGone = new();
