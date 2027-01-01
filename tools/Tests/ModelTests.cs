@@ -24,11 +24,11 @@ internal static class ModelTests
     private static void Suggest(Action<string, bool> check)
     {
         Room With(long card, long ram) => new(card * Gb, "card", ram * Gb, 20 * Gb);
-        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32), "bg")?.Id == "gemma-12b" && Models.Carried(With(16, 32)).Any(o => o.Id == "bggpt-27b-s") && Models.Carried(With(16, 32)).All(o => o.Size < 12 * Gb));
-        check("model: 24 GB card gets the Bulgarian one, or Google's in English", Models.Best(With(24, 32), "bg")?.Id == "bggpt-27b" && Models.Best(With(24, 32), "en")?.Id == "gemma-26b");
-        check("model: 8 GB card gets the E4B", Models.Best(With(8, 16), "bg")?.Id == "gemma-e4b");
-        check("model: no card, 16 GB memory gets the smallest", Models.Best(With(0, 16), "bg")?.Id == "gemma-e2b" && Models.Best(With(0, 24), "bg")?.Id == "gemma-e4b");
-        check("model: too weak gets none", Models.Best(With(0, 8), "bg") == null);
+        check("model: 16 GB card gets the 12B", Models.Best(With(16, 32))?.Id == "gemma-12b" && Models.Carried(With(16, 32)).All(o => o.Size < 12 * Gb));
+        check("model: 24 GB card gets the 26B", Models.Best(With(24, 32))?.Id == "gemma-26b");
+        check("model: 8 GB card gets the E4B", Models.Best(With(8, 16))?.Id == "gemma-e4b");
+        check("model: no card, 16 GB memory gets the smallest", Models.Best(With(0, 16))?.Id == "gemma-e2b" && Models.Best(With(0, 24))?.Id == "gemma-e4b");
+        check("model: too weak gets none", Models.Best(With(0, 8)) == null);
         check("model: room is checked", Models.Fits(5 * Gb, With(16, 32)) && !Models.Fits(14 * Gb, With(16, 32)));
         check("model: this computer's memory is read", Room.Now() is { Ram: > 0, Free: > 0 });
         check("model: every offer has a full fingerprint and a fixed version", Models.Offers.Append(Models.Runner).All(o => o.Sha.Length == 64 && o.Size > 0 && o.Url.StartsWith("https://") && !o.Url.Contains("/main/")));
@@ -157,7 +157,7 @@ internal static class ModelTests
     {
         var size = Models.SizeOf(new FileInfo(model));
         var room = Room.Now();
-        Console.WriteLine($"card {room.CardName} {room.Card / (double)Gb:0.0} GB, free memory {room.Free / (double)Gb:0.0} GB, needs {Models.Needs(size) / (double)Gb:0.0}, fits {Models.Fits(size, room)}, best {Models.Best(room, "bg")?.Name}");
+        Console.WriteLine($"card {room.CardName} {room.Card / (double)Gb:0.0} GB, free memory {room.Free / (double)Gb:0.0} GB, needs {Models.Needs(size) / (double)Gb:0.0}, fits {Models.Fits(size, room)}, best {Models.Best(room)?.Name}");
         foreach (var m in Models.Here()) Console.WriteLine($"here: {m.Name} {m.Size / (double)Gb:0.0} GB");
         if (!Models.Fits(size, room)) return;
         using var engine = new Engine(() => exe, TimeSpan.FromSeconds(8));

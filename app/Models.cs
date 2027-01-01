@@ -78,19 +78,14 @@ internal static class Models
     public sealed record Local(string Path, string Name, long Size);
 
     private static string At(string maker, string repo, string revision, string file) => $"https://huggingface.co/{maker}/{repo}/resolve/{revision}/{file}";
-    private const string Bulgarian = "BgGPT-4-Q3.8-27B-GGUF", BulgarianNow = "20dd1eaad2188db1b677a600fea9f3abbf8b82bb";
 
     /// <summary>From the strongest, all free to use (Apache 2.0). Card and Ram: from how much memory it is suggested.</summary>
     public static readonly Offer[] Offers =
     [
-        new("bggpt-27b", "BgGPT 4 27B", "BgGPT-4-Q3.8-27B-Q4_K_M.gguf", At("INSAIT-Institute", Bulgarian, BulgarianNow, "BgGPT-4-Q3.8-27B-Q4_K_M.gguf"),
-            16358306272, "d9baa37324b3949117baf67ab065bb29d2536178c800ff463529086b3c28ace8", 22 * Gb, long.MaxValue, "INSAIT"),
         new("gemma-26b", "Gemma 4 26B", "gemma-4-26B_q4_0-it.gguf", At("google", "gemma-4-26B-A4B-it-qat-q4_0-gguf", "d1c082be9cf3c8a514acf63b8761f4b41935842e", "gemma-4-26B_q4_0-it.gguf"),
             14439363584, "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d", 20 * Gb, long.MaxValue, "Google"),
         new("gemma-12b", "Gemma 4 12B", "gemma-4-12b-it-qat-q4_0.gguf", At("google", "gemma-4-12B-it-qat-q4_0-gguf", "29d097773436b69ff9feafd636ab4cf873786537", "gemma-4-12b-it-qat-q4_0.gguf"),
             6975879296, "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b", 11 * Gb, long.MaxValue, "Google"),
-        new("bggpt-27b-s", "BgGPT 4 27B (small)", "BgGPT-4-Q3.8-27B-IQ3_XXS.gguf", At("INSAIT-Institute", Bulgarian, BulgarianNow, "BgGPT-4-Q3.8-27B-IQ3_XXS.gguf"),
-            10344886752, "c2e93837338141d463c3729083e004c53f6a5c3798f0cbd4a03b9bf3cb1cfddc", 15 * Gb, long.MaxValue, "INSAIT"),
         new("gemma-e4b", "Gemma 4 E4B", "gemma-4-E4B_q4_0-it.gguf", At("google", "gemma-4-E4B-it-qat-q4_0-gguf", "4b4a2c1d584be7264f87aac328a1bc739ce81b6c", "gemma-4-E4B_q4_0-it.gguf"),
             5154941280, "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee", 7 * Gb, 23 * Gb, "Google"),
         new("gemma-e2b", "Gemma 4 E2B", "gemma-4-E2B_q4_0-it.gguf", At("google", "gemma-4-E2B-it-qat-q4_0-gguf", "675cff42a74c774d6cb76f76d8eacb49b48c9b93", "gemma-4-E2B_q4_0-it.gguf"),
@@ -105,8 +100,7 @@ internal static class Models
     public static string RunnerExe => Path.Combine(Home, "llama-b13888", "llama-server.exe");
 
     /// <summary>The strongest that this computer carries well; null if it has too little even for the smallest.</summary>
-    public static Offer? Best(Room room, string lang) =>
-        Carried(room).FirstOrDefault(o => o.Id != "bggpt-27b-s" && (lang == "bg" || o.Maker != "INSAIT")); // made small it errs more: offered, not suggested
+    public static Offer? Best(Room room) => Carried(room).FirstOrDefault();
 
     /// <summary>The ones this computer carries: on the video card, or the small ones on the processor.</summary>
     public static IEnumerable<Offer> Carried(Room room) => Offers.Where(o => room.Card >= o.Card) is var on && on.Any() ? on : Offers.Where(o => room.Ram >= o.Ram);

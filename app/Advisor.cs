@@ -283,7 +283,7 @@ internal sealed class Advisor
     {
         var running = Chat.Find();
         var (here, room) = await Task.Run(() => (Models.Here(), Room.Now()));
-        var best = Models.Best(room, Speech.Language);
+        var best = Models.Best(room);
         return new JsonObject
         {
             ["here"] = new JsonArray(here.Select(m => (JsonNode)new JsonObject { ["file"] = m.Path, ["name"] = m.Name, ["size"] = m.Size, ["big"] = room.Card > 0 && Models.Needs(m.Size) > room.Card }).ToArray()),

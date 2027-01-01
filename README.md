@@ -117,7 +117,7 @@ Messiah does not read the content of your traffic and sends nothing about you an
 | Downloads the public list of known data leaks ([Have I Been Pwned](https://haveibeenpwned.com/), CC BY 4.0); your sites are compared with it on your PC, nothing is sent | once a day, only if you marked a site; also when you open that page | ✅ remove your sites |
 | Sends an e-mail address of yours to [XposedOrNot](https://xposedornot.com/) to see which leaks it is in | only when you press **Check**; once a day for one you asked to be remembered | ✅ **Forget it** |
 | Looks up the SHA-256 of an unsigned program (never the file) with a file-checking service | only if you add your own key | ✅ remove the key |
-| Downloads a model (3–16 GB, from [Google](https://huggingface.co/google) or [INSAIT](https://huggingface.co/INSAIT-Institute) on Hugging Face) and the program that loads it ([llama.cpp](https://github.com/ggml-org/llama.cpp)); each file must match a fingerprint written in Messiah | only when you press **Download** or choose a model file | ✅ nothing is downloaded by itself |
+| Downloads a model (3–14 GB, from [Google](https://huggingface.co/google) on Hugging Face) and the program that loads it ([llama.cpp](https://github.com/ggml-org/llama.cpp)); each file must match a fingerprint written in Messiah | only when you press **Download** or choose a model file | ✅ nothing is downloaded by itself |
 | **Advisor**: explains a signal with an AI model running on your PC or in your home network (LM Studio, Ollama, KoboldCpp, llama.cpp), or one that Messiah loads itself and frees after 5 quiet minutes. Messiah has no connection to any AI on the internet | only when you ask | ✅ off by default |
 
 Keys are stored encrypted for your Windows user (DPAPI).
