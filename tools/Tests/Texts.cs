@@ -33,7 +33,7 @@ internal static class Texts
                 continue;
             foreach (var n in CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes())
             {
-                if (KeyOf(n) is not { } key || !Bulgarian.IsMatch(key) || Alone.Contains(key) || key.StartsWith("Ти си помощникът") || key.Contains("yesterday|") || key.Contains("|month|") || key.Contains("|week|"))
+                if (KeyOf(n) is not { } key || !Bulgarian.IsMatch(key) || Alone.Contains(key) || key.StartsWith("Ти си помощникът") || key.Contains('|') /* patterns that recognise words, never shown */)
                     continue;
                 used++;
                 if (!Lang.English.ContainsKey(key) && Lang.Pick(key, "en") == key)

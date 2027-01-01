@@ -29,7 +29,7 @@ void Check(string what, bool ok)
 }
 
 if (args is ["--know", var copy, ..])
-    return KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
+    return args.Contains("--ask") ? KnowProbe.Ask(copy, args[2], args[3], args.Skip(5).ToArray()) : KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
 if (args.Contains("--live-scan"))
     return RefusedProbe.Run();
 

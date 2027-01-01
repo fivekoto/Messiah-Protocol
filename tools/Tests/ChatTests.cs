@@ -90,7 +90,7 @@ internal static class ChatTests
         Will(Says("A."), Says("B."));
         await Ask(chat, "", new JsonObject { ["signal"] = 7 });
         await Ask(chat, "Is it normal?");
-        check("chat: the next question is still about the same signal", guard.Count == 0 && All(model.Asked[1]).Contains("\"signal\":7") && All(model.Asked[0]).Contains("Explain this to me."));
+        check("chat: the next question keeps the signal at hand, and looks up its own facts too", guard.Count == 1 && guard[0].StartsWith("know.ask") && All(model.Asked[1]).Contains("\"signal\":7") && All(model.Asked[0]).Contains("Explain this to me."));
         chat.Forget();
         Will(Says("C."));
         await Ask(chat, "New");
@@ -132,8 +132,25 @@ internal static class ChatTests
         check("chat: the answer can be stopped", await Task.WhenAny(slow, Task.Delay(1500)) == slow && await slow == "Stopped.");
         model.WaitMs = 0;
 
+        // The facts about one signal: what matters first, the neighbours apart.
+        static JsonObject Pack(string what, int often = 1) => new() { ["messiahSignal"] = new JsonObject { ["title"] = "a.exe sends data", ["severity"] = 2, ["what"] = what },
+            ["around"] = new JsonObject { ["sameKindFromThisProgramIn30Days"] = often, ["tenMinutesAround"] = new JsonObject { ["signals"] = new JsonArray(new JsonObject { ["title"] = "another thing" }) } } };
+        string Notice(JsonObject pack) => Chat.OfSignal(pack, "en")["noticeFirst"]?.ToString() ?? "";
+        const string work = "x\n\n• r.exe – files opened: 2, sent nothing afterwards\n• s.exe – sent 83 KB, opened none of these files\n\nCareful, among them: a file with keys (.env).\n\nFiles:\n• <profile>\\AppData\\Local\\Temp\\t\\.env – 1 KB, no longer there";
+        check("signal facts: who opened did not send, and the files were working files", Notice(Pack(work)) is var calm && calm.Contains("r.exe") && calm.Contains("s.exe") && calm.Contains("Temp") && calm.Contains("already deleted") && !calm.Contains("at least"));
+        check("signal facts: cookies are never calm, however often", Notice(Pack("x\n\nCareful, among them: cookies.\n\nFiles:\n• C:\\u\\cookies.sqlite – 97 KB", 110)) is var wary && wary.Contains("at least") && wary.Contains("110") && !wary.Contains("Temp"));
+        check("signal facts: one that both opened and sent is not excused", Notice(Pack("x\n\n• r.exe – files opened: 2, sent 90 KB\n\nFiles:\n• C:\\u\\a.docx – 50 KB")) == "");
+        check("signal facts: the neighbours are apart", Chat.OfSignal(Pack(work), "en") is var ordered && ordered["around"] == null && ordered["OTHER_events_in_these_minutes_NOT_part_of_this_signal"]!.AsArray().Count == 1);
+
         var found = await Chat.Find([(model.Port, "Example")]);
         check("a model on this computer is found; one on the internet or not for talking is not offered", found.Count == 1 && found[0] == new Chat.Found($"http://127.0.0.1:{model.Port}/v1", "Example", "koboldcpp/Example-14B"));
+        var noon = new DateTime(2027, 1, 10, 12, 0, 0);
+        bool Is(string q, string? from, string? to) => Chat.PeriodIn(q, noon) is var p && (from == null ? p == null : p == (DateTime.Parse(from), DateTime.Parse(to!)));
+        check("exact hours in a question", Is("Какво стана вчера вечерта между 20 и 22 часа?", "2027-01-09 20:00", "2027-01-09 22:00") && Is("от 9:30 до 11:00", "2027-01-10 09:30", "2027-01-10 11:00")
+            && Is("between 22 and 2 yesterday", "2027-01-09 22:00", "2027-01-10 02:00") && Is("между 20 и 22 часа", "2027-01-09 20:00", "2027-01-09 22:00"));
+        check("a named day in a question", Is("Какво стана вчера?", "2027-01-09", "2027-01-10") && Is("снощи", "2027-01-09 18:00", "2027-01-10 06:00"));
+        check("no exact period where none is named", Is("Какво стана днес?", null, null) && Is("файлове между 5 и 10 MB", null, null) && Is("от 99 до 120 часа", null, null));
+        check("received is not called intercepted", Chat.Received("Brave е прехванал 7 GB, прехвана") == "Brave е получил 7 GB, прехвана");
         check("the period in a question", Chat.HoursIn("Какво стана вчера?") == 72 && Chat.HoursIn("през тази седмица") == 168 && Chat.HoursIn("last month") == 720 && Chat.HoursIn("Кой изпрати най-много?") == 24);
     }
 }
