@@ -205,7 +205,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 // --- Navigation -------------------------------------------------------------------------------------------
 
-const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, ai: viewAi, traffic: viewTraffic, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch, sites: viewSites };
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, ai: viewAi, traffic: viewTraffic, load: viewLoad, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch, sites: viewSites };
 
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button[data-view]");
@@ -607,6 +607,71 @@ async function viewAi(box, opts) {
       one.ran.length > 0 && el("h3", { text: t("tools.ran") }), one.ran.length > 0 && el("p", { text: one.ran.map(x => x.name + " ×" + num(x.times)).join(" · ") }),
       one.marked && el("div", { class: "row wrap" }, el("span", { class: "muted", text: t("tools.marked") }), btn("quiet", "ban", t("tools.unmark"), async () => { if (await markAi(one.id, false)) show("ai"); })),
       el("p", { class: "muted small ai-unseen", text: t("tools.unseen") }), moreOf("tools.unseen"))));
+}
+
+// --- Load: who keeps the processor busy, while you work and while you are away ------------------------------------
+
+const loadOpts = { days: 1, open: "", all: {} };
+
+async function viewLoad(box) {
+  const o = loadOpts;
+  let d, timer;
+  const pc = x => x < .1 ? t("load.little") : x.toFixed(1) + "%";
+  const span = s => s >= 5400 ? t("load.hours", { n: Math.round(s / 3600) }) : s >= 3000 ? t("load.hour") : t("load.minutes", { n: Math.max(1, Math.round(s / 60)) });
+  const swatch = k => el("i", { class: k });
+  const pictureOf = p => p.service ? { wuauserv: "download", DoSvc: "download", mpssvc: "wall" }[p.service] || "sliders" : /MsMpEng/i.test(p.image) ? "shield" : /SearchIndexer/i.test(p.image) ? "search" : /Messiah/.test(p.image) ? "status" : "app";
+  // While you are away an unknown program stands out; while you work it is only said.
+  const more = (p, away, warn) => {
+    const place = el("div", null, el("p", { class: "muted small", text: "…" })), checked = el("div");
+    const days = Math.max(1, o.days);
+    call("loadOf", { program: p.key, days }).then(x => {
+      const top = Math.max(.1, ...x.slots.map(s => Math.max(s.work ?? 0, s.away ?? 0)));
+      const name = s => x.hours ? s.at + ":00 – " + (+s.at + 1) + ":00" : new Date(s.at + "T12:00:00").toLocaleDateString(lang === "en" ? "en-GB" : "bg-BG", { day: "numeric", month: "long" });
+      const bars = x.slots.map(s => {
+        const said = [s.work != null && t("load.work") + ": " + pc(s.work), s.away != null && t("load.away") + ": " + pc(s.away)].filter(Boolean).join(", ") || t("load.off");
+        return el("div", { title: name(s) + " · " + said }, ["work", "away"].map(k => { if (s[k] == null) return null; const i = swatch(k); i.style.height = s[k] > 0 ? Math.max(2, 100 * s[k] / top) + "%" : "0"; return i; }));
+      });
+      place.replaceChildren(el("div", { class: "legend" }, el("span", null, swatch("work"), t("load.work")), el("span", null, swatch("away"), t("load.away"))),
+        el("div", { class: "load-hours", role: "img", "aria-label": t(x.hours ? "load.byHour" : "load.byDay") + ". " + t("load.top", { p: pc(top) }) }, bars),
+        el("div", { class: "load-under" }, x.hours ? ["0", "6", "12", "18", "24"].map(h => el("span", { text: h })) : [el("span", { text: name(x.slots[0]) }), el("span", { text: t("traffic.d1") })]),
+        el("p", { class: "muted small", text: t("load.top", { p: pc(top) }) }));
+    }).catch(e => place.replaceChildren(el("p", { class: "bad", text: e.message })));
+    const file = p.image.includes("\\") && !p.service;
+    return el("div", { class: "load-more" }, warn && el("p", { text: t("load.miner") }), p.service && el("p", { class: "muted small", text: t("load.service", { s: p.service.split(",").join(", ") }) }),
+      file && el("p", { class: "muted small mono", text: p.image }), p.seconds > 0 && el("p", { class: "muted small", text: t("load.time", { t: span(p.seconds) }) }), place,
+      el("div", { class: "row wrap" }, warn && checkFileButton(p.image, checked), warn && p.pid > 0 && btn("danger", "stop", t("act.stop"), () => stopProgram(p.pid, p.name)),
+        btn("ai", "sparkle", t("act.ask"), () => openAsk(t(away ? "load.askAway" : "load.ask", { name: p.name, p: pc(p.percent) }), true, file ? { image: p.image } : undefined, p.name)),
+        file && p.pid > 0 && btn("quiet", "info", t("load.about"), () => openStory(p.pid, null, p.image))), checked);
+  };
+  const part = (k, x, now) => {
+    const list = x.programs, away = k === "away", top = Math.max(.1, ...list.map(p => p.percent)), shown = o.all[k] ? list : list.slice(0, 7);
+    return el("section", { class: "load-box " + k }, el("h2", { text: t(now ? "load.now" : "load." + k) }), el("p", { class: "muted small", text: now ? t("load.total", { p: pc(d.total) }) : x.seconds ? t("load.measured", { t: span(x.seconds) }) : t(away ? "load.noAway" : "load.noWork") }),
+      shown.map(p => {
+        const id = k + p.key, on = o.open === id, warn = away && p.unknown && p.percent >= 5, bar = el("i");
+        bar.style.width = Math.max(1, 100 * p.percent / top) + "%";
+        const says = [p.says, p.unknown && t("load.unknown")].filter(Boolean).join(" · ");
+        return el("div", null, el("button", { class: "load-row" + (on ? " on" : "") + (warn ? " warn" : ""), "data-id": id, "aria-expanded": String(on), onclick: () => { o.open = on ? "" : id; draw(id); } },
+          icon(pictureOf(p)), el("strong", { text: p.name }), el("span", { class: "num", text: pc(p.percent) }), says && el("small", { text: says }), el("span", { class: "load-bar", "aria-hidden": "true" }, bar)), on && more(p, away, warn));
+      }),
+      list.length > 7 && el("button", { class: "live-link", text: o.all[k] ? t("load.less") : t("load.all", { n: list.length }), onclick: () => { o.all[k] = !o.all[k]; draw(); } }));
+  };
+  const draw = focus => {
+    const now = d.now, busy = now ? d.work : d.away.programs.length ? d.away : d.work, first = busy.programs[0];
+    box.replaceChildren(el("h2", { class: "load-title", text: !first ? t("load.soon") : t(now ? "load.headNow" : busy === d.away ? "load.headAway" : "load.headWork", { name: first.name }) }),
+      el("p", { class: "help", text: t(now ? "load.helpNow" : "load.help") }), moreOf("load.help"),
+      el("div", { class: "toolbar" }, [0, 1, 7, 30].map(n => el("button", { class: "chip" + (o.days === n ? " on" : ""), "aria-pressed": String(o.days === n), text: t(n ? "traffic.d" + n : "load.now"), onclick: () => { Object.assign(o, { days: n, open: "", all: {} }); load(); } }))),
+      !now && d.first && d.first > d.from ? el("p", { class: "muted small", text: t("load.first", { d: day(d.first + "T12:00:00") }) }) : "",
+      el("div", { class: "load-two" + (now ? " one" : "") }, part("work", d.work, now), !now && part("away", d.away)));
+    if (focus) box.querySelector(`[data-id="${CSS.escape(focus)}"]`)?.focus();
+  };
+  const load = async quiet => {
+    clearTimeout(timer);
+    try { d = await call("load", { days: o.days }); draw(); } catch (e) { if (!quiet) return fail(e); }
+    // "Now" goes on by itself, but never changes under your hand.
+    const again = () => { if (!box.isConnected || o.days) return; if (o.open || document.hidden || box.matches(":hover")) timer = setTimeout(again, 3000); else load(true); };
+    if (!o.days) timer = setTimeout(again, 10000);
+  };
+  await load();
 }
 
 // --- Traffic: how much each program sent and received over a longer time -----------------------------------------
@@ -1747,7 +1812,7 @@ async function tabAbout(box) {
 // --- Start ------------------------------------------------------------------------------------------------------
 
 function decorateNav() {
-  const pics = { status: "status", signals: "bell", programs: "app", ai: "sparkle", traffic: "swap", devices: "network", startup: "power", settings: "sliders" };
+  const pics = { status: "status", signals: "bell", programs: "app", ai: "sparkle", traffic: "swap", load: "target", devices: "network", startup: "power", settings: "sliders" };
   document.querySelectorAll("#nav button").forEach(b => b.prepend(icon(pics[b.dataset.view])));
 }
 
@@ -1902,6 +1967,11 @@ const Check = {
     await this.go("ai tools again", () => show("ai"));
     need("the last active AI tool first on a new opening", tools() !== order);
     this.otherWay = false;
+    for (const days of [0, 1, 7, 30]) await this.go("load " + days, () => { Object.assign(loadOpts, { days, open: "" }); return show("load"); });
+    need("the busy programs are in two lists", document.querySelectorAll(".load-box").length === 2 && document.querySelectorAll(".load-box.away .load-row").length > 2);
+    await this.go("load program", async () => { document.querySelector(".load-box.away .load-row.warn")?.click(); await new Promise(r => setTimeout(r, 200)); });
+    need("an unknown program busy while you are away has its chart and buttons", document.querySelectorAll(".load-hours div").length === 30 && document.querySelectorAll(".load-more .btn").length >= 2);
+    Object.assign(loadOpts, { days: 1, open: "" });
     for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
     if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
     await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
@@ -1943,7 +2013,7 @@ const Check = {
     closeDrawer();
     // Pressed twice quickly, a page is there once; pressed on the way to another, it does not come along.
     const pages = document.getElementById("view").children;
-    for (const name of ["status", "signals", "programs", "ai", "traffic", "devices", "startup", "settings"]) {
+    for (const name of ["status", "signals", "programs", "ai", "traffic", "load", "devices", "startup", "settings"]) {
       await this.go(name + " twice", () => Promise.all([show(name), show(name)]));
       need("shown twice", pages.length === 1 && pages[0].childElementCount > 0 && document.querySelectorAll(".live-stage").length === (name === "status" ? 1 : 0));
     }
@@ -2075,6 +2145,17 @@ const Demo = {
         { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "first-net", process: "steamwebhelper.exe", count: 3, severity: 1, id: 9006, first: "2026-12-16T07:02:25", last: "2026-12-16T09:07:04", title: "steamwebhelper.exe излезе в интернет за първи път" }] }),
       ack: () => { s.forEach(x => { if (!a.id || x.id === a.id) x.acked = 1; }); return true; },
       normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, setNotify: a => { this.mode = a.value; return true; }, setNotifyRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
+      load: () => {
+        const P = (name, percent, more) => ({ key: name.toLowerCase(), name, image: "C:\\Program Files\\" + name.split(".")[0] + "\\" + name, service: null, says: null, percent, seconds: percent * 9000, unknown: false, pid: 100, ...more });
+        const S = (service, name, says, percent) => P(name, percent, { key: "service|" + service, service, says, image: "C:\\Windows\\System32\\svchost.exe", pid: 0 });
+        const work = [P("game.exe", 21.4), P("browser.exe", 4.8), P("editor.exe", 3.1), P("MsMpEng.exe", 1.2, { name: "Антивирусната на Windows", says: "проверява файловете" }), P("cloud.exe", .9), P("chat.exe", .7), S("WSearch", "Windows Search", "услуга", .4), P("helper32.exe", .06, { unknown: true, image: "C:\\Users\\Ivan\\AppData\\Roaming\\helper\\helper32.exe" })];
+        const away = [P("helper32.exe", 18.6, { unknown: true, image: "C:\\Users\\Ivan\\AppData\\Roaming\\helper\\helper32.exe", pid: 9120 }), work[3], S("wuauserv", "Windows Update", "услуга: търси и слага обновления", 2.6), P("browser.exe", 1.9), S("Audiosrv,Dhcp,EventLog", "Звукът на Windows и още 2", "3 услуги в един процес, не могат да се разделят", .1)];
+        if (!a.days) return { now: true, total: 33, work: { seconds: 0, programs: work } };
+        const from = new Date(Date.now() - (a.days - 1) * 86400000).toISOString().slice(0, 10);
+        return { now: false, first: from, from, work: { seconds: 36000 * a.days, programs: work }, away: { seconds: 43200 * a.days, programs: away } };
+      },
+      loadOf: () => ({ hours: a.days === 1, slots: Array.from({ length: a.days === 1 ? 24 : a.days }, (_, i) => a.days > 1
+        ? { at: new Date(Date.now() - (a.days - 1 - i) * 86400000).toISOString().slice(0, 10), work: 2 + i % 3, away: 5 + i % 4 } : i > 21 ? { at: String(i), work: null, away: null } : i < 9 ? { at: String(i), work: null, away: i > 0 && i < 7 ? 31 : .1 } : { at: String(i), work: .2 + i % 4, away: null }) }),
       traffic: () => {
         const n = a.days, two = x => String(x).padStart(2, "0"), days = [], G = 1073741824;
         const list = [["C:\\Program Files\\Browser\\browser.exe", 0.62, 0.05], ["C:\\Program Files\\Games\\launcher.exe", 0.24, 0.004], ["C:\\Windows\\System32\\svchost.exe", 0.06, 0.012],

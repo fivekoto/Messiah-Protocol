@@ -44,6 +44,7 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>What Windows does on its own, by the hour (for the window's "In the background").</summary>
     public readonly WindowsActivity Activity;
     public readonly Traffic Traffic = new();
+    public readonly Load Load = new();
     private readonly AgentFiles agentFiles;
     /// <summary>What AI tools did, by day (for the page "AI tools").</summary>
     public readonly AiWork Work = new();

@@ -538,13 +538,19 @@ internal sealed class MainForm : Form
     [DllImport("user32.dll")]
     private static extern bool GetLastInputInfo(ref LastInput info);
 
+    [DllImport("shell32.dll")]
+    private static extern int SHQueryUserNotificationState(out int state);
+
+    /// <summary>A game, a film or a presentation on the full screen: you are there, also without touching anything.</summary>
+    private static bool FullScreen() => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+
     private async Task ReportIdle()
     {
         var info = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
         if (!GetLastInputInfo(ref info))
             return;
         var seconds = (uint)Environment.TickCount - info.Time;
-        await core.Call("idle", new JsonObject { ["seconds"] = seconds / 1000 });
+        await core.Call("idle", new JsonObject { ["seconds"] = seconds / 1000, ["full"] = FullScreen() });
     }
 
     // --- Small things ------------------------------------------------------------------------------------------

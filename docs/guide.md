@@ -89,6 +89,8 @@ that is off is not watched at all.
 - **Programs and connections**: what each program sent and touched in the last half hour.
 - **AI tools**: what each AI tool read, changed, deleted and sent, for up to a month. If one is missing, press **This is an AI tool** in the panel of the program.
 - **Traffic**: how much each program sent and received, for up to 12 months.
+- **Load**: which programs and Windows services keep the processor busy, while you work and while you are away (5 minutes
+  without mouse and keyboard, and nothing on the full screen). Kept for 31 days.
 - **Devices**: what is on your home network and what was plugged in by USB. Use **Rename** to give a device a name you know.
 - **Windows**: what starts with the computer, what Windows does on its own, and settings malware likes to change.
 

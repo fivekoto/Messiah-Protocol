@@ -24,6 +24,8 @@ internal static class Picture
         public long Sent { get; set; }
         public long Received { get; set; }
         public long? Blocked { get; set; }
+        /// <summary>Of the whole processor, in percent, over the last seconds.</summary>
+        public double Load { get; set; }
         internal double Busy;
         internal long Weight = -1;
     }
@@ -59,6 +61,8 @@ internal static class Picture
             if ((string?)m["kind"] == "block" && m["target"] is string target)
                 blocks[target] = (long)m["id"]!;
         var all = etw.Dots(blocks);
+        foreach (var d in all.Take(40))
+            d.Load = etw.Load.NowOf(d.Keys, d.Id == "windows");
         return new
         {
             Programs = all.Take(40).Concat(all.Skip(40).Where(d => d.Blocked != null).Take(4)),

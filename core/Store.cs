@@ -61,6 +61,9 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS sites(
               day TEXT NOT NULL, program TEXT NOT NULL, owner TEXT NOT NULL, country TEXT NOT NULL, site TEXT NOT NULL, n INTEGER NOT NULL,
               PRIMARY KEY(day, program, owner, country, site)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS load(
+              day TEXT NOT NULL, hour INTEGER NOT NULL, away INTEGER NOT NULL, program TEXT NOT NULL, image TEXT NOT NULL, ms INTEGER NOT NULL,
+              PRIMARY KEY(day, hour, away, program)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS aiwork(
               day TEXT NOT NULL, tool TEXT NOT NULL, kind TEXT NOT NULL, place TEXT NOT NULL, n INTEGER NOT NULL,
               PRIMARY KEY(day, tool, kind, place)) WITHOUT ROWID;
@@ -405,6 +408,32 @@ internal sealed class Store : IDisposable
         Rows($"SELECT substr(day, 1, $n) AS day, {TrafficSums} FROM traffic WHERE day >= $f AND ($p IS NULL OR program = $p) GROUP BY 1 ORDER BY 1",
             ("$n", byMonth ? 7 : 10), ("$f", from.ToString("yyyy-MM-dd")), ("$p", program));
 
+    // --- Load --------------------------------------------------------------------------------------
+
+    /// <summary>Processor time by hour. The row without a program says how long was measured.</summary>
+    public void AddLoad(DateTime hour, IEnumerable<(bool Away, string Program, string Image, long Ms)> rows)
+    {
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+                Exec("INSERT INTO load(day, hour, away, program, image, ms) VALUES($d, $h, $a, $p, $i, $m) ON CONFLICT(day, hour, away, program) DO UPDATE SET image=excluded.image, ms=ms+excluded.ms",
+                    ("$d", hour.ToString("yyyy-MM-dd")), ("$h", hour.Hour), ("$a", r.Away ? 1 : 0), ("$p", r.Program), ("$i", r.Image), ("$m", r.Ms));
+            tx.Commit();
+        }
+    }
+
+    public string? LoadFirst() => Scalar<string>("SELECT MIN(day) FROM load");
+
+    public List<(bool Away, string Program, string Image, long Ms)> Load(DateTime from) =>
+        Rows("SELECT away, program, MAX(image) AS image, SUM(ms) AS ms FROM load WHERE day >= $f GROUP BY away, program", ("$f", from.ToString("yyyy-MM-dd")))
+            .Select(r => ((long)r["away"]! == 1, (string)r["program"]!, (string)r["image"]!, (long)r["ms"]!)).ToList();
+
+    public List<(string At, bool Away, string Program, long Ms)> LoadOf(DateTime from, string program, bool byDay) =>
+        Rows($"SELECT {(byDay ? "day" : "CAST(hour AS TEXT)")} AS at, away, program, SUM(ms) AS ms FROM load WHERE day >= $f AND (program = '' OR program = $p) GROUP BY 1, 2, 3",
+                ("$f", from.ToString("yyyy-MM-dd")), ("$p", program))
+            .Select(r => ((string)r["at"]!, (long)r["away"]! == 1, (string)r["program"]!, (long)r["ms"]!)).ToList();
+
     // --- Cleaning up -------------------------------------------------------------------------------
 
     /// <summary>
@@ -419,6 +448,7 @@ internal sealed class Store : IDisposable
             Delete("DELETE FROM talks WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM sites WHERE day < $t", now.AddDays(-Traffic.KeepTalkDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM aiwork WHERE day < $t", now.AddDays(-AiWork.KeepDays).ToString("yyyy-MM-dd"));
+            Delete("DELETE FROM load WHERE day < $t", now.AddDays(-Messiah.Core.Load.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM visits WHERE day < $t", now.AddDays(-GuardVisits.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM asks WHERE day < $t", now.AddDays(-Messiah.Core.Asks.KeepDays).ToString("yyyy-MM-dd"));
             Delete("DELETE FROM fileprints WHERE sha NOT IN (SELECT sha FROM filechecks WHERE checked >= $t)", now.AddDays(-90).ToString("O"));

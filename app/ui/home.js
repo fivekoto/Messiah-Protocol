@@ -182,7 +182,7 @@ const Home = {
             hit && el("div", { class: "tag " + sevClass(hit) }, kindIcon(hit.kind), sevLabel(hit) + " · " + when(hit.ts)),
             el("strong", { text: p.label || p.name }), hit && el("p", { text: hit.title + (waitCount(hit) > 1 ? " " + t("live.wait.more", { n: waitCount(hit) - 1 }) : "") }),
             el("dl", { class: "live-facts" },
-              row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"),
+              row(t("live.gotToday"), today ? kb(today[0]) : "…"), row(t("live.sentToday"), today ? kb(today[1]) : "…"), p.load >= .1 && row(t("live.load"), p.load.toFixed(1) + "%"),
               row(t("live.files"), some("personal")), row(t("live.secrets"), did && did.secrets ? secretWords(did) : some("secrets"), did && did.secrets ? "bad" : null),
               did && did.entered.length > 0 && row(t("live.guards"), t("live.guards.in", { list: did.entered.join(", ") })),
               p.blocked != null && row(t("live.net"), t("live.net.off"))),
@@ -286,12 +286,14 @@ const Home = {
       face.style.transform = `rotateY(${tilt.x * 26}deg) rotateX(${-tilt.y * 22}deg) scale(${1 + Math.sin(time * (fast ? 6 : 1.6)) * (fast ? .035 : .018)})`;
     }
 
-    let last = 0;
+    let last = 0, lively = 0;
     function frame(ms) {
       if (closed) return;
       if (!root.isConnected) return close();
       requestAnimationFrame(frame);
-      const rest = move === "none" ? 250 : move === "less" ? 45 : !document.hasFocus() ? 30 : 15;
+      // Smooth while you touch it; a calmer pace the rest of the time costs the computer half as much.
+      const touched = ms - lively < 2500;
+      const rest = move === "none" ? 250 : move === "less" ? 45 : !document.hasFocus() ? 40 : touched ? 15 : 30;
       if (document.hidden || !Home.shown || ms - last < rest) return;
       // A long pause is made up in small steps, or the springs would overshoot; after a real break it just goes on.
       const dt = Math.min(.1, (ms - last) / 1000);
@@ -660,6 +662,7 @@ const Home = {
     const dark = matchMedia("(prefers-color-scheme: dark)");
     dark.addEventListener("change", colours);
     stage.addEventListener("pointermove", e => { const r = stage.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+    for (const e of ["pointermove", "pointerdown", "wheel", "keydown", "click"]) root.addEventListener(e, () => { lively = performance.now(); }, { passive: true });
     stage.addEventListener("pointerleave", () => { mouse = null; });
     const timer = setInterval(() => { if (!root.isConnected) close(); else if (!document.hidden && Home.shown) poll(); }, 2000);
     function close() {

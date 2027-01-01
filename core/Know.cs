@@ -119,7 +119,7 @@ internal static class Know
     /// The facts for a question in your own words: first what the question names, then the period as a whole.
     /// Short, with sizes and times a person would write, so that a small model at home can use them too.
     /// </summary>
-    public static object Ask(Store store, Config config, string question, int hours)
+    public static object Ask(Store store, Config config, string question, int hours, Load? load = null)
     {
         hours = Math.Clamp(hours, 1, 24 * 31);
         DateTime to = DateTime.Now, from = to.AddHours(-hours);
@@ -153,6 +153,7 @@ internal static class Know
             Signals = Groups(signals.Where(s => (long)s["severity"]! > 0), 15),
             SentMost = traffic.OrderByDescending(p => (long)p["sent"]!).Take(8).Select(Row),
             ReceivedMost = traffic.OrderByDescending(p => (long)p["received"]!).Take(5).Select(Row),
+            Processor = load?.Facts(store, days),
             GuardedFolders = config.Guards.Select(g => new { g.Path, g.Locked, g.Paused }),
             RulesTurnedOff = config.RulesOff.Where(k => Catalog.Find(k) != null),
         };

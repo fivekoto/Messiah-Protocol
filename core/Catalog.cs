@@ -52,6 +52,7 @@ internal static class Catalog
         ["usb-copy"] = "devices",
         ["messiah-stopped"] = "messiah",
         ["memory"] = "system",
+        ["hidden-load"] = "system",
         ["rule-off"] = "messiah",
     };
 
@@ -97,6 +98,7 @@ internal static class Catalog
         new("usb", T("Нови USB устройства"), T("Включена е нова флашка, клавиатура или мрежова карта.")),
         new("usb-copy", T("Копиране на USB диск"), T("Много твои файлове или тайна бяха копирани на флашка или външен диск.")),
         new("memory", T("Паметта свършва"), T("Windows почти няма памет за програмите. Казва кои я държат.")),
+        new("hidden-load", T("Скрито натоварване"), T("Непозната програма товари процесора дълго, само докато те няма (така работи скритото копаене на криптовалута).")),
         new("messiah-stopped", T("Messiah беше спрян"), T("Пазачът или наблюдението му е било спряно, докато Windows работи."), CanTurnOff: false),
         new("rule-off", T("Изключено правило"), T("Някое правило е изключено в настройките."), CanTurnOff: false),
     };

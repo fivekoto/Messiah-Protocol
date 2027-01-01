@@ -35,6 +35,8 @@ if (args is ["--load", var runner, var modelFile])
 }
 if (args is ["--know", var copy, ..])
     return args.Contains("--ask") ? KnowProbe.Ask(copy, args[2], args[3], args.Skip(5).ToArray()) : KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
+if (args.Contains("--load-look"))
+    return LoadTests.Look();
 if (args.Contains("--no-memory"))
     return MemoryTests.Child();
 if (args.Contains("--live-scan"))
@@ -983,6 +985,7 @@ try
 
     // --- No memory left ---
     MemoryTests.Run(Check);
+    LoadTests.Run(Check, signedBy);
 
     // --- Watching that was cut ---
     var quiet = new Silence();

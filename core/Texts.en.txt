@@ -1976,3 +1976,127 @@ This file was not downloaded by Messiah. Delete it in the program that downloade
 The model is answering now. Stop the answer and try again.
 Друга програма ползва файла. Затвори я и опитай пак.
 Another program is using the file. Close it and try again.
+Ядрото на Windows
+The core of Windows
+дискове, мрежа и драйвери
+disks, network and drivers
+{0} и още {1}
+{0} and {1} more
+{0} услуги в един процес, не могат да се разделят
+{0} services in one process, they cannot be told apart
+услуга
+service
+Антивирусната на Windows
+Windows' antivirus
+проверява файловете
+checks the files
+Екранът на Windows
+The Windows screen
+рисува прозорците
+draws the windows
+Папки и лента на Windows
+Windows folders and taskbar
+папките, менюто и лентата долу
+the folders, the menu and the bar below
+Търсенето на Windows
+Windows Search
+подрежда файловете ти, за да ги намираш бързо
+sorts your files, so that you find them quickly
+слага обновления
+installs updates
+Проверка за съвместимост
+Compatibility check
+Windows преглежда програмите ти и праща данни на Microsoft
+Windows looks through your programs and sends data to Microsoft
+Сведения за компютъра
+Facts about the computer
+отговаря на програми, които питат за компютъра
+answers programs that ask about the computer
+Прозорци на Windows
+Windows' windows
+основна част на Windows
+a basic part of Windows
+Вход в Windows
+Signing in to Windows
+пази паролите и проверява кой влиза
+keeps the passwords and checks who signs in
+Звукът на Windows
+Windows sound
+обработва звука
+processes the sound
+това сме ние: прозорецът
+this is us: the window
+това сме ние: пазачът
+this is us: the guard
+услуга: търси и слага обновления
+service: finds and installs updates
+услуга: решава кога да се слагат обновленията
+service: decides when updates are installed
+Сваляне на обновления
+Downloading updates
+услуга: сваля обновленията на Windows
+service: downloads Windows' updates
+Сваляне на заден план
+Downloading in the background
+услуга: сваля файлове, когато мрежата е свободна
+service: downloads files when the network is free
+По-бързо пускане
+Faster start
+услуга: зарежда отрано програмите, които ползваш често
+service: loads early the programs you use often
+Данни към Microsoft
+Data to Microsoft
+услуга: праща на Microsoft данни за работата на Windows
+service: sends Microsoft data about how Windows works
+услуга: отговаря на програми, които питат за компютъра
+service: answers programs that ask about the computer
+Планирани задачи
+Scheduled tasks
+услуга: пуска задачи по часовник
+service: starts tasks by the clock
+Дневникът на Windows
+Windows' log
+услуга: записва какво става в Windows
+service: writes down what happens in Windows
+Имена в интернет
+Names on the internet
+услуга: намира адресите на сайтовете
+service: finds the addresses of sites
+Търсене на проблеми
+Looking for problems
+услуга: следи дали нещо в Windows не работи
+service: watches whether something in Windows does not work
+услуга: следи дали старите програми работят
+service: watches whether old programs work
+Програми от Microsoft Store
+Programs from Microsoft Store
+услуга: слага и обновява програми от магазина
+service: installs and updates programs from the store
+Пускане на части на Windows
+Starting parts of Windows
+услуга: основна част на Windows
+service: a basic part of Windows
+Връзка между програмите
+Talk between programs
+услуга: пуска звука
+service: plays the sound
+Защитната стена
+The firewall
+услуга: пази мрежата
+service: guards the network
+Захранване
+Power
+услуга: пести ток и приспива компютъра
+service: saves power and puts the computer to sleep
+Скрито натоварване
+Hidden load
+Непозната програма товари процесора дълго, само докато те няма (така работи скритото копаене на криптовалута).
+An unknown program keeps the processor busy for long, only while you are away (hidden mining of cryptocurrency works like this).
+{0} товари процесора, докато те няма
+{0} keeps the processor busy while you are away
+{0} взема средно {1}% от целия процесор, докато не си на компютъра, а докато работиш, почти не личи. Няма подпис на производител.
+{0} takes {1}% of the whole processor on average while you are not at the computer, and hardly shows while you work. It has no maker's signature.
+Така изглежда скритото копаене на криптовалута: за чужда сметка, с твоя ток. Не е доказателство: и полезна програма може да работи, когато компютърът е свободен.
+Hidden mining of cryptocurrency looks like this: for somebody else, with your electricity. It is not proof: a useful program can also work when the computer is free.
+Ако ти си я пуснал, натисни „Това е нормално“. Ако не я познаваш, провери файла ѝ за вируси и я спри.
+If you started it, press "This is normal". If you do not know it, check its file for viruses and stop it.

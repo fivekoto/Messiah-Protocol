@@ -233,6 +233,7 @@ internal sealed class CoreService : BackgroundService
             if (!Memory.NoneNow) // it may have ended again: a look cut short by lack of memory could take what it missed for gone
                 foreach (var w in watchers)
                     Steady.Try(w.Name, () => w.Tick(store), bus.Info);
+            Steady.Try("load", LookAtLoad, bus.Info);
             Steady.Try("heartbeat", () => store.SetState("heartbeat", DateTime.Now.ToString("O")), bus.Info);
             Steady.Try("round", Round, bus.Info);
             Steady.Try("stats", Stats, bus.Info);
@@ -248,6 +249,7 @@ internal sealed class CoreService : BackgroundService
         etw.SaveOpenStories();
         etw.Activity.Save(store, now: true);
         etw.Traffic.Save(store, now: true);
+        etw.Load.Save(store);
         Asks.Save(store, etw.ImageOf, now: true);
         etw.Work.Save(store, now: true);
         etw.Visits.Save(store, now: true);
@@ -331,6 +333,12 @@ internal sealed class CoreService : BackgroundService
     };
 
     private readonly Memory memory = new();
+
+    private void LookAtLoad()
+    {
+        if (etw.Load.Tick(store, etw.ImageOf, api.Away(), DateTime.Now, Environment.TickCount64) is { } signal)
+            bus.Raise(signal);
+    }
 
     private void LookAtMemory()
     {

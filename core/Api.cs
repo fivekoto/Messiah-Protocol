@@ -28,6 +28,10 @@ internal sealed class Api
     private readonly Confirm confirm;
     private DateTime idleAt = DateTime.MinValue;
     private TimeSpan idle;
+    private bool fullScreen;
+
+    /// <summary>Nobody at the computer, from what the window says about mouse, keyboard and the full screen.</summary>
+    internal bool Away() => Load.IsAway(etw.Idle(), fullScreen, Load.SomebodySignedIn);
 
     public Api(CoreService core, Store store, SignalBus bus, EtwMonitor etw, IReadOnlyList<Watcher> watchers, Updater updater)
     {
@@ -84,6 +88,8 @@ internal sealed class Api
             ["touched"] = a => etw.Touched(Str(a, "id") ?? ""),
             ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
             ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
+            ["load"] = a => etw.Load.View(store, (int)Math.Clamp(Long(a, "days", 1), 0, Load.KeepDays)),
+            ["loadOf"] = a => etw.Load.Of(store, (int)Math.Clamp(Long(a, "days", 1), 1, Load.KeepDays), Str(a, "program")),
             ["talks"] = a => etw.Traffic.With(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), Keys(a), core.Config.AddressLists),
             ["asks"] = a => core.Asks.View(store, etw.ImageOf, Keys(a)),
             ["aiTools"] = a => etw.Work.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), core.Config),
@@ -152,7 +158,7 @@ internal sealed class Api
             ["know.period"] = a => Know.Period(store, Know.Moment(Str(a, "from")), Opt(a, "to") is { } to ? Know.Moment(to) : DateTime.Now, (int)Long(a, "min")),
             ["know.find"] = a => Know.Find(store, Str(a, "q")),
             ["know.traffic"] = a => { etw.Traffic.Save(store, now: true); return Know.Traffic(store, Opt(a, "program"), (int)Long(a, "days", 7)); },
-            ["know.ask"] = a => { etw.Traffic.Save(store, now: true); return Know.Ask(store, core.Config, Str(a, "q"), (int)Long(a, "hours", 24)); },
+            ["know.ask"] = a => { etw.Traffic.Save(store, now: true); return Know.Ask(store, core.Config, Str(a, "q"), (int)Long(a, "hours", 24), etw.Load); },
             ["know.folders"] = a => { etw.Visits.Save(store, now: true); return Know.Folders(store, core.Config, (int)Long(a, "days", 7)); },
             ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
             ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException(T("Твърде кратко.")),
@@ -173,7 +179,7 @@ internal sealed class Api
             ["update.opened"] = _ => updater.Opened(),
             ["update.install"] = _ => updater.Install(),
             ["update.setCheck"] = a => { core.ChangeConfig(c => c.UpdateCheck = Bool(a, "on")); return true; },
-            ["idle"] = a => { idle = TimeSpan.FromSeconds(Long(a, "seconds")); idleAt = DateTime.Now; return true; },
+            ["idle"] = a => { idle = TimeSpan.FromSeconds(Long(a, "seconds")); fullScreen = Bool(a, "full"); idleAt = DateTime.Now; return true; },
         };
     }
 

@@ -85,6 +85,12 @@ internal static class UiCheck
                 (@"c:\test\python.exe", @"C:\Test\python.exe", 40_000_000L + ago, 900_000_000L, 1_000L, 2_000L),
                 ("system", "System", 5_000L, 7_000L, 3_000_000L, 9_000_000L), ("", "", 100L, 0L, 0L, 0L),
             });
+        for (var ago = 0; ago < 30; ago += 7)
+            core.Store.AddLoad(DateTime.Today.AddDays(-ago).AddHours(3), new[]
+            {
+                (true, "", "", 3_600_000L), (true, @"c:\test\helper.exe", @"C:\Test\helper.exe", 1_800_000L * Environment.ProcessorCount), (true, "service|wuauserv", @"C:\Windows\System32\svchost.exe", 90_000L * Environment.ProcessorCount),
+                (true, "service|Audiosrv,Dhcp,EventLog", @"C:\Windows\System32\svchost.exe", 40_000L * Environment.ProcessorCount), (false, "", "", 3_600_000L), (false, "system", "System", 70_000L * Environment.ProcessorCount),
+            });
         core.Store.AddTalks(DateTime.Today, new[]
         {
             (@"c:\test\python.exe", "Example Cloud", "US", "", 30_000_000L, 800_000_000L), (@"c:\test\python.exe", "Example Mail", "BG", "metrics.example.net", 9_000L, 1_000L),
