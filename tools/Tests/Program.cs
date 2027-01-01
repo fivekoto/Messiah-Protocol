@@ -6,6 +6,11 @@ using Messiah;
 using Messiah.Core;
 
 Console.OutputEncoding = Encoding.UTF8;
+if (args is ["--model", ..]) // started by a check below, in the place of the program that loads a model
+{
+    ModelTests.Pretend(args);
+    return 0;
+}
 var output = Console.Out;
 var temp = Path.Combine(Path.GetTempPath(), "messiah-tests-" + Environment.ProcessId);
 Directory.CreateDirectory(temp);

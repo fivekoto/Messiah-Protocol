@@ -379,5 +379,12 @@ internal sealed class Advisor
     }
 
     public void Stop() { loading?.Cancel(); chat.Stop(); }
+
+    /// <summary>The window was closed: an answer nobody sees is stopped, and the video card gets its memory back at once.</summary>
+    public void Closed()
+    {
+        try { Stop(); } catch (ObjectDisposedException) { } // it ended by itself just now
+        _ = Task.Run(engine.Leave);
+    }
     public void Forget() => chat.Forget();
 }

@@ -16,6 +16,7 @@ internal static class ModelTests
             Find(check, dir);
             await Get(check, dir);
             await NoStart(check, dir);
+            await Leaving(check, dir);
             await Pieces(check);
         }
         finally { Directory.Delete(dir, true); }
@@ -131,6 +132,59 @@ internal static class ModelTests
         check("model: a failed load is told and leaves nothing", said.Contains("не се зареди") && told && engine.Loaded == null);
     }
 
+    /// <summary>This very program in the place of the one that loads a model: says it is ready and waits. See Pretend.</summary>
+    private static async Task Leaving(Action<string, bool> check, string dir)
+    {
+        using var engine = new Engine(() => Environment.ProcessPath!, TimeSpan.FromMinutes(5));
+        var file = Path.Combine(dir, "pretend.gguf");
+        async Task<bool> Gone() { for (var i = 0; i < 50 && engine.Loaded != null; i++) await Task.Delay(100); return engine.Loaded == null; }
+        using (await engine.Ready(file, () => { }, default)) { }
+        check("model: stays in memory after an answer", engine.Loaded == file && engine.Left > 200);
+        engine.Leave();
+        check("model: closing the window frees it at once", engine.Loaded == null);
+        var use = await engine.Ready(file, () => { }, default);
+        engine.Leave();
+        check("model: not taken away under an answer", engine.Loaded == file);
+        use.Dispose();
+        check("model: freed as soon as the stopped answer has ended", await Gone());
+        use = await engine.Ready(file, () => { }, default);
+        engine.Leave();
+        var again = await engine.Ready(file, () => { }, default); // the window is open again and something is asked
+        use.Dispose();
+        again.Dispose();
+        await Task.Delay(300);
+        check("model: asked again meanwhile, it stays", engine.Loaded == file);
+        using var stop = new CancellationTokenSource();
+        engine.Leave();
+        Environment.SetEnvironmentVariable("MESSIAH_PRETEND_SLOW", "1");
+        try
+        {
+            var slow = engine.Ready(file, () => { }, stop.Token);
+            await Task.Delay(700);
+            stop.Cancel();
+            engine.Leave();
+            try { (await slow).Dispose(); } catch (OperationCanceledException) { }
+        }
+        finally { Environment.SetEnvironmentVariable("MESSIAH_PRETEND_SLOW", null); }
+        check("model: closed while it was loading, nothing stays", await Gone());
+    }
+
+    /// <summary>What the engine starts in the check above.</summary>
+    public static void Pretend(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("MESSIAH_PRETEND_SLOW") != null) { Thread.Sleep(20_000); return; }
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, int.Parse(args[Array.IndexOf(args, "--port") + 1]));
+        l.Start();
+        _ = Task.Delay(30_000).ContinueWith(_ => Environment.Exit(0)); // never left behind
+        while (true)
+        {
+            using var c = l.AcceptTcpClient();
+            var s = c.GetStream();
+            _ = s.Read(new byte[4096]);
+            s.Write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"u8);
+        }
+    }
+
     private static async Task Pieces(Action<string, bool> check)
     {
         static HttpResponseMessage Flow(string s) => new() { Content = new StringContent(s) };
@@ -181,5 +235,12 @@ internal static class ModelTests
         }
         await Task.Delay(11000);
         Console.WriteLine($"after the quiet time: loaded = {engine.Loaded ?? "nothing"}, free memory {Room.Now().Free / (double)Gb:0.0} GB");
+        using (await engine.Ready(model, () => { }, default)) { }
+        Console.WriteLine($"loaded again, free memory {Room.Now().Free / (double)Gb:0.0} GB");
+        clock.Restart();
+        engine.Leave();
+        Console.WriteLine($"window closed: loaded = {engine.Loaded ?? "nothing"} after {clock.Elapsed.TotalSeconds:0.0} s");
+        await Task.Delay(1500);
+        Console.WriteLine($"free memory {Room.Now().Free / (double)Gb:0.0} GB");
     }
 }

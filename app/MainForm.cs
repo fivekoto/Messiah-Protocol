@@ -82,6 +82,7 @@ internal sealed class MainForm : Form
                 e.Cancel = true; // closing the window keeps the icon by the clock; the guard runs on regardless
                 Hide();
                 CloseScreens();
+                advisor?.Closed();
             }
         };
         new Thread(() =>

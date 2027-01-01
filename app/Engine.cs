@@ -19,6 +19,7 @@ internal sealed class Engine(Func<string> exe, TimeSpan idle) : IDisposable
     private nint job;
     private string file = "", url = "", key = "";
     private int using_;
+    private volatile bool leave;
     private DateTime quiet;
     private long took;
 
@@ -35,6 +36,7 @@ internal sealed class Engine(Func<string> exe, TimeSpan idle) : IDisposable
     /// <summary>The address and the key, with the model loaded. Dispose what comes back when the answer is ready.</summary>
     public async Task<Use> Ready(string model, Action loading, CancellationToken stop)
     {
+        leave = false;
         Interlocked.Increment(ref using_);
         try
         {
@@ -77,9 +79,16 @@ internal sealed class Engine(Func<string> exe, TimeSpan idle) : IDisposable
     private void Done()
     {
         quiet = DateTime.UtcNow;
-        Interlocked.Decrement(ref using_);
+        var busy = Interlocked.Decrement(ref using_) > 0;
         later ??= new System.Threading.Timer(_ => LetGo());
-        later.Change(idle, Timeout.InfiniteTimeSpan);
+        later.Change(leave && !busy ? TimeSpan.Zero : idle, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Nobody waits for an answer any more: frees the memory now, or as soon as the stopped answer has ended.</summary>
+    public void Leave()
+    {
+        leave = true;
+        LetGo();
     }
 
     /// <summary>Frees the memory, unless an answer is being written now.</summary>
