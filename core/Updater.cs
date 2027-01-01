@@ -94,10 +94,21 @@ internal sealed class Updater
         }
         if (!config().UpdateCheck || UpdateKey.Public.Length == 0 || up < TimeSpan.FromMinutes(2))
             return;
-        if (DateTime.TryParse(store.GetState("updateCheckedAt"), out var last) && DateTime.Now - last < TimeSpan.FromHours(23))
-            return;
-        Begin(Check);
+        bool failed;
+        lock (gate)
+            failed = phase == "error";
+        // Without internet at the daily check it asks again in an hour, not tomorrow.
+        if (Due(store.GetState("updateCheckedAt"), DateTime.Now, failed ? 1 : 23))
+            Begin(Check);
     }
+
+    /// <summary>You opened the window: a new version should not wait for tomorrow. At most once an hour.</summary>
+    public bool Opened() =>
+        config().UpdateCheck && UpdateKey.Public.Length > 0 && Due(store.GetState("updateCheckedAt"), DateTime.Now, 1) && Begin(Check);
+
+    /// <summary>A check in the future (the clock was moved back) does not count.</summary>
+    internal static bool Due(string? checkedAt, DateTime now, int hours) =>
+        !DateTime.TryParse(checkedAt, out var last) || last > now || now - last >= TimeSpan.FromHours(hours);
 
     public bool CheckNow()
     {

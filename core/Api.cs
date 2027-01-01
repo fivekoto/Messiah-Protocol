@@ -162,6 +162,7 @@ internal sealed class Api
             ["filecheck.known"] = a => FileCheck.Known(core.Store, Str(a, "path")),
             ["filecheck.check"] = a => FileCheck.Now(Str(a, "path")),
             ["update.check"] = _ => updater.CheckNow(),
+            ["update.opened"] = _ => updater.Opened(),
             ["update.install"] = _ => updater.Install(),
             ["update.setCheck"] = a => { core.ChangeConfig(c => c.UpdateCheck = Bool(a, "on")); return true; },
             ["idle"] = a => { idle = TimeSpan.FromSeconds(Long(a, "seconds")); idleAt = DateTime.Now; return true; },

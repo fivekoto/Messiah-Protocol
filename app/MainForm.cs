@@ -128,6 +128,7 @@ internal sealed class MainForm : Form
         Show();
         Activate();
         popups.Clear();
+        _ = core.Call("update.opened", null); // the guard decides whether to ask; the next look at it shows the answer
         await OpenScreens();
     }
 

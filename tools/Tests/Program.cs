@@ -1586,6 +1586,14 @@ try
     static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
     Texts.Run(Check, Here());
 
+    // --- When to ask for a new version ---
+    {
+        var now = new DateTime(2027, 1, 1, 14, 47, 0);
+        string At(double hoursAgo) => now.AddHours(-hoursAgo).ToString("O");
+        Check("a new version is asked for after an hour when the window opens, daily by itself", Updater.Due(At(1.1), now, 1) && !Updater.Due(At(0.9), now, 1) && !Updater.Due(At(21), now, 23) && Updater.Due(At(23), now, 23));
+        Check("never asked, unreadable, or a clock moved back: ask", Updater.Due(null, now, 23) && Updater.Due("?", now, 23) && Updater.Due(At(-5), now, 23));
+    }
+
     // --- Hidden PowerShell commands ---
     var hidden = Convert.ToBase64String(Encoding.Unicode.GetBytes("Write-Output 'hello from a hidden command'"));
     foreach (var way in new[] { "-e", "-ec", "-EC", "-en", "-enc", "-EncodedCommand", "/ec", "-enc:", "\u2013enc" })
