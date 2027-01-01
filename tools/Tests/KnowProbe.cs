@@ -17,6 +17,7 @@ internal static class KnowProbe
         }
         Say("overview", () => Know.Overview(store, new Config(), 24));
         Say("period", () => Know.Period(store, DateTime.Now.AddHours(-1), DateTime.Now));
+        Say("ask", () => Know.Ask(store, new Config(), "Какво прави " + program + " и кой изпрати най-много?", 168));
         Say("find", () => Know.Find(store, program));
         Say("traffic", () => Know.Traffic(store, program, 7));
         Say("traffic of all", () => Know.Traffic(store, null, 7));

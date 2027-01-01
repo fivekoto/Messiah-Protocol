@@ -31,7 +31,7 @@ internal sealed class AiPrograms(string home, string roaming, string local)
         [
             One("claude-code", "Claude Code", H(".claude.json"), H(".claude.json")),
             One("claude-desktop", "Claude Desktop", Path.Combine(desktop, "claude_desktop_config.json"), desktop),
-            One("codex", "Codex", H(".codex", "config.toml"), H(".codex")),
+            One("codex", "ChatGPT (Codex)", H(".codex", "config.toml"), H(".codex")),
             One("cursor", "Cursor", H(".cursor", "mcp.json"), Path.Combine(local, "Programs", "cursor", "Cursor.exe")),
             One("gemini", "Gemini CLI", H(".gemini", "settings.json"), H(".gemini")),
             One("lmstudio", "LM Studio", H(".lmstudio", "mcp.json"), H(".lmstudio")),

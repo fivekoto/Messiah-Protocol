@@ -1980,3 +1980,5 @@ Look at overview first, then explain_alert for one signal and what_happened for 
 Answer simply and briefly, for a person without technical experience. If the signal is about yourself (an AI tool), say so clearly and let the person decide.
 Не успях да променя {0}, затова не съм пипал нищо. Затвори програмата и опитай пак.
 I could not change {0}, so nothing was touched. Close the program and try again.
+Messiah следи какво правят програмите на моя компютър с Windows. Отговори на въпроса ми просто и кратко по фактите отдолу. Ако не стигат, кажи какво липсва. Ако ти самият участваш в тях, кажи го.
+Messiah watches what programs do on my Windows computer. Answer my question simply and briefly from the facts below. If they are not enough, say what is missing. If you take part in them yourself, say so.

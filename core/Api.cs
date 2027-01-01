@@ -152,6 +152,7 @@ internal sealed class Api
             ["know.period"] = a => Know.Period(store, Know.Moment(Str(a, "from")), Opt(a, "to") is { } to ? Know.Moment(to) : DateTime.Now, (int)Long(a, "min")),
             ["know.find"] = a => Know.Find(store, Str(a, "q")),
             ["know.traffic"] = a => { etw.Traffic.Save(store, now: true); return Know.Traffic(store, Opt(a, "program"), (int)Long(a, "days", 7)); },
+            ["know.ask"] = a => { etw.Traffic.Save(store, now: true); return Know.Ask(store, core.Config, Str(a, "q"), (int)Long(a, "hours", 24)); },
             ["know.folders"] = a => { etw.Visits.Save(store, now: true); return Know.Folders(store, core.Config, (int)Long(a, "days", 7)); },
             ["aiProgram"] = a => AiProgram(a["pid"] is JsonValue ? (int)Long(a, "pid") : 0, a["start"]?.GetValue<string>(), a["image"]?.GetValue<string>()),
             ["aiNormal"] = a => Str(a, "subject").Trim() is { Length: >= 3 } s ? store.Profile(s) : throw new ArgumentException(T("Твърде кратко.")),

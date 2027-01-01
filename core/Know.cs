@@ -115,6 +115,62 @@ internal static class Know
             .Select(s => new { Id = s["id"], Ts = s["ts"], Severity = s["severity"], Title = s["title"], Program = s["process"] }),
     };
 
+    /// <summary>
+    /// The facts for a question in your own words: first what the question names, then the period as a whole.
+    /// Short, with sizes and times a person would write, so that a small model at home can use them too.
+    /// </summary>
+    public static object Ask(Store store, Config config, string question, int hours)
+    {
+        hours = Math.Clamp(hours, 1, 24 * 31);
+        DateTime to = DateTime.Now, from = to.AddHours(-hours);
+        var days = hours <= 24 ? 1 : (hours + 23) / 24;
+        var since = DateTime.Today.AddDays(1 - days);
+        var traffic = store.TrafficPrograms(since);
+        static string File(Dictionary<string, object?> p) => Path.GetFileName((p["image"] as string is { Length: > 0 } i ? i : (string)p["program"]!));
+        object Row(Dictionary<string, object?> p) => new { Program = File(p), Sent = Size((long)p["sent"]!), Received = Size((long)p["received"]!) };
+
+        // Names are written in Latin letters, whatever the language of the question.
+        var named = System.Text.RegularExpressions.Regex.Matches(question, @"[A-Za-z0-9][A-Za-z0-9_.\-]{2,}").Select(m => m.Value.TrimEnd('.', '-')).Where(w => w.Any(char.IsAsciiLetter) && !Common.Contains(w))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(4).Select(word =>
+            {
+                var programs = traffic.Where(p => File(p).Contains(word, StringComparison.OrdinalIgnoreCase)).Take(4).ToList();
+                var keys = programs.Select(p => (string)p["program"]!).ToList();
+                var found = ((List<Dictionary<string, object?>>)store.Search(word)["signals"]!).Where(s => At(s["ts"]) >= from).ToList();
+                return new
+                {
+                    Word = word, Traffic = programs.Select(Row),
+                    TalksTo = keys.Count == 0 ? null : store.Talks(since, keys).GroupBy(r => (r.Owner, r.Country)).Select(g => (g.Key, Sent: g.Sum(r => r.Sent), Received: g.Sum(r => r.Received))).OrderByDescending(o => o.Sent + o.Received).Take(8)
+                        .Select(o => new { o.Key.Owner, o.Key.Country, Sent = Size(o.Sent), Received = Size(o.Received) }),
+                    Signals = Groups(found, 10),
+                };
+            }).Where(w => w.Traffic.Any() || w.Signals.Any()).ToList();
+
+        var signals = store.SignalsBetween(from, to);
+        return new
+        {
+            From = Short(from), To = Short(to), NamedInTheQuestion = named,
+            Red = signals.Count(s => (long)s["severity"]! == 2), Yellow = signals.Count(s => (long)s["severity"]! == 1), Grey = signals.Count(s => (long)s["severity"]! == 0),
+            Signals = Groups(signals.Where(s => (long)s["severity"]! > 0), 15),
+            SentMost = traffic.OrderByDescending(p => (long)p["sent"]!).Take(8).Select(Row),
+            ReceivedMost = traffic.OrderByDescending(p => (long)p["received"]!).Take(5).Select(Row),
+            GuardedFolders = config.Guards.Select(g => new { g.Path, g.Locked, g.Paused }),
+            RulesTurnedOff = config.RulesOff.Where(k => Catalog.Find(k) != null),
+        };
+    }
+
+    private static readonly HashSet<string> Common = new("what who how why when where the and was did does are has have any most today yesterday week last days program programs file files data sent send internet computer messiah".Split(' '), StringComparer.OrdinalIgnoreCase);
+
+    private static DateTime At(object? ts) => DateTime.Parse((string)ts!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    private static string Short(DateTime at) => at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    private static List<object> Groups(IEnumerable<Dictionary<string, object?>> signals, int most) => signals.GroupBy(s => (s["process"], s["title"]))
+        .Select(g => (Severity: g.Max(s => (long)s["severity"]!), Last: g.Max(s => At(s["ts"])), Count: g.Count(), g.Key.Item2, Tool: AiTool(g.Last())))
+        .OrderByDescending(g => g.Severity).ThenByDescending(g => g.Last).Take(most)
+        .Select(g => (object)new { Colour = g.Severity == 2 ? "red" : g.Severity == 1 ? "yellow" : "grey", Title = g.Item2, Times = g.Count, Last = Short(g.Last), StartedByAiTool = g.Tool.Length > 0 ? g.Tool : null }).ToList();
+
+    internal static string Size(long bytes) => bytes < 1000 ? bytes + " B" : bytes < 1_000_000 ? (bytes / 1e3).ToString("0", CultureInfo.InvariantCulture) + " KB"
+        : bytes < 1_000_000_000 ? (bytes / 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " MB" : (bytes / 1e9).ToString("0.##", CultureInfo.InvariantCulture) + " GB";
+
     /// <summary>The AI tool that started the program, from the signal's facts.</summary>
     internal static string AiTool(Dictionary<string, object?> signal)
     {

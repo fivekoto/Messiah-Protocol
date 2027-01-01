@@ -23,6 +23,7 @@ function applyWords() {
   document.querySelectorAll("[data-t-placeholder]").forEach(el => { el.placeholder = t(el.dataset.tPlaceholder); });
 }
 
+document.getElementById("ask-open").prepend(icon("sparkle")); document.getElementById("ask-open").addEventListener("click", () => openAsk());
 document.getElementById("find").addEventListener("submit", e => { e.preventDefault(); startSearch(document.getElementById("find-q").value); });
 // Ctrl+F or "/" jumps to the search box, as in most programs.
 document.addEventListener("keydown", e => {
@@ -824,6 +825,57 @@ function sentList(rows) {
 const AdviceHeads = ["Какво е", "Какво направи", "Нормално ли е", "Какво да направиш", "What it is", "What it did", "Is it normal", "What to do",
   "Важно", "За проверка", "Шум", "Important", "Worth a look", "Noise"];
 
+// A question in your own words. A model at home answers at once; for one on the internet you first see what goes out;
+// and for any other the question is copied together with the facts.
+async function openAsk(text, now) {
+  let hours = 24, cfg;
+  const box = el("div", { class: "detail ask-me" }, el("h2", { text: t("ask.title") }));
+  openDrawer(box);
+  try { cfg = await call("ai.settings"); } catch (e) { return fail(e); }
+  const question = el("textarea", { class: "ask", rows: 3, maxlength: 1000, placeholder: t("ask.hint"), "aria-label": t("ask.title") });
+  question.value = text || "";
+  const answer = el("div", { class: "answer", "aria-live": "polite" }), target = () => ({ ask: question.value.trim(), hours });
+  const need = () => { if (question.value.trim()) return true; question.focus(); return false; };
+  const bad = e => answer.replaceChildren(el("p", { class: "bad", text: e.message }), el("p", { class: "muted small", text: t("ask.orCopy") }));
+  const get = async (id, asked) => {
+    answer.replaceChildren(el("p", { class: "muted", text: t("ai.waiting") }));
+    answer.replaceChildren(...renderAdvice(await call("ai.ask", { id, question: asked })), el("p", { class: "muted small", text: t("ai.disclaimer") }));
+  };
+  const send = btn("primary", "sparkle", t("ai.send"), async () => {
+    if (!need() || send.disabled) return;
+    send.disabled = true;
+    const asked = question.value.trim();
+    answer.replaceChildren(el("p", { class: "muted", text: t("ai.gathering") }));
+    try {
+      const prep = await call("ai.prepare", target());
+      if (!prep.cloud) await get(prep.id, asked);
+      else {
+        const go = el("button", { class: "btn primary", text: t("ai.sendCloud"), onclick: () => { go.disabled = true; get(prep.id, asked).catch(bad); } });
+        answer.replaceChildren(el("p", { class: "muted small", text: t("ai.target", { target: prep.target }) }), el("details", { open: true }, el("summary", { text: t("ai.facts") }), el("pre", { class: "story", text: prep.facts })), go);
+      }
+    } catch (e) { bad(e); }
+    send.disabled = false;
+  });
+  const copy = btn(cfg.mode === "off" ? "primary" : "quiet", "sparkle", t("ai.copy"), async () => {
+    if (!need()) return;
+    try {
+      const c = await call("ai.forCopy", target());
+      await call("ai.copy", { text: c.intro + "\n\n" + c.question + "\n\n<facts>\n" + c.facts + "\n</facts>" });
+      toast(t("ai.copied"));
+      answer.replaceChildren(el("details", null, el("summary", { text: t("ai.copiedWhat") }), el("pre", { class: "story", text: c.facts })), el("p", { class: "muted small", text: t("ai.copyNote") }));
+    } catch (e) { fail(e); }
+  });
+  const time = el("div", { class: "chips" });
+  const times = () => time.replaceChildren(...[[24, "ask.day"], [168, "ask.week"]].map(([h, k]) => el("button", { class: "chip" + (hours === h ? " on" : ""), "aria-pressed": String(hours === h), text: t(k), onclick: () => { hours = h; times(); } })));
+  times();
+  question.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (cfg.mode === "off" ? copy : send).click(); } };
+  box.append(question, time, el("div", { class: "row wrap" }, ...[cfg.mode !== "off" && send, copy].filter(Boolean)),
+    el("p", { class: "muted small" }, cfg.mode === "off" ? t("ai.off") + " " : t("ask.who." + cfg.mode) + " ", el("button", { class: "live-link", text: t("ai.toSettings"), onclick: () => { closeDrawer(); show("settings", { tab: "advisor" }); } })),
+    el("div", { class: "examples" }, ["ask.e1", "ask.e2", "ask.e3"].map(k => el("button", { class: "live-link", text: t(k), onclick: () => { question.value = t(k); question.focus(); } }))), answer);
+  question.focus();
+  if (now && cfg.mode === "local") send.click();
+}
+
 async function openAdvisor(target, title) {
   const box = el("div", { class: "detail" }, el("div", { class: "tag ai", text: t("ai.title") }), el("h2", { text: title || "" }));
   openDrawer(box);
@@ -1233,7 +1285,7 @@ async function viewSettings(box, opts) {
     el("button", { class: "chip" + (x === tab ? " on" : ""), onclick: () => show("settings", { tab: x }) }, icon(pics[x]), t("settings." + x)))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
-  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body);
+  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body, opts.opened);
 }
 
 async function tabNotify(box) {
@@ -1460,34 +1512,13 @@ async function tabMeasures(box) {
       : null))));
 }
 
-async function tabAdvisor(box) {
+async function tabAdvisor(box, opened) {
   let cfg = await call("ai.settings");
   const again = () => show("settings", { tab: "advisor" });
   const save = async (change, msg) => {
     try { cfg = await call("ai.change", change); toast(msg || t("ai.saved")); again(); } catch (e) { fail(e); }
   };
-  // Your own AI program: one press, no files and no keys.
-  const programs = await call("ai.programs").catch(() => []), on = programs.filter(p => p.connected);
-  box.append(el("h3", { class: "sub", text: t("conn.title") }), el("p", { class: "help", text: t("conn.help") }));
-  if (!programs.length) box.append(el("p", { class: "muted", text: t("conn.none") }));
-  const press = (p, op) => async e => {
-    const b = e.currentTarget; b.disabled = true; if (op === "ai.connect") b.textContent = t("conn.busy");
-    try {
-      const r = await call(op, { id: p.id });
-      toast(op === "ai.disconnect" ? t("conn.off", { p: p.name }) : r.works ? t("conn.works", { p: p.name }) : t("conn.noAnswer"));
-      again();
-    } catch (x) { fail(x); again(); }
-  };
-  box.append(el("ul", { class: "rules connect" }, programs.map(p => el("li", null,
-    el("div", null, el("strong", { text: p.name }), el("span", { class: p.connected ? "ok-text" : "muted", text: t(p.connected ? "conn.yes" : "conn.no") })),
-    p.connected ? el("button", { class: "btn quiet", text: t("conn.stop"), onclick: press(p, "ai.disconnect") })
-      : el("button", { class: "btn primary", text: t("conn.start"), onclick: press(p, "ai.connect") })))));
-  if (on.length) box.append(el("div", { class: "notice" }, el("p", { text: t("conn.next", { p: on.map(p => p.name).join(", ") }) }),
-    el("p", null, el("strong", { text: "„" + t("conn.question") + "“" })),
-    el("button", { class: "btn", text: t("conn.copy"), onclick: async () => { await call("ai.copy", { text: t("conn.question") }); toast(t("mcp.copied")); } })));
-  box.append(el("p", { class: "muted small", text: t("conn.privacy") }));
-
-  box.append(el("h3", { class: "sub", text: t("conn.inside") }), el("p", { class: "help", text: t("ai.help") }));
+  box.append(el("p", { class: "help", text: t("ai.help") }), el("div", { class: "row" }, btn("", "sparkle", t("ask.title"), () => openAsk())));
   const mode = m => el("button", { class: "chip" + (cfg.mode === m ? " on" : ""), text: t("ai.mode." + m), onclick: () => save({ mode: m }) });
   box.append(el("div", { class: "row" }, mode("off"), mode("local"), mode("claude")));
 
@@ -1510,9 +1541,31 @@ async function tabAdvisor(box) {
         cfg.hasKey ? el("button", { class: "btn quiet", text: t("ai.forgetKey"), onclick: () => save({ forgetKey: true }) }) : null));
   }
 
+  // For those who want it: an AI program that asks Messiah by itself. One small menu, one button.
+  const programs = await call("ai.programs").catch(() => []), on = programs.filter(p => p.connected);
+  const more = el("details", { class: "help connect", open: !!opened }, el("summary", { text: t("conn.title") }), el("p", { class: "help", text: t("conn.help") }));
+  box.append(more);
+  if (!programs.length) more.append(el("p", { class: "muted", text: t("conn.none") }));
+  else {
+    const pick = el("select", { "aria-label": t("conn.title") }, programs.map(p => el("option", { value: p.id, text: p.name + (p.connected ? " ✓" : "") })));
+    pick.value = (programs.find(p => p.id === opened) || programs[0]).id;
+    const act = el("button"), state = el("p", { class: "muted small" });
+    const draw = () => { const p = programs.find(x => x.id === pick.value); act.className = "btn " + (p.connected ? "quiet" : "primary"); act.textContent = t(p.connected ? "conn.stop" : "conn.start"); state.textContent = t("conn.w." + p.id) + " · " + t(p.connected ? "conn.yes" : "conn.no"); };
+    act.onclick = async () => {
+      const p = programs.find(x => x.id === pick.value), op = p.connected ? "ai.disconnect" : "ai.connect";
+      act.disabled = pick.disabled = true; if (!p.connected) act.textContent = t("conn.busy");
+      try { const r = await call(op, { id: p.id }); toast(p.connected ? t("conn.off", { p: p.name }) : r.works ? t("conn.works", { p: p.name }) : t("conn.noAnswer")); } catch (x) { fail(x); }
+      show("settings", { tab: "advisor", opened: p.id });
+    };
+    pick.onchange = draw; draw();
+    more.append(el("div", { class: "row wrap" }, pick, act), state);
+  }
+  if (on.length) more.append(el("p", { class: "notice", text: t("conn.next", { p: on.map(p => p.name).join(", ") }) + " „" + t("conn.question") + "“" }));
+  more.append(el("p", { class: "muted small", text: t("conn.privacy") }));
+
   // Any other program, by hand.
   const hand = el("details", { class: "help" }, el("summary", { text: t("mcp.title") }), el("p", { class: "help", text: t("mcp.help") }));
-  box.append(hand);
+  more.append(hand);
   hand.append(el("ul", { class: "rules" }, el("li", null,
     el("div", null, el("strong", { text: t("mcp.on") }), el("span", { class: "muted", text: t("mcp.onNote") })),
     el("label", { class: "switch" }, el("input", { type: "checkbox", checked: cfg.mcpOn, onchange: e => save({ mcpOn: e.target.checked }) }), el("i")))));
@@ -1857,6 +1910,15 @@ const Check = {
     }
     await this.go("status, then signals", () => Promise.all([show("status"), show("signals")]));
     need("the start page came along", pages.length === 1 && !document.querySelector(".live-stage"));
+    // A question in your own words: typed, asked, answered; and the same one copied.
+    await this.go("ask", async () => {
+      await openAsk("Какво прави python.exe?");
+      need("the question is lost", document.querySelector(".ask-me textarea")?.value.includes("python.exe"));
+      document.querySelector(".ask-me .btn.quiet, .ask-me .btn.primary").click();
+      await new Promise(r => setTimeout(r, 400));
+      need("the question gives nothing", document.querySelector(".ask-me .answer").children.length > 0);
+    });
+    closeDrawer();
     for (const q of ["python", "github.com", ".env", "no-such-thing"]) await this.go("search " + q, () => show("search", { q }));
     for (const tab of ["notify", "rules", "guards", "normal", "measures", "advisor", "files", "update", "language", "about"]) {
       await this.go("settings " + tab, () => show("settings", { tab }));
@@ -1867,6 +1929,7 @@ const Check = {
         need("the names of the files read there are not shown", /paper\.pdf/.test(document.querySelector(".visit-names li")?.textContent));
       }
       if (tab === "notify") need("the three levels are not explained", document.querySelectorAll(".levels li").length === 3);
+      if (tab === "advisor") need("connecting is not one small menu", document.querySelectorAll(".connect select").length === 1 && !document.querySelector(".connect").open);
       if (tab === "files") need("no three steps to the key", document.querySelectorAll(".steps li").length === 3);
     }
     const holder = el("div"), check = checkFileButton("C:\\Test\\python.exe", holder);
@@ -2097,12 +2160,12 @@ const Demo = {
       "update.check": () => true, "update.install": () => true, "update.setCheck": () => true,
       "ai.settings": () => this._ai || (this._ai = { mode: "claude", localUrl: "", localModel: "", claudeModel: "claude-opus-5-5", hasKey: true, mcpOn: true, hasToken: true, mcpCommand: "C:\\Program Files\\Messiah\\Messiah.exe" }),
       "ai.change": () => Object.assign(this._ai, a),
-      "ai.programs": () => this._conn || (this._conn = [{ id: "claude-code", name: "Claude Code", connected: false }, { id: "codex", name: "Codex", connected: false }, { id: "lmstudio", name: "LM Studio", connected: false }]),
+      "ai.programs": () => this._conn || (this._conn = [{ id: "claude-code", name: "Claude Code", connected: false }, { id: "codex", name: "ChatGPT (Codex)", connected: false }, { id: "lmstudio", name: "LM Studio", connected: false }]),
       "ai.connect": () => { this._conn.find(p => p.id === a.id).connected = true; return { works: true }; },
       "ai.disconnect": () => { this._conn.find(p => p.id === a.id).connected = false; return true; },
       "ai.token": () => "demo-token", "ai.newToken": () => "demo-token-2", "ai.copy": () => true,
-      "ai.prepare": () => ({ id: "x", cloud: true, target: "Claude (claude-opus-5-5)", facts: JSON.stringify({ messiahSignal: { title: s[0].title, image: "C:\\Users\\<потребител>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe" }, rule: { name: "Изнасяне на данни" } }, null, 2) }),
-      "ai.forCopy": () => ({ intro: t("ai.title"), facts: "{ }" }),
+      "ai.prepare": () => a.ask ? { id: "x", cloud: true, target: "Claude", facts: JSON.stringify({ askedAboutPeriod: { sentMost: [{ program: "python.exe", sent: "2.5 MB" }] } }, null, 2) } : ({ id: "x", cloud: true, target: "Claude (claude-opus-5-5)", facts: JSON.stringify({ messiahSignal: { title: s[0].title, image: "C:\\Users\\<потребител>\\AppData\\Local\\Programs\\Python\\Python312\\python.exe" }, rule: { name: "Изнасяне на данни" } }, null, 2) }),
+      "ai.forCopy": () => ({ intro: t("ai.title"), facts: "{ }", question: a.ask || null }),
       "ai.ask": () => "Какво е\npython.exe е интерпретатор на Python, пуснат от Cursor.\n\nКакво направи\nПрочете 42 лични файла, сред тях .env с ключове, и изпрати 2,4 MB навън.\n\nНормално ли е\nНе изглежда нормално: синхронизиране не би трябвало да чете .env.\n\nКакво да направиш\nБлокирай интернета ѝ и виж историята. Смени ключовете от .env.",
     }[op];
     return new Promise((ok, bad) => setTimeout(() => r ? ok(r()) : bad(new Error(op)), 60));

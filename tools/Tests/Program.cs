@@ -1611,6 +1611,10 @@ try
         Check("AI asks: what was around a signal, without itself", (int)around["SameKindFromThisProgramIn30Days"]! == 3 && (int)around["TenMinutesAround"]!["Signals"]![0]!["Count"]! == 2);
         bool Refused(Action ask) { try { ask(); return false; } catch (ArgumentException) { return true; } }
         Check("AI asks: a wrong time or a whole year at once is refused", Refused(() => Know.Moment("yesterday-ish")) && Refused(() => Know.Period(store, DateTime.Now.AddDays(-300), DateTime.Now)));
+        var asked = Json(Know.Ask(store, new Config(), "Какво е пращала Tool.exe днес?", 24));
+        Check("your question: the program it names comes first, with readable sizes", (string?)asked["NamedInTheQuestion"]![0]!["Traffic"]![0]!["Sent"] == "500 B" && (string?)asked["NamedInTheQuestion"]![0]!["TalksTo"]![0]!["Owner"] == "Example Cloud" && (int)asked["NamedInTheQuestion"]![0]!["Signals"]![0]!["Times"]! == 3);
+        Check("your question: without a name it is about the whole period", Json(Know.Ask(store, new Config(), "Какво стана днес?", 24)) is { } whole && whole["NamedInTheQuestion"]!.AsArray().Count == 0 && (int)whole["Red"]! == 3 && (string?)whole["Signals"]![0]!["StartedByAiTool"] == "Some tool");
+        Check("sizes are written as people write them", Know.Size(950) == "950 B" && Know.Size(2_500_000) == "2.5 MB" && Know.Size(6_489_000_000) == "6.49 GB");
         var before = store.LastSignalId();
         Json(Know.Folders(store, new Config(), 7));
         Check("AI asks: asking changes nothing", store.LastSignalId() == before && store.Attention() == (3, 1));
