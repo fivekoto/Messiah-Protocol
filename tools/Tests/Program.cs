@@ -345,7 +345,9 @@ try
             e.TellAiAgain();
             Check("AI: and no longer when taken back", e.Work.Tool(other) == null);
             Check("AI: a browser, a script host or Windows itself cannot be marked", !new[] { @"C:\X\chrome.exe", @"C:\X\python.exe", Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\notepad.exe" }.Any(AiWork.MayBeTool));
-            Check("AI: no signals from counting", store.Signals(0, 0, 50, 0, true).All(s => (string)s["kind"]! == "ai-script"));
+            // "Online for the first time" is about the sends above, and comes from another thread: now or a little later.
+            var told = store.Signals(0, 0, 50, 0, true).Where(s => (string)s["kind"]! is not ("ai-script" or "first-net")).Select(s => $"{s["kind"]}: {s["title"]} {s["process"]} {s["what"]}").ToList();
+            Check("AI: no signals from counting" + string.Concat(told.Select(t => " | " + t)), told.Count == 0);
 
             var clock = System.Diagnostics.Stopwatch.StartNew();
             for (var i = 0; i < 200_000; i++) e.Work.Changed(other, there + @"\b.js");
@@ -1607,6 +1609,31 @@ try
         Check("asked, the danger at the end is found: red", count("command", Severity.Red) == 1 && e.Find(asked)!.CommandLine == late);
         e.Started(asked, 0, Posh, late[..1000], DateTime.Now, isNew: false);
         Check("a restarted event stream does not lose the whole line", e.Find(asked)!.CommandLine == late);
+    });
+    With((e, count) =>
+    {
+        var shell = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\System32\WindowsPowerShell\v1.0\powershell.exe";
+        // Our own harmless text in place of a real program's.
+        const string asks = "$s = Get-AuthenticodeSignature -LiteralPath $env:FILE_TO_CHECK\n$s.Status";
+        KnownCommands.Texts[KnownCommands.Print(asks)] = KnownCommands.ReadsSignature;
+        try
+        {
+            string Line(string text, string more = "") => $"{shell} -NoProfile -NonInteractive {more}-ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(text));
+            Check("a known command, also with other spaces and another variable", KnownCommands.Of(shell, Line(asks), asks.Replace("\n", "\r\n  ").Replace("FILE_TO_CHECK", "OTHER")) != null);
+            Check("one more word and it is not known", KnownCommands.Of(shell, Line(asks), asks + "; x") == null);
+            Check("known only from Windows' own PowerShell", KnownCommands.Of(@"C:\Temp\powershell.exe", Line(asks), asks) == null);
+            Check("known only when nothing else is on the line", KnownCommands.Of(shell, Line(asks, "-PSConsoleFile C:\\Temp\\a.psc1 "), asks) == null && KnownCommands.Of(shell, Line(asks).Replace("-NoProfile ", ""), asks) == null);
+            e.FullCommand = _ => "";
+            var ai = Start(e, 0, @"C:\Program Files\claude\claude.exe", "claude.exe");
+            Check("the AI tool is known", e.Find(ai)!.Ai != null);
+            Start(e, ai, shell, Line(asks));
+            Check("a known hidden command: one gray signal", count("hidden", Severity.Gray) == 1 && count("hidden", Severity.Yellow) == 0 && count("ai-script", Severity.Gray) == 0);
+            Start(e, ai, shell, Line("Write-Output 'something else'"));
+            Check("another one right after it is still yellow, once", count("hidden", Severity.Yellow) == 1 && count("ai-script", Severity.Gray) == 0);
+            Start(e, ai, shell, shell + " -NoProfile -Command Get-Date");
+            Check("an open command is told as before", count("ai-script", Severity.Gray) == 1);
+        }
+        finally { KnownCommands.Texts.Remove(KnownCommands.Print(asks)); }
     });
     Check("the real thing: this process's own command line", Native.CommandLine(Environment.ProcessId).Contains("Messiah.Tests"));
     With((e, count) =>

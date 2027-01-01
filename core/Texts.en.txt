@@ -329,8 +329,8 @@ The settings were reloaded.
 {0} ran a hidden dangerous command
 {0} изпълни скрита команда
 {0} ran a hidden command
-{0} пусна PowerShell с кодиран текст. Разчетен: {1}
-{0} started PowerShell with encoded text. Decoded: {1}
+{0} пусна PowerShell с кодиран текст.
+{0} started PowerShell with encoded text.
 Кодираният текст не се вижда в списъка с процеси. Така зловредните програми крият какво правят.
 Encoded text cannot be read in the list of processes. This is how malware hides what it does.
 Ако не си го пуснал ти, спри процеса и провери коя програма го е стартирала.
@@ -1870,3 +1870,11 @@ Whoever has this data tries the same e-mail and password at other sites and writ
 Leaked e-mail address
 Имейл, който си казал на Messiah да помни, се появи в нов теч.
 An address you asked Messiah to remember turned up in a new leak.
+{0} провери подписа на файл
+{0} checked the signature of a file
+{0} пусна скрита команда. Messiah я познава: тя само чете кой е подписал един файл. Не променя и не изпраща нищо.
+{0} ran a hidden command. Messiah knows it: it only reads who signed a file. It changes and sends nothing.
+Цялата команда:
+The whole command:
+Така програмите проверяват дали новата им версия е истинска, преди да я инсталират.
+This is how programs check that their new version is genuine before they install it.

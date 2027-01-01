@@ -261,12 +261,24 @@ internal sealed partial class EtwMonitor : IDisposable
             // Many programs (installers, editors, AI tools) hide ordinary commands this way, so show the text
             // and go red only when the hidden text itself is dangerous.
             var inner = Rules.DangerousCommand(hidden);
-            bus.Raise(new Signal
+            if (inner == null && KnownCommands.Of(p.Image, p.CommandLine, hidden) == KnownCommands.ReadsSignature)
+                bus.Raise(new Signal
+                {
+                    Kind = "hidden", Severity = Severity.Gray,
+                    Title = T($"{p.Ai?.Name ?? parent?.Name ?? p.Name} провери подписа на файл"),
+                    What = T($"{p.Chain()} пусна скрита команда. Messiah я познава: тя само чете кой е подписал един файл. Не променя и не изпраща нищо.") + "\n\n" +
+                           T("Цялата команда:") + "\n" + Rules.Cut(hidden.Trim(), 2500),
+                    Why = T("Така програмите проверяват дали новата им версия е истинска, преди да я инсталират."),
+                    Todo = T("Нищо."),
+                    Key = $"hidden|{parent?.KeyImage}|{KnownCommands.ReadsSignature}",
+                    Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+                });
+            else bus.Raise(new Signal
             {
                 Kind = inner != null ? "command" : "hidden", Severity = inner != null ? Severity.Red : Severity.Yellow, Learnable = inner == null,
-                Title = inner != null ? T($"{p.Name} изпълни скрита опасна команда") : T($"{p.Name} изпълни скрита команда"),
-                What = T($"{p.Chain()} пусна PowerShell с кодиран текст. Разчетен: {Rules.Cut(hidden.Trim(), 300)}") +
-                       (inner != null ? $" ({inner.Value.Text})." : ""),
+                Title = inner != null ? T($"{p.Name} изпълни скрита опасна команда") : T($"{(p.Ai != null && p.Ai != p ? p.Ai.Name : p.Name)} изпълни скрита команда"),
+                What = T($"{p.Chain()} пусна PowerShell с кодиран текст.") + (inner != null ? $" ({inner.Value.Text})" : "") + "\n\n" +
+                       T("Цялата команда:") + "\n" + Rules.Cut(hidden.Trim(), 2500),
                 Why = T("Кодираният текст не се вижда в списъка с процеси. Така зловредните програми крият какво правят."),
                 Todo = inner != null
                     ? Rules.Advice(inner.Value.Text).Todo
@@ -324,6 +336,8 @@ internal sealed partial class EtwMonitor : IDisposable
 
         if (interp && p.Ai != null && p.Ai != p)
         {
+            // A hidden command was already told, decoded: not a second time in letters nobody can read.
+            if (hidden == null || bus.CurrentConfig.IsOff("hidden"))
             bus.Raise(new Signal
             {
                 Kind = "ai-script", Severity = Severity.Gray,
