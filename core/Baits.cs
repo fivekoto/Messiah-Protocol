@@ -20,9 +20,9 @@ internal sealed class Baits : IDisposable
     }
 
     /// <summary>Windows tells the guard about an opened file up to a second later.</summary>
-    internal static readonly TimeSpan Longest = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan Longest = TimeSpan.FromSeconds(2);
     private readonly Dictionary<string, Held> held = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, long> let = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> wanted = new(StringComparer.OrdinalIgnoreCase);
     private bool gone;
 
     /// <summary>Holds these files and lets go of the others. Cheap to call again and again.</summary>
@@ -31,11 +31,32 @@ internal sealed class Baits : IDisposable
         var want = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
         lock (held)
         {
+            wanted = want;
             foreach (var old in held.Keys.Where(k => !want.Contains(k)).ToList())
                 LetGo(old);
             foreach (var path in want)
-                if (!gone && !held.ContainsKey(path) && Environment.TickCount64 - let.GetValueOrDefault(path, -5000) >= 5000)
-                    Take(path);
+                Take(path);
+        }
+    }
+
+    internal bool Holds(string path)
+    {
+        lock (held)
+            return held.ContainsKey(path);
+    }
+
+    /// <summary>An antivirus or the search opens the file too. It must not stay unheld until the next round.</summary>
+    private async Task TakeAgain(string path)
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            await Task.Delay(1000);
+            lock (held)
+            {
+                if (gone || !wanted.Contains(path) || held.ContainsKey(path))
+                    return;
+                Take(path);
+            }
         }
     }
 
@@ -49,6 +70,8 @@ internal sealed class Baits : IDisposable
 
     private void Take(string path)
     {
+        if (gone || held.ContainsKey(path))
+            return;
         const uint read = 0x80000000, everyone = 7, existing = 3, overlapped = 0x40000000, batchOplock = 0x90008;
         var file = CreateFile(path, read, everyone, 0, existing, overlapped, 0);
         if (file.IsInvalid)
@@ -71,7 +94,16 @@ internal sealed class Baits : IDisposable
             h.Decided.Wait(Longest);
             lock (held)
                 if (held.TryGetValue(path, out var now) && now == h)
-                    LetGo(path);
+                {
+                    // All of the folder together: renaming it waits for each of them, and would never get them all
+                    // free if they were held again one by one.
+                    var folder = Path.GetDirectoryName(path);
+                    foreach (var near in held.Keys.Where(k => Path.GetDirectoryName(k) == folder).ToList())
+                    {
+                        LetGo(near);
+                        _ = TakeAgain(near);
+                    }
+                }
         }, null, -1, executeOnlyOnce: true);
     }
 
@@ -79,7 +111,6 @@ internal sealed class Baits : IDisposable
     {
         if (!held.Remove(path, out var h))
             return;
-        let[path] = Environment.TickCount64;
         h.Wait?.Unregister(null);
         Free(h);
     }

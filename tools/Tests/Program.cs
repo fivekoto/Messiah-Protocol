@@ -728,18 +728,26 @@ try
         var waited = !reading.IsCompleted;
         lockGuard.Baits.Decided(bait);
         Check("bait: whoever opens it waits for the guard, and goes on after", waited && reading.Wait(2000));
+        for (var i = 0; i < 40 && !lockGuard.Baits.Holds(bait); i++) Thread.Sleep(100);
+        reading = Task.Run(() => { File.ReadAllText(bait); return 0L; });
+        Thread.Sleep(500);
+        waited = !reading.IsCompleted;
+        lockGuard.Baits.Decided(bait);
+        Check("bait: the next one waits too, a second or two later", waited && reading.Wait(2000));
         lockGuard.Baits.Dispose();
         lockGuard = new Guard(() => cfg);
         lockGuard.HoldBait();
         baitClock.Restart();
         reading = Task.Run(() => { File.ReadAllText(bait); return baitClock.ElapsedMilliseconds; });
-        Check("bait: without a decision, never longer than a few seconds", reading.Wait(6000) && reading.Result is > 2000 and < 5000);
+        Check("bait: without a decision, never longer than a few seconds", reading.Wait(6000) && reading.Result is > 1000 and < 4000);
         lockGuard.Baits.Dispose();
         lockGuard = new Guard(() => cfg);
         lockGuard.HoldBait();
-        Directory.Move(box, box + "2");
+        baitClock.Restart();
+        while (Directory.Exists(box) && baitClock.ElapsedMilliseconds < 8000)
+            try { Directory.Move(box, box + "2"); } catch (IOException) { Thread.Sleep(100); }
         Directory.Delete(box + "2", true);
-        Check("bait: the folder can still be renamed and deleted", !Directory.Exists(box + "2"));
+        Check("bait: the folder can still be renamed and deleted", !Directory.Exists(box) && !Directory.Exists(box + "2") && baitClock.ElapsedMilliseconds < 6000);
         lockGuard.Baits.Dispose();
     }
 

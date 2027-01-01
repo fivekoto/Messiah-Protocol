@@ -43,6 +43,10 @@ internal static class LockProbe
             guard.PlantBait();
             guard.HoldBait();
             Thread.Sleep(4000);
+            // A new file is looked at by the antivirus first: wait until the bait is held again.
+            var bait = Path.Combine(box, Guard.BaitNames[0]);
+            for (var i = 0; i < 100 && !guard.Baits.Holds(bait); i++) Thread.Sleep(100);
+            Check("bait: held", guard.Baits.Holds(bait));
 
             var one = Reader("guarded");
             Check("bait: the program started", one.Contains("start"));
