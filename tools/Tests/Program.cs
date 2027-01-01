@@ -168,6 +168,11 @@ int Start(EtwMonitor e, int parent, string image, string command = "x")
     return pid;
 }
 
+if (Paths.IsElevated()) // an administrator is let in everywhere, so these checks would prove nothing
+{
+    Console.WriteLine("Run the checks without administrator rights: tools\\Tests\\Run-Ordinary.ps1");
+    return 2;
+}
 try
 {
     Console.SetOut(TextWriter.Null); // the made-up signals are not news

@@ -68,7 +68,9 @@ jobs:
       - name: Check the guard's decisions
         shell: pwsh
         run: |
-          dotnet run --project tools\Tests
+          dotnet build tools\Tests
+          if ($LASTEXITCODE -ne 0) { throw 'The checks were not built.' }
+          & .\tools\Tests\Run-Ordinary.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed.' }
 
       - name: Check every page of the window against the built guard

@@ -16,4 +16,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Check the guard's decisions
-        run: dotnet run --project tools/Tests
+        shell: powershell
+        run: |
+          dotnet build tools/Tests
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/Tests/Run-Ordinary.ps1
