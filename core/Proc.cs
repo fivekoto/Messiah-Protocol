@@ -27,6 +27,10 @@ internal sealed class Proc
     /// <summary>The folder it works in, asked once when first needed.</summary>
     public string Folder { get => folder ??= Native.WorkingFolder(Pid); set => folder = value; }
 
+    private string? project;
+    /// <summary>The project it works in, "" when its folder is none. Two jobs of one AI tool are told apart by it.</summary>
+    public string Project => project ??= Folder is { Length: > 3 } f ? Projects.RootOf(Path.Combine(f.TrimEnd('\\'), "x"), Array.Empty<string>(), new()) ?? "" : "";
+
     public readonly HashSet<string> Personal = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<string, string> Secrets = new(StringComparer.OrdinalIgnoreCase);
     public readonly HashSet<string> Created = new(StringComparer.OrdinalIgnoreCase);
@@ -289,6 +293,7 @@ internal sealed class Proc
         ["команда"] = Rules.Cut(CommandLine, 400),
         ["пуснат от"] = Parent?.Chain() ?? T("(непознат)"),
         ["ИИ инструмент"] = Ai?.Name ?? "",
+        ["работи в"] = Ai?.Project ?? "",
     };
 
     public string Story(string why)

@@ -173,12 +173,14 @@ internal static class Know
         : bytes < 1_000_000_000 ? (bytes / 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " MB" : (bytes / 1e9).ToString("0.##", CultureInfo.InvariantCulture) + " GB";
 
     /// <summary>The AI tool that started the program, from the signal's facts.</summary>
-    internal static string AiTool(Dictionary<string, object?> signal)
+    internal static string AiTool(Dictionary<string, object?> signal) => Fact(signal, "ИИ инструмент");
+
+    internal static string Fact(Dictionary<string, object?> signal, string name)
     {
         try
         {
             using var doc = JsonDocument.Parse(signal.GetValueOrDefault("facts") is string { Length: > 0 } f ? f : "{}");
-            return doc.RootElement.TryGetProperty("ИИ инструмент", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            return doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         }
         catch (JsonException) { return ""; }
     }

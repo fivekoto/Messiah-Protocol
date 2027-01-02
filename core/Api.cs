@@ -42,6 +42,7 @@ internal sealed class Api
         this.bus = bus;
         this.etw = etw;
         this.watchers = watchers;
+        var jobs = new Jobs(store);
         etw.Idle = () => DateTime.Now - idleAt < TimeSpan.FromMinutes(2) ? idle + (DateTime.Now - idleAt) : null;
         ops = new()
         {
@@ -51,7 +52,7 @@ internal sealed class Api
                 var found = store.Signals(Long(a, "before"), Long(a, "after"), (int)Long(a, "limit", 100), (int)Long(a, "min"), Bool(a, "learned"), Opt(a, "until"));
                 foreach (var s in found)
                     s["popup"] = Notify.When(core.Config, s["kind"] as string ?? "", (long)s["severity"]!);
-                return Shown(found);
+                return Shown(jobs.Mark(found));
             },
             ["search"] = a =>
             {
@@ -66,7 +67,14 @@ internal sealed class Api
             },
             ["signal"] = a => Shown(store.SignalById(Long(a, "id"))),
             ["report"] = a => Report.Build(store, (int)Long(a, "hours", 12)),
-            ["ack"] = a => { store.Ack(Long(a, "id")); return true; },
+            ["ack"] = a =>
+            {
+                if (a["ids"] is JsonArray ids)
+                    store.AckAll(ids.Select(i => i!.GetValue<long>()));
+                else
+                    store.Ack(Long(a, "id"));
+                return true;
+            },
             ["normal"] = a => store.MarkSignalNormal(Long(a, "id")),
             ["normalList"] = _ => store.NormalList(),
             ["unnormal"] = a =>

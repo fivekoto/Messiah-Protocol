@@ -81,6 +81,13 @@ internal static class UiCheck
             S("first-net", Severity.Gray, T($"{N("curl.exe")} излезе в интернет за първи път"), "curl.exe", 3000),
         })
             core.Bus.Raise(s);
+        // One AI job: a key and a big deletion are worth a look, the same key read again is not.
+        foreach (var (kind, key, ago) in new[] { ("secret", "a.exe|SSH", 15), ("secret", "b.exe|SSH", 14), ("secret", "c.exe|SSH", 13), ("mass-change", "a.exe", 12), ("secret", "d.exe|SSH", 11), ("secret", "e.exe|SSH", 10) })
+            core.Bus.Raise(new()
+            {
+                Time = DateTime.Now.AddMinutes(-ago), Kind = kind, Severity = Severity.Red, Title = T($"{N("python.exe")} отвори {N("id_rsa")}"), What = T($"{N("python.exe")} отвори {N("id_rsa")}"), Why = "", Todo = T("Нищо, ако я познаваш."),
+                Key = kind + "|" + key, Pid = 1, Process = "a.exe", Image = @"C:\Test\a.exe", Facts = new(facts) { ["работи в"] = @"C:\Test\game" },
+            });
         core.Store.SetState("usbDevices", "{\"WPD|USB\\\\A\":{\"Name\":\"Phone\",\"Kind\":\"phone\",\"First\":\"2026-12-01T10:00:00\",\"Last\":\"2026-12-20T10:00:00\",\"Left\":\"2026-12-20T11:00:00\"}}");
         for (var ago = 0; ago < 60; ago += 3)
             core.Store.AddTraffic(DateTime.Today.AddDays(-ago), new[]

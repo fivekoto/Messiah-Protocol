@@ -518,6 +518,10 @@ internal sealed class Store : IDisposable
     public List<Dictionary<string, object?>> SignalsSince(DateTime since) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $t ORDER BY id LIMIT 5000", ("$t", since.ToString("O")));
 
+    /// <summary>Yellow and red signals of these kinds after one, the oldest first.</summary>
+    public List<Dictionary<string, object?>> SignalsOfKinds(IEnumerable<string> kinds, long after) =>
+        Rows($"SELECT id, kind, key, what, facts FROM signals WHERE id > $a AND severity > 0 AND learned = 0 AND kind IN ({string.Join(",", kinds.Select(k => $"'{k}'"))}) ORDER BY id", ("$a", after));
+
     /// <summary>
     /// Everything stored that mentions a program, an address, a site or a file: signals (with learned ones), stories of
     /// finished processes, measures and what you marked normal. Case is ignored for Latin letters (SQLite LIKE).

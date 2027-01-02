@@ -399,20 +399,83 @@ async function viewSignals(box, opts) {
   if (o.open) { const id = o.open; delete o.open; openSignal(id); }
 }
 
-// days: pass an object to get a heading whenever the day changes ({ last } carries over between pages).
+// Jobs opened in the list stay open when it is drawn again: known by any of their signals, since a job goes on.
+const openJobs = new Set();
+
+/// The signals of one AI job in one frame: how many they are, what is worth a look (always in sight), and the rest when opened.
+class JobRow {
+  constructor(line) {
+    this.all = []; this.line = line;
+    this.head = el("button", { class: "job-head", onclick: () => this.toggle() });
+    this.look = el("ul"); this.rest = el("ul", { class: "job-rest" });
+    this.el = el("li", { class: "job" }, this.head, this.look, this.rest);
+  }
+  // A pause of half an hour ends a job; so does midnight.
+  static fits(j, s) { const a = new Date(j.all[j.all.length - 1].ts), b = new Date(s.ts); return a - b < 1800000 && a.toDateString() === b.toDateString(); }
+  add(s) { this.all.push(s); }
+  /// The same thing again and again is one line with a number; opened, every signal is there.
+  worth() {
+    const same = new Map();
+    for (const s of this.all) if (s.look) { const k = s.kind + "|" + s.title, had = same.get(k); had ? had.n++ : same.set(k, { s, n: 1 }); }
+    return [...same.values()];
+  }
+  draw() {
+    const open = this.open, j = this.all[0].job, count = v => this.all.filter(s => s.severity === v && !s.learned).length, worth = this.worth();
+    const parts = [[2, "red"], [1, "yellow"], [0, "gray"]].map(([v, c]) => [count(v), c]).filter(([n]) => n).map(([n, c]) => el("span", { class: "job-n " + c, text: t("jobs." + c, { n }) }));
+    this.head.replaceChildren(el("span", { class: "kind" }, icon("sparkle")),
+      el("span", { class: "r-body" }, el("span", { class: "s-title", text: j.project ? t("jobs.title", { name: j.name, project: j.project }) : j.name }),
+        el("span", { class: "job-sum" }, el("span", { text: t("jobs.count", { n: this.all.length }) }), parts, el("span", { class: worth.length ? "job-look" : "muted", text: worth.length ? t(worth.length === 1 ? "jobs.look.one" : "jobs.look", { n: worth.length }) : t("jobs.calm") }))),
+      el("time", { text: hm(this.all[this.all.length - 1].ts) + " – " + hm(this.all[0].ts) }), el("span", { class: "job-more", text: t(open ? "jobs.close" : "jobs.open") }));
+    this.head.setAttribute("aria-expanded", open);
+    this.el.classList.toggle("open", open);
+    this.el.classList.toggle("unread", this.all.some(s => !s.acked));
+    this.look.replaceChildren(...(open ? [] : worth.map(w => this.line(w.s, [w.s.look === "first" && t("jobs.first"), w.n > 1 && "×" + w.n].filter(Boolean).join(" · ")))));
+    this.rest.replaceChildren(...(open ? this.all.map(s => this.line(s, s.look === "first" ? t("jobs.first") : "")) : []));
+  }
+  get open() { return this.all.some(s => openJobs.has(s.id)); }
+  async toggle() {
+    const open = !this.open;
+    if (open) openJobs.add(this.all[0].id); else this.all.forEach(s => openJobs.delete(s.id));
+    this.draw();
+    // Opened is seen, except what is worth a look: that is seen when it is opened itself.
+    const ids = this.all.filter(s => !s.acked && !s.look).map(s => s.id);
+    if (open && ids.length) { await call("ack", { ids }); this.all.forEach(s => { if (ids.includes(s.id)) s.acked = 1; }); }
+  }
+}
+
+// days: pass an object to get a heading whenever the day changes ({ last } carries over between pages, and so do the AI jobs).
 function signalList(rows, days) {
-  const items = [];
+  const items = [], ctx = days || {}, jobs = ctx.jobs = ctx.jobs || new Map(), touched = new Set();
+  const line = (s, note) => el("li", null, el("button", { class: "signal " + sevClass(s) + (s.acked || s.learned ? "" : " unread"), onclick: () => openSignal(s.id) },
+    el("span", { class: "kind" }, kindIcon(s.kind)),
+    el("span", { class: "s-title" }, s.title, note && el("span", { class: "job-note", text: note })),
+    el("span", { class: "s-proc", text: s.process || "" }),
+    el("time", { text: days ? hm(s.ts) : when(s.ts) })));
+  // Which signals go together is known first: a job of one or two is no row of its own.
+  const of = new Map();
   for (const s of rows) {
+    if (!s.job || s.learned) continue;
+    let j = jobs.get(s.job.key);
+    if (!j || !JobRow.fits(j, s)) jobs.set(s.job.key, j = new JobRow(line));
+    j.add(s); of.set(s, j);
+  }
+  for (const s of rows) {
+    const j = of.get(s);
+    if (j && (j.placed || j.all.length > 2)) {
+      touched.add(j);
+      if (j.placed) continue;
+      j.placed = true;
+      if (days) { const d = new Date(s.ts).toDateString(); if (d !== days.last) { days.last = d; items.push(el("li", { class: "day-head", text: dayTitle(s.ts) })); } }
+      items.push(j.el);
+      continue;
+    }
     if (days) {
       const d = new Date(s.ts).toDateString();
       if (d !== days.last) { days.last = d; items.push(el("li", { class: "day-head", text: dayTitle(s.ts) })); }
     }
-    items.push(el("li", null, el("button", { class: "signal " + sevClass(s) + (s.acked || s.learned ? "" : " unread"), onclick: () => openSignal(s.id) },
-      el("span", { class: "kind" }, kindIcon(s.kind)),
-      el("span", { class: "s-title", text: s.title }),
-      el("span", { class: "s-proc", text: s.process || "" }),
-      el("time", { text: days ? hm(s.ts) : when(s.ts) }))));
+    items.push(line(s));
   }
+  touched.forEach(j => j.draw());
   return el("ul", { class: "signals" + (days ? " by-day" : "") }, items);
 }
 
@@ -1945,6 +2008,17 @@ const Check = {
     }
     for (const h of [24, 168]) await this.go("report " + h, () => { document.querySelectorAll(".report-head .chip")[h === 24 ? 1 : 2]?.click(); });
     for (const f of ["important", "all", "red"]) await this.go("signals " + f, () => show("signals", { filter: f, learned: true }));
+    await this.go("signals of an AI job", () => show("signals", { filter: "important", learned: false }));
+    const job = document.querySelector("#view .job");
+    const midnight = new Date().getHours() === 0 && new Date().getMinutes() < 30; // the day ends a job: the samples are in two
+    if (!midnight) need("the AI job in one row", job && !job.classList.contains("open") && job.querySelectorAll(".signal").length === 2);
+    if (job && !midnight) {
+      await this.go("open an AI job", () => job.querySelector(".job-head").click());
+      need("every signal of the AI job", job.querySelectorAll(".signal").length === 6);
+      const rows = await call("signals", { limit: 60, min: 1 });
+      need("opened is seen", rows.filter(s => s.job && s.job.project).every(s => s.look || s.acked));
+      await this.go("close an AI job", () => job.querySelector(".job-head").click());
+    }
     await this.go("signals day", () => show("signals", { filter: "all", day: isoDay(new Date()) }));
     await this.go("signals no day", () => show("signals", { day: "" }));
     const first = (await call("signals", { limit: 1, learned: true }))[0];
@@ -2109,6 +2183,12 @@ const Demo = {
         title: "python.exe изнася данни", what: "python.exe отвори 42 твои файла и след това изпрати 2.4 MB в интернет. Пуснат е от ИИ инструмента Cursor.exe.\n\nВнимание, сред тях има: файл с ключове (.env).\n\nПо размер всеки от тези файлове може да е изпратен цял.\n\nФайлове:\n• <Документи>\\Проекти\\.env – 1 KB\n• <Документи>\\договор.pdf – 310 KB\n• и още 40\n\nИзпратено най-много към:\n• 185.199.110.4:443 – 2.4 MB\n\nКой го е пуснал: Cursor.exe → python.exe",
         why: "Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън.", todo: "Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.",
         facts: JSON.stringify({ "процес": "python.exe (9120)", "път": "C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe", "команда": "python helper.py --sync", "пуснат от": "explorer.exe → Cursor.exe", "ИИ инструмент": "Cursor.exe" }), key: "leak|C:\\Users\\Ivan\\AppData\\Local\\Programs\\Python\\Python312\\python.exe › helper.py|Red|now|C:\\Users\\Ivan\\Documents\\*|C:\\Users\\Ivan\\Documents\\Проекти" },
+      ...[["secret", 2, "tests.exe", ["tests.exe отвори файл с ключове (.env)", "tests.exe opened a file with keys (.env)"]], ["leak", 2, "claude.exe", ["Claude Code (claude.exe) изнася данни", "Claude Code (claude.exe) is sending data out"]],
+        ["mass-change", 2, "rm.exe", ["rm.exe изтри много файлове от проекта „game“", "rm.exe deleted many files from the project “game”"], "kind"], ["replaced", 1, "tests.exe", ["tests.exe е сменена", "tests.exe was replaced"]],
+        ["secret", 2, "node.exe", ["node.exe отвори ключ за npm", "node.exe opened a key for npm"], "first"], ["leak", 2, "claude.exe", ["Claude Code (claude.exe) изнася данни", "Claude Code (claude.exe) is sending data out"]],
+        ["mass-change", 2, "rm.exe", ["rm.exe изтри много файлове от проекта „game“", "rm.exe deleted many files from the project “game”"], "kind"]].map(([kind, severity, process, title, look], i) => ({
+          id: 11.9 - i / 10, ts: this.ago(9 + i * 4), kind, severity, learned: 0, acked: 0, pid: 500 + i, process, image: "C:\\Work\\game\\" + process, title: title[lang === "bg" ? 0 : 1], what: title[lang === "bg" ? 0 : 1] + ".", why: "", todo: "",
+          facts: "{}", key: kind + "|" + i, look: look || null, job: { key: "claude.exe|c:\\work\\game", name: "Claude Code", project: "game" } })),
       { id: 11, ts: this.ago(40), kind: "autorun", severity: 1, learned: 0, acked: 0, pid: 0, process: "", image: "",
         title: "Нов запис за старт с Windows", what: "В регистъра (Run): \"C:\\Program Files\\Zoom\\bin\\Zoom.exe\" --autostart", why: "Програмите, които тръгват сами с Windows, работят всеки път, без да ги пускаш. Така се закрепват и зловредните.",
         todo: "Ако току-що си инсталирал програма, това е нормално. Ако не — провери какво е.", facts: "{}", key: "autorun|run|…" },
@@ -2143,7 +2223,7 @@ const Demo = {
         { level: "check", verdict: "Камера или микрофон. Ако не си ги ползвал ти по това време, провери.", kind: "camera", process: "", count: 1, severity: 1, id: 9004, first: "2026-12-16T02:53:19", last: "2026-12-16T02:53:19", title: "Claude използва микрофона" },
         { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "ai-script", process: "claude.exe", count: 14, severity: 0, id: 9005, first: "2026-12-16T03:02:58", last: "2026-12-16T10:12:50", title: "claude.exe пусна powershell.exe" },
         { level: "noise", verdict: "Записано тихо: обичайна работа на компютъра.", kind: "first-net", process: "steamwebhelper.exe", count: 3, severity: 1, id: 9006, first: "2026-12-16T07:02:25", last: "2026-12-16T09:07:04", title: "steamwebhelper.exe излезе в интернет за първи път" }] }),
-      ack: () => { s.forEach(x => { if (!a.id || x.id === a.id) x.acked = 1; }); return true; },
+      ack: () => { s.forEach(x => { if (a.ids ? a.ids.includes(x.id) : !a.id || x.id === a.id) x.acked = 1; }); return true; },
       normal: () => "ok", kill: () => true, block: () => 1, unblock: () => true, setRule: () => true, setNotify: a => { this.mode = a.value; return true; }, setNotifyRule: () => true, addGuard: () => true, removeGuard: () => true, setGuardKill: () => true, unnormal: () => true,
       load: () => {
         const P = (name, percent, more) => ({ key: name.toLowerCase(), name, image: "C:\\Program Files\\" + name.split(".")[0] + "\\" + name, service: null, says: null, percent, seconds: percent * 9000, unknown: false, pid: 100, ...more });

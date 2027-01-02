@@ -73,6 +73,8 @@ if (args is ["--load", var runner, var modelFile])
 }
 if (args is ["--know", var copy, ..])
     return args.Contains("--ask") ? KnowProbe.Ask(copy, args[2], args[3], args.Skip(5).ToArray()) : KnowProbe.Run(copy, args.Length > 2 ? args[2] : "brave.exe");
+if (args is ["--jobs", var jobsCopy]) // what the signals list makes of a copy of a real database
+    return JobTests.Look(jobsCopy);
 if (args.Contains("--load-look"))
     return LoadTests.Look();
 if (args.Contains("--no-memory"))
@@ -1638,6 +1640,7 @@ try
     ChatTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
     ModelTests.Run((name, ok) => Check(name, ok)).GetAwaiter().GetResult();
     DataIsClosed();
+    JobTests.Run(Check, temp);
     // What the advisor may ask the guard.
     using (var store = new Store(Path.Combine(temp, "know.db")))
     {
