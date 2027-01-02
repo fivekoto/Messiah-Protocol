@@ -59,6 +59,21 @@ internal sealed class Proc
     public readonly Dictionary<string, long> SentAfterTo = new();
     /// <summary>Who sent it: program name → bytes. The one a signal names is often only the one that started them.</summary>
     public readonly Dictionary<string, long> SentAfterBy = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>When it sent, during the open incident, itself and the ended ones it started. For the replay.</summary>
+    public Dictionary<string, Sends>? SentWhen;
+
+    public void SentAt(string by, DateTime at, long bytes)
+    {
+        SentWhen ??= new(StringComparer.OrdinalIgnoreCase);
+        if (!SentWhen.TryGetValue(by, out var sends))
+        {
+            if (SentWhen.Count >= 20)
+                return;
+            SentWhen[by] = sends = new Sends();
+        }
+        sends.Add(at, bytes);
+    }
+
     /// <summary>The files of the open incident this process read itself (or a child that is forgotten).</summary>
     public readonly Dictionary<string, Opened> Fresh = new(StringComparer.OrdinalIgnoreCase);
 
@@ -177,20 +192,27 @@ internal sealed class Proc
                         parent.Contents.TryAdd(path, false);
                     parent.Remember(path, opened);
                 }
+            if (!parent.IsRoot && parent.TreeRead > 0 && p.SentWhen != null)
+                foreach (var (by, sends) in p.SentWhen)
+                    foreach (var (at, bytes) in sends.Parts)
+                        parent.SentAt(by, at, bytes);
             if (!parent.IsRoot && parent.Carried.Count < 20)
                 parent.Carried.UnionWith(p.Carried);
         }
     }
 
     /// <summary>What kind of secret a file is (null for a personal file) and the program that opened it.</summary>
-    internal readonly record struct Opened(string? Secret, string By, long? Size = null);
+    internal readonly record struct Opened(string? Secret, string By, DateTime At, long? Size = null);
 
     // The size is taken at once: a temporary file may be gone when the signal is written.
     public void Remember(string path, string? secret) =>
-        Remember(path, new Opened(secret, Name, Fresh.Count < LeakText.Measured || secret != null ? LeakText.SizeOf(path) : null));
+        Remember(path, new Opened(secret, Name, DateTime.Now, Fresh.Count < LeakText.Measured || secret != null ? LeakText.SizeOf(path) : null));
 
     internal void Remember(string path, Opened opened)
     {
+        // Opened again: the first time is the one that counts.
+        if (Fresh.TryGetValue(path, out var had) && had.At < opened.At)
+            opened = opened with { At = had.At };
         if (Fresh.Count < 5000 || opened.Secret != null)
             Fresh[path] = opened;
     }
@@ -242,6 +264,7 @@ internal sealed class Proc
             t.Carried.Clear();
             t.SentAfterTo.Clear();
             t.SentAfterBy.Clear();
+            t.SentWhen = null;
             t.Fresh.Clear();
             t.Contents.Clear();
         }

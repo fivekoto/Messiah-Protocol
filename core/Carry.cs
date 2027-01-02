@@ -68,7 +68,7 @@ internal sealed partial class EtwMonitor
             // The same name alone is not a copy (index.js, readme.txt): the size must be the same too.
             if (SizeOf(path) is { } a && SizeOf(original) is { } b && a != b)
                 return;
-            Carry(p, m.Maker, new[] { KeyValuePair.Create(original, new Proc.Opened(Rules.Secret(original, ""), m.Maker.Name)) },
+            Carry(p, m.Maker, new[] { KeyValuePair.Create(original, new Proc.Opened(Rules.Secret(original, ""), m.Maker.Name, DateTime.Now)) },
                 T($"{m.Maker.Name} направи копие: {People.Short(path)}"));
         }
         else

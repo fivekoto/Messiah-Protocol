@@ -12,26 +12,50 @@ look. You decide what happens next.
    quietly. Red signals are shown from the first minute.
 3. **Use your computer as usual.** There is nothing you have to set up.
 
-## The start page
+## Two looks
 
-<img src="images/status.png" alt="The start page: the shield, the programs around it, the newest red signal and what happened today" width="100%">
+The first time you open Messiah it asks which one suits you. Both show the same signals and settings, and you can switch at any
+time with the **Look** button.
 
-The shield is your computer. Around it are the programs that are busiest now.
+- **Picture**: everything is in one place. You press things and go into them.
+- **Menu**: every page has its place on the left.
+
+If you already had Messiah before the two looks came, you stay on **Menu** until you choose otherwise.
+
+## Picture
+
+<img src="images/status.png" alt="Picture: your things in the middle of a table, the programs around them, the newest red signal and the line of time" width="100%">
+
+In the middle are the shield and your things: passwords, personal files, guarded folders. Around them are the programs that are
+busiest now. Beyond the edge of the table is the internet.
 
 | You see | It means |
 |---|---|
 | Blue dots | data coming from the internet |
 | Orange dots | data going to the internet |
 | Green dots | the program is reading your files |
-| A **red, pulsing** program with a number | red signals you have not looked at; look now |
+| A white arc with a percentage | how much of the processor the program uses |
+| A **red** program with a number | red signals you have not looked at; look now |
 | A **yellow** program with a number | yellow signals; look when you have time |
 | A red cross on a broken line | you blocked this program's internet |
 
-- **Point at a program** for a short summary. **Click it** for everything about it; its signals then count as seen.
-- **What happened today** lists the day's signals by program. Click a line to open it.
-- **Click an hour** below the list to see what happened then.
+- **Point at a program** for a short summary. **Press it** to go into it: what it opened, who it talks to, how much it sends. Its
+  signals then count as seen. **Back** or Escape takes you out.
+- **Press the shield** to see who touched your things, today or in the last eight days.
+- **The line of time** is under the picture. Pull it back to see who was at work at that moment. The dots on it are signals.
+  **Now** brings you back.
+- **The buttons at the top of the picture** lead to the programs as a list, AI tools, the internet, your network, Windows and the
+  load of the processor.
+- **Search** (Ctrl+K) finds a program, a company, a device, a setting or a signal.
 
-Dots show that data moves, not how much. The exact amounts are in **Traffic**.
+Dots show that data moves, not how much. Press a program for the exact amounts.
+
+## Menu
+
+<img src="images/menu.png" alt="Menu: the pages on the left, the start page with the newest red signal and what happened today" width="100%">
+
+**Status** is the start page. The colours and dots mean the same as above. **What happened today** lists the day's signals by
+program: press a line to open it, or an hour below the list to see what happened then.
 
 ## You got a signal
 
@@ -47,7 +71,7 @@ Ask yourself: **do I know this program, and was I doing this just now?**
 | Your answer | What to do |
 |---|---|
 | Yes, that was me | Nothing. Close the signal. |
-| I know it, but why did it do this? | Press **See its history**. |
+| I know it, but why did it do this? | Press **See its history**, or **Show it again** to see it step by step. |
 | I do not know it, and it sends data out | Press **Block its internet**, then **Stop**. Unsaved work in that program is lost. |
 | I am not sure | **Block its internet**. You can give it back in **Settings → Measures**. |
 
@@ -86,6 +110,8 @@ that is off is not watched at all.
 
 ## The other pages
 
+In Menu they are on the left. In Picture use the buttons at the top, or the search.
+
 - **Programs and connections**: what each program sent and touched in the last half hour.
 - **AI tools**: what each AI tool read, changed, deleted and sent, for up to a month. If one is missing, press **This is an AI tool** in the panel of the program.
 - **Traffic**: how much each program sent and received, for up to 12 months.
@@ -104,7 +130,8 @@ harmful files.
 
 **Does it send my data anywhere?** No, unless you ask it to. See [Privacy](../README.md#-privacy).
 
-**What can it not see?** Screenshots, key logging, the clipboard and what is inside encrypted traffic. "No signals" does not
+**What can it not see?** What is inside encrypted traffic, which keys you press and what you copy. It sees only which program follows them or films the
+screen, and not every way to do it. "No signals" does not
 mean "surely clean".
 
 **I closed the window. Am I still protected?** Yes. The guard keeps working without the window, but notifications come from the

@@ -67,6 +67,13 @@ internal sealed class Store : IDisposable
             CREATE TABLE IF NOT EXISTS aiwork(
               day TEXT NOT NULL, tool TEXT NOT NULL, kind TEXT NOT NULL, place TEXT NOT NULL, n INTEGER NOT NULL,
               PRIMARY KEY(day, tool, kind, place)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS timeprograms(
+              id INTEGER PRIMARY KEY, program TEXT NOT NULL UNIQUE, image TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS times(
+              slot INTEGER NOT NULL, program INTEGER NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL, personal INTEGER NOT NULL,
+              secrets INTEGER NOT NULL, changed INTEGER NOT NULL, deleted INTEGER NOT NULL, PRIMARY KEY(slot, program)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS replays(
+              signal INTEGER PRIMARY KEY, data TEXT NOT NULL);
             """);
         // Added after the first release: whether you have looked at the signal.
         try { Exec("ALTER TABLE signals ADD COLUMN acked INTEGER NOT NULL DEFAULT 0"); } catch { }
@@ -120,9 +127,44 @@ internal sealed class Store : IDisposable
             cmd.Parameters.AddWithValue("$todo", s.Todo);
             cmd.Parameters.AddWithValue("$facts", JsonSerializer.Serialize(s.Facts));
             cmd.Parameters.AddWithValue("$key", s.Key);
-            return (long)cmd.ExecuteScalar()!;
+            var id = (long)cmd.ExecuteScalar()!;
+            if (s.Replay != null)
+                Exec("INSERT INTO replays(signal, data) VALUES($id, $d)", ("$id", id), ("$d", s.Replay.Write()));
+            return id;
         }
     }
+
+    public Replay? Replay(long signal) => Messiah.Core.Replay.Read(Scalar<string>("SELECT data FROM replays WHERE signal = $id", ("$id", signal)));
+
+    public void AddTimes(long slot, IEnumerable<Times> rows)
+    {
+        lock (gate)
+        {
+            using var tx = db.BeginTransaction();
+            foreach (var r in rows)
+            {
+                // The path is written once: a day has thousands of rows.
+                Exec("INSERT INTO timeprograms(program, image) VALUES($p, $i) ON CONFLICT(program) DO UPDATE SET image=excluded.image WHERE image<>excluded.image", ("$p", r.Program), ("$i", r.Image));
+                Exec("INSERT INTO times SELECT $t, id, $s, $r, $f, $k, $c, $d FROM timeprograms WHERE program = $p " +
+                     "ON CONFLICT(slot, program) DO UPDATE SET sent=sent+excluded.sent, received=received+excluded.received, personal=personal+excluded.personal, " +
+                     "secrets=secrets+excluded.secrets, changed=changed+excluded.changed, deleted=deleted+excluded.deleted",
+                    ("$t", slot), ("$p", r.Program), ("$s", r.Sent), ("$r", r.Received), ("$f", r.Personal), ("$k", r.Secrets), ("$c", r.Changed), ("$d", r.Deleted));
+            }
+            tx.Commit();
+        }
+    }
+
+    /// <summary>Oldest first; to is not included.</summary>
+    public List<(long Slot, Times What)> TimesOf(long from, long to) =>
+        Rows("SELECT t.*, p.program AS name, p.image FROM times t JOIN timeprograms p ON p.id = t.program WHERE t.slot >= $a AND t.slot < $b ORDER BY t.slot", ("$a", from), ("$b", to))
+            .Select(r => ((long)r["slot"]!, new Times((string)r["name"]!, (string)r["image"]!, (long)r["sent"]!, (long)r["received"]!, (long)r["personal"]!,
+                (long)r["secrets"]!, (long)r["changed"]!, (long)r["deleted"]!))).ToList();
+
+    /// <summary>All programs together, by pieces of the day.</summary>
+    public List<(long Slot, long Sent, long Received)> SumsOf(long from) =>
+        Rows("SELECT slot, SUM(sent) AS s, SUM(received) AS r FROM times WHERE slot >= $a GROUP BY slot", ("$a", from)).Select(r => ((long)r["slot"]!, (long)r["s"]!, (long)r["r"]!)).ToList();
+
+    public long? TimesFirst() => Scalar<long>("SELECT MIN(slot) FROM times") is > 0 and var slot ? slot : null;
 
     public void AddStory(int pid, string image, string story) =>
         Exec("INSERT INTO stories(ts,pid,image,story) VALUES($ts,$pid,$image,$story)",
@@ -337,9 +379,9 @@ internal sealed class Store : IDisposable
         }
     }
 
-    public List<(string Folder, string Image, long Today, long Files, string Last)> Visits(DateTime from, DateTime today) =>
+    public List<(string Folder, string Image, long Today, long Files, string Last)> Visits(DateTime from, DateTime today, DateTime? to = null) =>
         Rows("SELECT folder, image, SUM(CASE WHEN day = $t THEN files ELSE 0 END) AS today, SUM(files) AS files, MAX(last) AS last FROM visits " +
-             "WHERE day >= $f GROUP BY 1, 2 ORDER BY last DESC", ("$f", from.ToString("yyyy-MM-dd")), ("$t", today.ToString("yyyy-MM-dd")))
+             "WHERE day >= $f AND day <= $to GROUP BY 1, 2 ORDER BY last DESC", ("$to", (to ?? today).ToString("yyyy-MM-dd")), ("$f", from.ToString("yyyy-MM-dd")), ("$t", today.ToString("yyyy-MM-dd")))
             .Select(r => ((string)r["folder"]!, (string)r["image"]!, (long)r["today"]!, (long)r["files"]!, (string)r["last"]!)).ToList();
 
     /// <summary>What AI tools did (see AiWork). "last" is a time, so the later one stays; the rest is added up.</summary>
@@ -388,6 +430,15 @@ internal sealed class Store : IDisposable
             ("$f", from.ToString("yyyy-MM-dd")), ("$p", p)))
             .Select(r => ((string)r["owner"]!, (string)r["country"]!, (string)r["tracker"]!, (long)r["sent"]!, (long)r["received"]!)).ToList();
 
+    /// <summary>The same the other way round: each company with the programs that talked to it.</summary>
+    public List<(string Owner, string Country, string Program, long Sent, long Received)> TalksByCompany(DateTime from) =>
+        Rows("SELECT owner, country, program, SUM(sent) AS sent, SUM(received) AS received FROM talks WHERE day >= $f GROUP BY 1, 2, 3", ("$f", from.ToString("yyyy-MM-dd")))
+            .Select(r => ((string)r["owner"]!, (string)r["country"]!, (string)r["program"]!, (long)r["sent"]!, (long)r["received"]!)).ToList();
+
+    public List<(string Owner, string Country, string Site, long N)> SitesByCompany(DateTime from) =>
+        Rows("SELECT owner, country, site, SUM(n) AS n FROM sites WHERE day >= $f GROUP BY 1, 2, 3", ("$f", from.ToString("yyyy-MM-dd")))
+            .Select(r => ((string)r["owner"]!, (string)r["country"]!, (string)r["site"]!, (long)r["n"]!)).ToList();
+
     public Dictionary<string, long> TrackersByProgram(DateTime from) =>
         Rows("SELECT program, COUNT(DISTINCT tracker) AS n FROM talks WHERE day >= $f AND tracker <> '' GROUP BY 1", ("$f", from.ToString("yyyy-MM-dd")))
             .ToDictionary(r => (string)r["program"]!, r => (long)r["n"]!);
@@ -397,10 +448,10 @@ internal sealed class Store : IDisposable
     public string? TrafficFirst() => Scalar<string>("SELECT MIN(day) FROM traffic");
 
     /// <summary>The newest path stands for the program (its version folder changes with updates).</summary>
-    public List<Dictionary<string, object?>> TrafficPrograms(DateTime from)
+    public List<Dictionary<string, object?>> TrafficPrograms(DateTime from, DateTime? until = null)
     {
-        var rows = Rows($"SELECT program, image, MAX(day) AS last, {TrafficSums} FROM traffic WHERE day >= $f GROUP BY program " +
-                        "ORDER BY SUM(sent + received + homeSent + homeReceived) DESC LIMIT 500", ("$f", from.ToString("yyyy-MM-dd")));
+        var rows = Rows($"SELECT program, image, MAX(day) AS last, {TrafficSums} FROM traffic WHERE day >= $f AND ($u IS NULL OR day < $u) GROUP BY program " +
+                        "ORDER BY SUM(sent + received + homeSent + homeReceived) DESC LIMIT 500", ("$f", from.ToString("yyyy-MM-dd")), ("$u", until?.ToString("yyyy-MM-dd")));
         return rows;
     }
 
@@ -454,6 +505,9 @@ internal sealed class Store : IDisposable
             Delete("DELETE FROM fileprints WHERE sha NOT IN (SELECT sha FROM filechecks WHERE checked >= $t)", now.AddDays(-90).ToString("O"));
             var signals = Delete("DELETE FROM signals WHERE ts < $t AND (severity = 0 OR learned = 1)" + kept, now.AddDays(-90).ToString("O")) +
                           Delete("DELETE FROM signals WHERE ts < $t" + kept, now.AddYears(-1).ToString("O"));
+            Exec("DELETE FROM replays WHERE signal NOT IN (SELECT id FROM signals)");
+            Exec("DELETE FROM times WHERE slot < $t", ("$t", now.AddDays(-Traffic.KeepSlotDays).ToUniversalTime().Ticks / TimeSpan.TicksPerMinute / Traffic.SlotMinutes));
+            Exec("DELETE FROM timeprograms WHERE id NOT IN (SELECT program FROM times)");
             return (signals, Delete("DELETE FROM stories WHERE ts < $t", now.AddDays(-90).ToString("O")),
                 Delete("DELETE FROM traffic WHERE day < $t", now.AddMonths(-Traffic.KeepMonths).ToString("yyyy-MM-dd")));
         }
@@ -578,6 +632,22 @@ internal sealed class Store : IDisposable
         Rows("SELECT id, ts, kind, severity, acked, process, image, title FROM signals WHERE ts >= $d AND ts < $e AND ((severity > 0 AND learned = 0) OR kind = 'first-net') ORDER BY id DESC",
             ("$d", day.ToString("yyyy-MM-dd")), ("$e", day.AddDays(1).ToString("yyyy-MM-dd")));
 
+    /// <summary>How many yellow and red signals came in each hour of a day.</summary>
+    public Dictionary<(int Hour, int Severity), long> SignalHours(DateTime day) =>
+        Rows("SELECT substr(ts, 12, 2) AS h, severity, COUNT(*) AS n FROM signals WHERE ts >= $d AND ts < $e AND severity > 0 AND learned = 0 GROUP BY 1, 2",
+                ("$d", day.ToString("yyyy-MM-dd")), ("$e", day.AddDays(1).ToString("yyyy-MM-dd")))
+            .ToDictionary(r => (int.Parse((string)r["h"]!), (int)(long)r["severity"]!), r => (long)r["n"]!);
+
+    /// <summary>Everything recorded in one hour, the strongest first.</summary>
+    public List<Dictionary<string, object?>> SignalsOfHour(DateTime hour) =>
+        Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $a AND ts < $b ORDER BY CASE WHEN learned = 1 THEN 0 ELSE severity END DESC, id DESC LIMIT 40",
+            ("$a", hour.ToString("yyyy-MM-ddTHH")), ("$b", hour.AddHours(1).ToString("yyyy-MM-ddTHH")));
+
+    /// <summary>The newest first; what you marked as normal is not in the way.</summary>
+    public List<Dictionary<string, object?>> SignalsAbout(DateTime from, IEnumerable<string> kinds) =>
+        Rows($"SELECT id, ts, kind, severity, learned, acked, process, image, title, key FROM signals WHERE ts >= $d AND kind IN ({string.Join(",", kinds.Select(k => $"'{k}'"))}) ORDER BY id DESC LIMIT 2000",
+            ("$d", from.ToString("yyyy-MM-dd")));
+
     public void AckAll(IEnumerable<long> ids)
     {
         foreach (var some in ids.Chunk(500))
@@ -598,7 +668,7 @@ internal sealed class Store : IDisposable
 
     /// <summary>The same, and after them those of today that were looked at already and are not marked as normal.</summary>
     public List<Dictionary<string, object?>> RecentFor(IReadOnlySet<string> programs, DateTime day) =>
-        Of(programs, "(acked=0 OR ts >= $d)", ("$d", day.ToString("yyyy-MM-dd")))
+        Of(programs, "(acked=0 OR ts >= $d)", ("$d", day.ToString("yyyy-MM-ddTHH:mm:ss")))
             .Where(r => (long)r["acked"]! == 0 || !IsNormal((string)r["key"]!)).OrderBy(r => (long)r["acked"]!).ToList();
 
     private List<Dictionary<string, object?>> Of(IReadOnlySet<string> programs, string which, params (string, object?)[] args) =>
@@ -613,17 +683,6 @@ internal sealed class Store : IDisposable
         AckAll(ids);
         return ids.Count;
     }
-
-    /// <summary>How many yellow and red signals came in each hour of a day.</summary>
-    public Dictionary<(int Hour, int Severity), long> SignalHours(DateTime day) =>
-        Rows("SELECT substr(ts, 12, 2) AS h, severity, COUNT(*) AS n FROM signals WHERE ts >= $d AND ts < $e AND severity > 0 AND learned = 0 GROUP BY 1, 2",
-                ("$d", day.ToString("yyyy-MM-dd")), ("$e", day.AddDays(1).ToString("yyyy-MM-dd")))
-            .ToDictionary(r => (int.Parse((string)r["h"]!), (int)(long)r["severity"]!), r => (long)r["n"]!);
-
-    /// <summary>Everything recorded in one hour, the strongest first.</summary>
-    public List<Dictionary<string, object?>> SignalsOfHour(DateTime hour) =>
-        Rows($"SELECT {SignalColumns} FROM signals WHERE ts >= $a AND ts < $b ORDER BY CASE WHEN learned = 1 THEN 0 ELSE severity END DESC, id DESC LIMIT 40",
-            ("$a", hour.ToString("yyyy-MM-ddTHH")), ("$b", hour.AddHours(1).ToString("yyyy-MM-ddTHH")));
 
     public void Ack(long id) =>
         Exec(id > 0 ? "UPDATE signals SET acked=1 WHERE id=$id" : "UPDATE signals SET acked=1 WHERE acked=0", ("$id", id));

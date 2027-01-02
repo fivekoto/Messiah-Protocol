@@ -15,7 +15,7 @@ internal static class UiCheck
 {
     private static readonly bool Verbose = Environment.GetEnvironmentVariable("MESSIAH_CHECK_VERBOSE") == "1";
 
-    public static int Run(string uiDir)
+    public static int Run(string uiDir, string? only = null, string? look = null)
     {
         uiDir = Path.GetFullPath(uiDir);
         if (!File.Exists(Path.Combine(uiDir, "index.html")))
@@ -41,16 +41,25 @@ internal static class UiCheck
             Console.SetOut(TextWriter.Null); // the made-up signals are not news
             Seed(core);
             Console.SetOut(output);
-            // Every page in both languages.
-            var bg = Serve(core, uiDir, edge, temp, "bg");
-            // The first round has looked at everything; the second needs something new to look at.
-            var program = "python.exe";
-            core.Store.AddSignal(new Signal
-            {
-                Time = DateTime.Now, Kind = "leak", Severity = Severity.Red, Title = T($"{program} изнася данни"), What = "", Why = "", Todo = "",
-                Key = @"leak|c:\test\python.exe|Red|now|C:\Test\Documents\Work", Process = program, Image = @"C:\Test\" + program,
-            }, false);
-            return Math.Max(bg, Serve(core, uiDir, edge, temp, "en"));
+            // Both looks in both languages; one of them by itself too, so that all can be checked at the same time.
+            var (worst, first) = (0, true);
+            foreach (var lang in only != null ? new[] { only } : new[] { "bg", "en" })
+                foreach (var one in look != null ? new[] { look } : new[] { "picture", "menu" })
+                {
+                    if (!first)
+                    {
+                        // The round before has looked at everything; this one needs something new to look at.
+                        var program = "python.exe";
+                        core.Store.AddSignal(new Signal
+                        {
+                            Time = DateTime.Now, Kind = "leak", Severity = Severity.Red, Title = T($"{program} изнася данни"), What = "", Why = "", Todo = "",
+                            Key = @"leak|c:\test\python.exe|Red|now|C:\Test\Documents\Work", Process = program, Image = @"C:\Test\" + program,
+                        }, false);
+                    }
+                    first = false;
+                    worst = Math.Max(worst, Serve(core, uiDir, edge, temp, lang, one));
+                }
+            return worst;
         }
         finally
         {
@@ -66,15 +75,27 @@ internal static class UiCheck
         var facts = new Dictionary<string, string> { ["пуснат от"] = "explorer.exe → claude.exe", ["ИИ инструмент"] = "claude.exe" };
         // Values as in real signals: known only when it runs.
         static string N(string value) => value;
-        Signal S(string kind, Severity sev, string title, string proc, int minutesAgo) => new()
+        Signal S(string kind, Severity sev, string title, string proc, int minutesAgo, Replay? again = null) => new()
         {
             Time = DateTime.Now.AddMinutes(-minutesAgo), Kind = kind, Severity = sev, Title = title,
             What = title + ".", Why = T("Така изглежда кражба на данни: първо четене на лични файлове, после изпращане навън."), Todo = T("Нищо, ако я познаваш."), Key = $"{kind}|{proc}|{minutesAgo}",
-            Pid = 1000 + minutesAgo, Process = proc, Image = @"C:\Test\" + proc, Facts = facts,
+            Pid = 1000 + minutesAgo, Process = proc, Image = @"C:\Test\" + proc, Facts = facts, Replay = again,
+        };
+        DateTime At(int seconds) => DateTime.Now.AddSeconds(seconds - 240);
+        var leak = new Replay
+        {
+            Chain = { new("agent.exe", @"C:\Test\agent.exe", At(-600)), new("python.exe", @"C:\Test\python.exe", At(0)) },
+            Steps =
+            {
+                new(At(5), "open", "python.exe", T("Документи") + @"\Work", 1, File: "plan.docx"), new(At(9), "open", "python.exe", T("Документи") + @"\Work", 40, File: "a.txt"),
+                new(At(15), "open", "python.exe", ".env", 1, File: ".env", Secret: true),
+                new(At(30), "send", "python.exe", "files.example.net (203.0.113.5:443)", Bytes: 900_000), new(At(50), "send", "python.exe", "files.example.net (203.0.113.5:443)", Bytes: 1_500_000),
+            },
+            To = { new("files.example.net", 2_400_000) }, Told = At(60),
         };
         foreach (var s in new[]
         {
-            S("leak", Severity.Red, T($"{N("python.exe")} изнася данни"), "python.exe", 3),
+            S("leak", Severity.Red, T($"{N("python.exe")} изнася данни"), "python.exe", 3, leak),
             S("scan", Severity.Yellow, T($"Някой от интернет търси пароли в сървъра ти ({N("python.exe")})"), "python.exe", 50),
             S("camera", Severity.Yellow, T($"{N("Claude")} използва {N("микрофона")}"), "claude.exe", 200),
             S("agent-file", Severity.Red, T($"Файл с инструкции за агент пуска опасна команда: {N("CLAUDE.md")}"), "node.exe", 1500),
@@ -132,10 +153,17 @@ internal static class UiCheck
         core.Etw.OnSend(5001, "203.0.113.5", 443, 9_000);
         core.Etw.Started(5002, 0, @"C:\Other\python.exe", "python.exe", DateTime.Now, isNew: true);
         core.Etw.OnSend(5002, "203.0.113.6", 443, 5_000);
+        for (var piece = 0; piece < 3; piece++)
+            core.Store.AddTimes(Traffic.SlotOf(DateTime.UtcNow) - piece, new[] { new Times(@"c:\test\python.exe", @"C:\Test\python.exe", 5_000, 90_000, 2, 1, 0, 0) });
+        // A router and two devices of a made-up network, one of them new.
+        core.Store.SetState("look:gateway", "{\"router|Home|192.0.2.1\":\"02-00-5E-10-00-01\"}");
+        core.Store.FirstTime("lan|Home|00-00-5E-00-53-02");
+        core.Store.FirstTime("lan|Home|00-00-5E-00-53-03");
+        core.Store.AddSignal(new Signal { Time = DateTime.Now, Kind = "lan-device", Severity = Severity.Yellow, Title = T("Ново устройство в мрежата"), What = "", Why = "", Todo = "", Key = "lan-device|Home|00-00-5E-00-53-03" }, false);
         core.Store.AddStory(1003, @"C:\Test\python.exe", T($"── История: {N("python.exe")} ({N("1003")}) {T("приключи")} ──") + "\n" + T($"   Изпрати:   {N("1 KB")} към {N("github.com")}"));
     }
 
-    private static int Serve(CoreService core, string uiDir, string edge, string temp, string lang)
+    private static int Serve(CoreService core, string uiDir, string edge, string temp, string lang, string look)
     {
         // Only this computer can reach it (127.0.0.1), on a port Windows picks.
         var http = new TcpListener(IPAddress.Loopback, 0);
@@ -153,7 +181,7 @@ internal static class UiCheck
         });
         // A new browser profile imports passwords and cookies from the other browsers on its first run. The
         // "First Run" mark says that has happened, so the hidden browser never opens anyone's browser data.
-        var profile = Path.Combine(temp, "edge-" + lang);
+        var profile = Path.Combine(temp, "edge-" + lang + look);
         Directory.CreateDirectory(profile);
         File.WriteAllText(Path.Combine(profile, "First Run"), "");
         using var browser = Process.Start(new ProcessStartInfo(edge)
@@ -161,7 +189,7 @@ internal static class UiCheck
             ArgumentList = { "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--enable-logging=stderr",
                              "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update",
                              "--disable-features=msImportOnFirstRun,AutoImportAtFirstRun,msEdgeOnRampImport",
-                             "--user-data-dir=" + profile, $"http://localhost:{port}/index.html?live&check&lang={lang}" },
+                             "--user-data-dir=" + profile, $"http://localhost:{port}/index.html?live&check&lang={lang}&look={look}" },
             UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true,
         })!;
         browser.ErrorDataReceived += (_, e) => { if (Verbose && e.Data?.Contains("CONSOLE") == true) Console.Error.WriteLine("  " + e.Data); };
@@ -178,7 +206,7 @@ internal static class UiCheck
         var r = done.Task.Result;
         var steps = r["steps"]?.AsArray().Select(x => x?.ToString()).ToList() ?? new();
         var errors = r["errors"]?.AsArray().Select(x => x?.ToString()).ToList() ?? new();
-        Console.WriteLine($"[{lang}] Обиколени: {steps.Count} ({string.Join(", ", steps)})");
+        Console.WriteLine($"[{lang}, {look}] Обиколени: {steps.Count} ({string.Join(", ", steps)})");
         if (errors.Count == 0)
         {
             Console.WriteLine("ДОБРЕ: нито една грешка.");

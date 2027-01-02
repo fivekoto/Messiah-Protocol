@@ -5,6 +5,8 @@
 const native = window.chrome && window.chrome.webview;
 let lang = new URLSearchParams(location.search).get("lang") || (/^bg/i.test(navigator.language) ? "bg" : "en"); // the window tells its own below
 let current = "status";
+let windowShown = true;
+let look = "picture", Home = Table; // or "menu" and Board: chosen in Settings (useLook)
 let status = null;
 const pending = new Map();
 let nextId = 0;
@@ -20,16 +22,9 @@ function t(key, vars) {
 function applyWords() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
+  document.querySelectorAll("[data-t-label]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.tLabel)); el.title = t(el.dataset.tLabel); });
   document.querySelectorAll("[data-t-placeholder]").forEach(el => { el.placeholder = t(el.dataset.tPlaceholder); });
 }
-
-document.getElementById("ask-open").prepend(icon("sparkle")); document.getElementById("ask-open").addEventListener("click", () => openAsk());
-document.getElementById("find").addEventListener("submit", e => { e.preventDefault(); startSearch(document.getElementById("find-q").value); });
-// Ctrl+F or "/" jumps to the search box, as in most programs.
-document.addEventListener("keydown", e => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
-  if ((e.ctrlKey && e.key.toLowerCase() === "f") || (e.key === "/" && !typing)) { e.preventDefault(); document.getElementById("find-q").focus(); }
-});
 
 // --- Talking to the guard ---------------------------------------------------------------------------
 
@@ -70,7 +65,8 @@ if (native) {
     } else if (msg.type === "open") {
       openSignal(msg.id);
     } else if (msg.type === "shown") {
-      Home.shown = msg.on;
+      windowShown = msg.on;
+      Home.shown = msg.on && !Sheet.open;
     } else if (msg.type === "openUpdate") {
       show("settings", { tab: "update" });
     } else if (msg.type === "offline") {
@@ -205,32 +201,36 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(
 
 // --- Navigation -------------------------------------------------------------------------------------------
 
-const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, ai: viewAi, traffic: viewTraffic, load: viewLoad, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch, sites: viewSites };
+const views = { status: viewStatus, signals: viewSignals, programs: viewPrograms, ai: viewAi, traffic: viewTraffic, load: viewLoad, devices: viewDevices, startup: viewStartup, settings: viewSettings, search: viewSearch, overview: statusRest, sites: viewSites };
 
-document.getElementById("nav").addEventListener("click", e => {
-  const b = e.target.closest("button[data-view]");
-  if (b) show(b.dataset.view);
-});
+// Where the lists scroll.
+const listBox = () => look === "menu" ? document.querySelector("main") : document.getElementById("sheet-body");
 
+/** In the look of one picture, that stays under everything; every other page is a list that slides over it (find.js). */
 function show(name, opts) {
-  current = name;
-  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === name));
-  const box = document.getElementById("view");
-  // Every opening gets a place of its own. Pressed twice quickly, or on the way to another page, the older one
-  // is still waiting for the guard: it then draws in a place that is no longer on the screen.
-  const page = el("div");
+  if (look === "menu") return Menu.show(name === "overview" ? "status" : name, opts);
+  if (name !== "status") return Sheet.show(name, opts);
+  Sheet.close();
+  return Home.now ? Promise.resolve() : showHome();
+}
+
+let homeJob = null;
+function showHome() {
+  if (look === "menu") return show("status");
+  const box = document.getElementById("view"), page = el("div");
   box.replaceChildren(page);
-  box.className = "v-" + name;
-  box.scrollTop = 0;
-  return views[name](page, opts || {}).catch(fail);
+  box.className = "v-status";
+  return homeJob = viewStatus(page).catch(fail);
 }
 
 async function refresh(fromGuard) {
+  if (!document.getElementById("badge")) return; // the look is still being chosen
   await loadStatus();
-  // Screens that only list things are refreshed in place; Settings would lose what you are doing.
-  const rest = document.querySelector(".status-rest");
-  if (fromGuard && current === "status" && Home.now && status && rest) { Home.now.refresh(); statusRest(rest).catch(fail); }
-  else if (fromGuard && (current === "status" || current === "signals")) show(current, signalOpts);
+  if (look === "menu") return Menu.refresh(fromGuard);
+  if (!Home.now) return showHome(); // the guard is back
+  Home.now.refresh();
+  // Lists are refreshed in place; Settings would lose what you are doing.
+  if (fromGuard && current === "signals") show(current, signalOpts);
 }
 
 async function loadStatus() {
@@ -243,6 +243,7 @@ async function loadStatus() {
   }
   const n = status.red + status.yellow;
   const badge = document.getElementById("badge");
+  if (!badge) return;
   badge.hidden = n === 0;
   badge.textContent = n;
   badge.className = "badge" + (status.red ? " red" : "");
@@ -284,13 +285,13 @@ async function viewStatus(box) {
   }
   box.append(el("div", { class: "update-strip", role: "status", hidden: true }));
   showUpdate();
-  const home = Home.open(box), rest = el("div");
-  box.append(rest);
-  statusRest(rest);
+  if (look === "menu" && lookIsNew()) box.append(newLookStrip());
+  const home = Home.open(box);
+  if (look === "menu") { const rest = el("div"); box.append(rest); statusRest(rest); }
   await home.ready;
 }
 
-/** Below the living picture: the cards, the report and the last important signals. */
+/** How the guard is, the report and the last important signals. */
 async function statusRest(place) {
   const s = status, box = document.createDocumentFragment();
   box.append(el("div", { class: "cards" },
@@ -299,8 +300,8 @@ async function statusRest(place) {
     card("ban", t("card.measures"), s.measures || t("card.measures.none"), null, "", () => show("settings", { tab: "measures" })),
     card("toggle", t("card.rulesOff"), s.rulesOff || t("card.rulesOff.none"), null, s.rulesOff ? "warn" : "", () => show("settings", { tab: "rules" }))));
 
-  const mine = (await call("sites")).sites, wait = mine.filter(x => x.leaks.length && !x.done).length;
-  box.querySelector(".cards").append(card("globe", t("sites.title"), !mine.length ? t("sites.card.none") : wait ? t(wait === 1 ? "sites.card.leaked1" : "sites.card.leaked", { n: wait }) : t("sites.card.ok"), null, wait ? "warn" : "", () => show("sites")));
+  const mine = sitesNow((await call("sites")).sites);
+  box.querySelector(".cards").append(card("globe", t("sites.title"), mine.text, null, mine.wait ? "warn" : "", () => show("sites")));
 
   if (s.problems && s.problems.length) {
     box.append(el("h2", { text: t("status.problems") }),
@@ -501,7 +502,6 @@ function isoDay(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).pad
 
 async function viewSearch(box, opts) {
   const q = (opts.q || "").trim();
-  document.getElementById("find-q").value = q;
   box.append(el("h1", { class: "page-title", text: t("search.title", { q }) }));
   let r;
   try { r = await call("search", { q }); } catch (e) { box.append(el("p", { class: "bad", text: e.message })); return; }
@@ -564,6 +564,8 @@ async function openSignal(id) {
   if (s.severity > 0 && !s.learned && canBeNormal(s.key)) actions.append(btn("quiet", "check", t("act.normal"), () => markNormal(s.id, s.key)));
   actions.append(btn("ai", "sparkle", t("act.ask"), () => openAdvisor({ signal: s.id }, s.title)));
 
+  call("replay", { id: s.id }).then(r => { if (r && r.steps.length) actions.prepend(btn("primary", "play", t("replay.go"), () => showAgain(s.id))); }).catch(() => {});
+
   openDrawer(el("div", { class: "detail" },
     el("div", { class: "tag " + sevClass(s) }, kindIcon(s.kind), sevLabel(s) + " · " + when(s.ts)),
     el("h2", { text: s.title }),
@@ -574,6 +576,35 @@ async function openSignal(id) {
     el("details", null, el("summary", { text: t("detail.facts") }),
       el("dl", { class: "facts" }, Object.entries(facts).filter(([, v]) => v).map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]),
         el("dt", { text: t("detail.key") }), el("dd", { text: s.key })))));
+}
+
+/** The start page shows how the signal came to be, step by step. */
+async function showAgain(id) {
+  if (look === "menu") return listAgain(id);
+  closeDrawer();
+  await show("status");
+  await Home.now?.again(id);
+}
+
+/** One step of what happened, in words. */
+function sayStep(x) {
+  const n = x.n || 1, v = { who: x.who, what: x.what || t("live.net"), file: x.file, n, s: kb(x.bytes) };
+  if (x.do === "told") return t("replay.told");
+  if (x.do === "send") return t("replay.send", v);
+  if (x.do === "guard") return t("replay.guard", v);
+  if (x.do === "link") return t(x.who ? "replay.link" : "replay.link0", v);
+  if (x.do === "open" && x.secret) return t(n > 1 ? "replay.secretN" : "replay.secret1", v);
+  return t("replay." + (x.do === "delete" ? "delete" : x.do === "change" ? "change" : "open") + (n > 1 || !x.file ? "N" : "1"), v);
+}
+
+/** The same as a list, for the look with a menu. */
+async function listAgain(id) {
+  const r = await call("replay", { id });
+  if (!r || !r.steps.length) return toast(t("replay.none"), true);
+  const old = document.querySelector(".again-list"); if (old) return old.scrollIntoView({ block: "nearest" });
+  const list = el("ol", { class: "again-list" }, r.steps.map(x => el("li", null, el("time", { text: new Date(x.at).toTimeString().slice(0, 8) }), el("span", { text: sayStep(x) }))));
+  document.querySelector("#drawer .detail")?.append(el("h3", { class: "sub", text: t("replay.steps") }), list);
+  list.scrollIntoView({ block: "nearest" });
 }
 
 function section(title, text, cls) {
@@ -1159,7 +1190,28 @@ function renderAdvice(text) {
 
 // --- Devices -------------------------------------------------------------------------------------------------
 
+// The same words for a device on its page and in the living picture.
+const deviceName = x => x.given || x.name || x.maker || t("devices.unknown");
+// What it is, in one line. "Changing address" says nothing more once the device has told what it is.
+const deviceAbout = x => {
+  const random = (parseInt(x.mac.slice(0, 2), 16) & 2) !== 0;
+  return [x.given && x.name, x.kind && t("devices.kind." + x.kind), x.model,
+    (x.kind || x.model) && random ? null : (x.given || x.name) ? x.maker || t("devices.unknown") : null].filter(Boolean).join(" · ");
+};
+const deviceState = x => x.online ? t("devices.online") : x.last ? t("devices.lastSeen", { t: when(x.last) }) : t("devices.offline");
+async function renameDevice(x, then) {
+  const name = await askText(t("devices.renameAsk"), x.given || x.name, t("devices.rename"));
+  if (name === null) return;
+  try { await call("nameDevice", { mac: x.mac, name: name.trim() }); then(); } catch (e) { fail(e); }
+}
+
 // --- The sites you have an account at, and whether they leaked -----------------------------------------------------
+
+/// In a few words, for the overview and the shield.
+function sitesNow(mine) {
+  const wait = mine.filter(x => x.leaks.length && !x.done).length;
+  return { wait, text: !mine.length ? t("sites.card.none") : wait ? t(wait === 1 ? "sites.card.leaked1" : "sites.card.leaked", { n: wait }) : t("sites.card.ok") };
+}
 
 /// Your e-mail address: asked about only when you press the button. Then what was found, the passwords first.
 async function mailPart(box) {
@@ -1254,21 +1306,11 @@ async function viewDevices(box, opts) {
   const refresh = () => {
     if (current !== "devices" || !mark.isConnected) return;
     if (document.querySelector(".modal-scrim")) { setTimeout(refresh, 3000); return; } // you are typing a name
-    const top = box.scrollTop;
-    Promise.resolve(show("devices", { again: again + 1 })).then(() => { if (current === "devices") box.scrollTop = top; });
+    const list = listBox(), top = list.scrollTop;
+    Promise.resolve(show("devices", { again: again + 1 })).then(() => { if (current === "devices") list.scrollTop = top; });
   };
   if (again < 40) setTimeout(refresh, d.looking ? 5000 : 30000);
-  const rename = async x => {
-    const name = await askText(t("devices.renameAsk"), x.given || x.name, t("devices.rename"));
-    if (name === null) return;
-    try { await call("nameDevice", { mac: x.mac, name: name.trim() }); show("devices"); } catch (e) { fail(e); }
-  };
-  // What it is, in one line. "Changing address" says nothing more once the device has told what it is.
-  const about = x => {
-    const random = (parseInt(x.mac.slice(0, 2), 16) & 2) !== 0;
-    return [x.given && x.name, x.kind && t("devices.kind." + x.kind), x.model,
-      (x.kind || x.model) && random ? null : (x.given || x.name) ? x.maker || t("devices.unknown") : null].filter(Boolean).join(" · ");
-  };
+  const rename = x => renameDevice(x, () => show("devices")), about = deviceAbout;
   for (const net of d.networks) {
     box.append(el("h2", { text: net }));
     const routers = d.routers.filter(r => r.net === net);
@@ -1278,11 +1320,11 @@ async function viewDevices(box, opts) {
     for (const x of devices)
       items.push(el("li", { class: "device" + (x.online ? "" : " away") },
         el("div", { class: "who" },
-          el("strong", { text: x.given || x.name || x.maker || t("devices.unknown"), title: x.given ? t("devices.given") : x.name ? t("devices.nameFrom." + x.nameFrom) : "" }),
+          el("strong", { text: deviceName(x), title: x.given ? t("devices.given") : x.name ? t("devices.nameFrom." + x.nameFrom) : "" }),
           about(x) ? el("span", { class: "muted", text: about(x) }) : null),
         el("span", { text: x.ip || "" }),
         el("span", { class: "muted mono", text: x.mac }),
-        el("span", { class: "muted", text: (x.online ? t("devices.online") : x.last ? t("devices.lastSeen", { t: when(x.last) }) : t("devices.offline")) + (x.since ? " · " + t("devices.since", { d: day(x.since) }) : "") }),
+        el("span", { class: "muted", text: deviceState(x) + (x.since ? " · " + t("devices.since", { d: day(x.since) }) : "") }),
         el("button", { class: "btn quiet", text: t("devices.rename"), onclick: () => rename(x) })));
     box.append(items.length ? el("ul", { class: "devices" }, items) : el("p", { class: "muted", text: t("devices.empty") }));
   }
@@ -1505,13 +1547,13 @@ async function viewSettings(box, opts) {
     el("button", { class: "chip" + (x === tab ? " on" : ""), onclick: () => show("settings", { tab: x }) }, icon(pics[x]), t("settings." + x)))));
   const body = el("div", { class: "tab-body" });
   box.append(body);
-  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body, opts.opened);
+  await ({ notify: tabNotify, rules: tabRules, guards: tabGuards, normal: tabNormal, measures: tabMeasures, advisor: tabAdvisor, files: tabFiles, update: tabUpdate, language: tabLanguage, about: tabAbout })[tab](body, opts);
 }
 
 async function tabNotify(box) {
   box.append(el("p", { class: "help", text: t("notify.help") }));
   const d = await call("notify");
-  const again = () => { const top = document.getElementById("view").scrollTop; show("settings", { tab: "notify" }).then(() => { document.getElementById("view").scrollTop = top; }); };
+  const again = () => { const top = listBox().scrollTop; show("settings", { tab: "notify" }).then(() => { listBox().scrollTop = top; }); };
   const set = async (op, args) => { try { await call(op, args); } catch (e) { fail(e); } again(); };
   box.append(el("div", { class: "modes", role: "radiogroup", "aria-label": t("settings.notify") }, ["red", "balanced", "all"].map(m =>
     el("button", { class: "mode " + m + (d.mode === m ? " on" : ""), role: "radio", "aria-checked": d.mode === m ? "true" : "false", onclick: () => { if (d.mode !== m) set("setNotify", { value: m }); } },
@@ -1612,7 +1654,7 @@ function lockWork(g, text, row, again, tick) {
   return { said, track, change };
 }
 
-async function tabGuards(box) {
+async function tabGuards(box, opts) {
   box.append(el("dl", { class: "guard-help" }, ["guards", "lock"].flatMap(k => [el("dt", { text: t("guards.h." + k) }), el("dd", { text: t("guards.h." + k + "Is") })])),
     el("details", { class: "help" }, el("summary", { text: t("more.know") }), el("ul", null, ["fast", "bait", "admin", "out"].map(k => el("li", { text: t("guards.h." + k) })))));
   box.append(el("button", { class: "btn primary", text: t("guards.add"), onclick: async () => {
@@ -1636,7 +1678,7 @@ async function tabGuards(box) {
       el("option", { value: "0", text: t("guards.pauseOff") }));
     const allowed = (g.allow || []).map(x => el("span", { class: "pill", title: x }, x.split("\\").pop(),
       el("button", { class: "x", title: t("act.remove"), "aria-label": t("act.remove"), onclick: () => run("disallowGuard", { path: g.path, image: x }) }, "×")));
-    return el("li", { class: paused ? "paused" : "" },
+    return el("li", { class: (paused ? "paused" : "") + (opts.folder === g.path ? " on" : "") },
       el("span", { class: "rule-ico" }, icon(paused ? "pause" : "folderLock")),
       el("div", null,
         el("strong", { class: "mono", text: g.path }),
@@ -1653,6 +1695,7 @@ async function tabGuards(box) {
           }),
           el("button", { class: "btn quiet", text: t("act.remove"), onclick: () => (g.locked ? change : run)("removeGuard", { path: g.path }) }))));
   })));
+  box.querySelector(".guards li.on")?.scrollIntoView({ block: "nearest" }); // the folder you came for
 }
 
 /// The button for which files were read in a guarded folder, and the place they appear in.
@@ -1812,9 +1855,11 @@ async function tabLanguage(box) {
     lang = l;
     if (native) await call("app.setLang", { lang: l }).catch(() => {});
     applyWords();
+    if (look !== "menu") showHome();
     show("settings", { tab: "language" });
   } });
   box.append(el("div", { class: "row" }, pick("bg"), pick("en")));
+  box.append(el("h3", { class: "sub", text: t("look.title") }), el("p", { class: "help", text: t("look.help") }), looks(l => { if (l !== look) setLook(l); }));
   box.append(el("h3", { class: "sub", text: t("move.title") }), el("p", { class: "help", text: t("move.help") }),
     el("div", { class: "row" }, Home.modes.map(m => el("button", { class: "chip" + (Home.move === m ? " on" : ""), "aria-pressed": Home.move === m ? "true" : "false", text: t("move." + m),
       onclick: () => { Home.move = m; show("settings", { tab: "language" }); } }))));
@@ -1882,23 +1927,99 @@ async function tabAbout(box) {
 
 // --- Start ------------------------------------------------------------------------------------------------------
 
-function decorateNav() {
-  const pics = { status: "status", signals: "bell", programs: "app", ai: "sparkle", traffic: "swap", load: "target", devices: "network", startup: "power", settings: "sliders" };
-  document.querySelectorAll("#nav button").forEach(b => b.prepend(icon(pics[b.dataset.view])));
+// --- Two looks: one picture, or a menu ---
+
+const LOOKS = ["picture", "menu"];
+const small = {
+  picture: '<svg viewBox="0 0 160 90" aria-hidden="true"><ellipse class="p" cx="80" cy="48" rx="66" ry="32"/><ellipse class="l" cx="80" cy="46" rx="44" ry="20"/><path class="a" d="M80 30l12 4v9c0 8-6 12-12 15-6-3-12-7-12-15v-9z"/><circle class="m" cx="28" cy="36" r="7"/><circle class="m" cx="132" cy="36" r="7"/><circle class="m" cx="48" cy="68" r="8"/><circle class="m" cx="112" cy="68" r="8"/></svg>',
+  menu: '<svg viewBox="0 0 160 90" aria-hidden="true"><rect class="p" x="8" y="8" width="40" height="74" rx="4"/><rect class="a" x="14" y="16" width="28" height="6" rx="3"/><rect class="m" x="14" y="28" width="24" height="5" rx="2.5"/><rect class="m" x="14" y="39" width="27" height="5" rx="2.5"/><rect class="m" x="14" y="50" width="20" height="5" rx="2.5"/><rect class="m" x="14" y="61" width="25" height="5" rx="2.5"/><rect class="p" x="56" y="8" width="96" height="34" rx="4"/><rect class="p" x="56" y="48" width="96" height="9" rx="3"/><rect class="p" x="56" y="61" width="96" height="9" rx="3"/><rect class="p" x="56" y="74" width="96" height="8" rx="3"/></svg>',
+};
+function looks(choose, chosen = look) {
+  return el("div", { class: "looks" }, LOOKS.map(l => {
+    const b = el("button", { class: "look", "data-look": l, "aria-pressed": l === chosen ? "true" : "false", onclick: () => choose(l) }, el("strong", { text: t("look." + l) }), el("span", { text: t("look." + l + ".is") }));
+    b.insertAdjacentHTML("afterbegin", small[l]);
+    return b;
+  }));
+}
+
+/** The frame and the styles of a look, once, before anything is drawn. */
+async function useLook(name) {
+  look = LOOKS.includes(name) ? name : "menu";
+  Home = look === "menu" ? Board : Table;
+  const css = document.getElementById("look-css");
+  await new Promise(done => { css.onload = css.onerror = done; css.href = look + ".css"; });
+  document.body.prepend(document.getElementById("frame-" + look).content.cloneNode(true));
+  (look === "menu" ? Menu : Find).begin();
+  const other = document.getElementById("look-open");
+  other.prepend(icon("look"));
+  other.addEventListener("click", openLook);
+}
+async function saveLook(l) {
+  if (native) await call("app.setLook", { look: l });
+  else if (!live) try { localStorage.setItem("look", l); } catch { }
+}
+/** The button outside: straight to the two looks in Settings. */
+async function openLook() {
+  closeDrawer();
+  await show("settings", { tab: "language" });
+  document.querySelector(".looks")?.scrollIntoView({ block: "center" });
+  document.querySelector('.look[aria-pressed="false"]')?.focus({ preventScroll: true });
+}
+/** The window is drawn anew; chosen in Settings, Settings is open again. */
+async function setLook(l, back = true) {
+  try { await saveLook(l); if (back) sessionStorage.setItem("reopen", "language"); } catch (e) { return fail(e); }
+  const q = new URLSearchParams(location.search);
+  if (!native && q.has("look")) { q.set("look", l); location.search = q; } else location.reload();
+}
+/** The first time: one question, two pictures. */
+function askLook() {
+  return new Promise(done => {
+    const box = el("section", { id: "ask-look", role: "dialog", "aria-modal": "true", "aria-label": t("look.ask") }, el("h1", { text: t("look.ask") }), el("p", { class: "muted", text: t("look.ask.help") }),
+      looks(l => { box.remove(); done(l); }, ""));
+    document.body.append(box);
+    box.querySelector("button").focus();
+  });
+}
+// Messiah was here before the picture was: the menu stays, and a strip tells of the other look until you answer.
+const lookIsNew = () => { try { return localStorage.getItem("newLook") === "tell"; } catch { return false; } };
+function newLookStrip() {
+  const over = () => { try { localStorage.removeItem("newLook"); } catch { } };
+  const strip = el("div", { class: "update-strip look-strip", role: "status" }, icon("sparkle"), el("span", { text: t("look.new") }),
+    el("button", { class: "btn", text: t("look.new.go"), onclick: () => { over(); setLook("picture", false); } }),
+    el("button", { class: "btn quiet", text: t("look.new.no"), onclick: () => { over(); strip.remove(); } }));
+  return strip;
+}
+async function findLook(saved) {
+  const asked = new URLSearchParams(location.search).get("look");
+  if (asked && !native) return asked;
+  if (LOOKS.includes(saved)) return saved;
+  if (!native) { let l; try { l = localStorage.getItem("look"); } catch { } return l || "picture"; }
+  let s;
+  try { s = await call("status"); } catch { return "menu"; } // the guard is away: asked another time
+  let l = "menu";
+  if (Date.now() - new Date(s.installed) > 86400000) { try { localStorage.setItem("newLook", "tell"); } catch { } }
+  else l = await askLook();
+  await saveLook(l).catch(() => {});
+  return l;
 }
 
 async function start() {
-  decorateNav();
+  let saved = "";
   if (native) {
-    try { const s = await call("app.settings"); if (s && s.lang) lang = s.lang; } catch { }
+    try { const s = await call("app.settings"); if (s && s.lang) lang = s.lang; saved = s && s.look; } catch { }
+  }
+  await useLook(await findLook(saved));
+  if (native) {
     // Opened by clicking a notification: go straight to that signal.
-    try { const id = await call("app.takeOpen"); if (id === "update") setTimeout(() => show("settings", { tab: "update" }), 0); else if (id) { signalOpts = { filter: "all" }; setTimeout(() => show("signals", { open: id }), 0); } } catch { }
+    try { const id = await call("app.takeOpen"); if (id === "update") setTimeout(() => show("settings", { tab: "update" }), 0); else if (id) setTimeout(() => openSignal(id), 0); } catch { }
   } else if (!live) {
     document.body.classList.add("demo");
   }
   applyWords();
   if (Check.on) return Check.run();
-  show("status");
+  await show("status");
+  let reopen; try { reopen = sessionStorage.getItem("reopen"); sessionStorage.removeItem("reopen"); } catch { }
+  if (reopen) show("settings", { tab: reopen });
   setInterval(loadStatus, 15000);
 }
 
@@ -1920,37 +2041,14 @@ const Check = {
     // Names that are Bulgarian on this very computer (a service, a folder) are not ours to translate.
     if (lang === "en") for (const line of document.body.innerText.split("\n"))
       if (/[\u0400-\u04FF]/.test(line.replace("Български", "")) && !this.own.some(x => line.includes(x) || x.includes(line.trim()))) this.errors.push(step + ": not in English: " + line.slice(0, 160));
-    document.querySelectorAll("#view p.bad, #drawer p.bad").forEach(x => { if (x.textContent.trim()) this.errors.push(step + ": " + x.textContent.trim()); });
+    document.querySelectorAll("#view p.bad, #sheet-body p.bad, #drawer p.bad").forEach(x => { if (x.textContent.trim()) this.errors.push(step + ": " + x.textContent.trim()); });
   },
   async run() {
     try { await this.tour(); } catch (e) { this.errors.push(this.step + ": " + (e && e.message || e)); }
     await fetch("/done", { method: "POST", body: JSON.stringify({ steps: this.steps, errors: this.errors }) });
   },
-  async tour() {
-    window.addEventListener("error", e => this.errors.push(this.step + ": " + e.message));
-    window.addEventListener("unhandledrejection", e => this.errors.push(this.step + ": " + (e.reason && e.reason.message || e.reason)));
-    const entries = await call("startup");
-    const collect = x => { if (Array.isArray(x)) x.forEach(collect); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) typeof v === "object" ? collect(v) : /^(name|command|file)$/i.test(k) && /[\u0400-\u04FF]/.test(v) && !/^(Прокси|Настройки)/.test(v) && this.own.push(v); };
-    collect(entries);
-    await this.go("status", async () => { await loadStatus(); await show("status"); });
-    const need = (what, ok) => { if (!ok) this.errors.push(this.step + ": " + what); };
-    need("no programs in the picture", document.querySelector(".live-node"));
-    {
-      const strip = document.querySelector(".update-strip"), dot = document.getElementById("new-dot"), real = status.update;
-      let was = null;
-      try { was = localStorage.getItem("updateLater"); localStorage.removeItem("updateLater"); } catch { }
-      status.update = "9.9.9"; showUpdate();
-      need("a new version is not shown", !strip.hidden && strip.textContent.includes("9.9.9") && !dot.hidden);
-      strip.querySelector(".quiet").click(); showUpdate();
-      need("Later hides the strip but not the dot", strip.hidden && !dot.hidden);
-      status.update = "9.9.10"; showUpdate();
-      need("an even newer version is shown again", !strip.hidden);
-      status.update = null; showUpdate();
-      need("no new version, nothing shown", strip.hidden && dot.hidden);
-      status.update = real;
-      try { if (was) localStorage.setItem("updateLater", was); else localStorage.removeItem("updateLater"); } catch { }
-      showUpdate();
-    }
+  /** The start page with a menu around it. */
+  async menuStart(need) {
     need("no hours", document.querySelectorAll(".live-bars button").length === 24);
     // The one with a red and a yellow signal: which program is drawn first is not always the same.
     const marks = [...document.querySelectorAll(".live-node.wait .count:not([hidden])")].map(x => x.closest(".live-node")), marked = marks.find(x => /python/.test(x.textContent)) || marks[0];
@@ -2015,10 +2113,271 @@ const Check = {
       await this.go("status back", () => document.querySelector(".live-acts .btn.primary")?.click());
       need("still in the past", !document.querySelector(".live.past"));
     }
+    // A signal shown again, here as a list.
+    let told = null;
+    for (const s of await call("signals", { limit: 50, learned: true })) if (!told && s.kind === "leak" && (await call("replay", { id: s.id }))?.steps.length) told = s;
+    need("no signal with a replay", told);
+    if (told) {
+      await this.go("signal with a replay", () => openSignal(told.id));
+      await this.go("replay", () => [...document.querySelectorAll("#drawer .btn")].find(b => b.textContent === t("replay.go"))?.click());
+      need("the steps are not listed", document.querySelectorAll(".again-list li").length >= 3);
+      closeDrawer();
+    }
+    await this.go("menu find", () => startSearch("python"));
+    need("the menu does not show where we are", document.querySelectorAll("#nav button").length === 9 && !document.querySelector("#nav .on"));
+    await this.go("menu start page", () => document.querySelector('#nav [data-view="status"]').click());
+    need("the menu does not lead back", document.querySelector('#nav .on')?.dataset.view === "status" && document.querySelector(".live-stage"));
+  },
+  /** The start page that is the whole window. */
+  async pictureStart(need) {
+    need("the ring is not around the busiest, or around an idle one", Home.ringsOf([1.9, .2]).slice(0, 2).join() === "1.9%," && Home.ringsOf([.2, 2.1]).slice(0, 2).join() === ",2.1%");
+    need("no line of time", document.querySelector(".live-line:not([hidden]) .live-track input"));
+    { // No program may stand on the place of another, whatever ring it is on.
+      const at = [...document.querySelectorAll(".live-node:not(.ghost)")].map(n => n.style.transform.replace(/ scale.*/, ""));
+      need("two programs stand on one place", new Set(at).size === at.length);
+    }
+    // The one with a red and a yellow signal: which program is drawn first is not always the same.
+    const marks = [...document.querySelectorAll(".live-node.wait .count:not([hidden])")].map(x => x.closest(".live-node")), marked = marks.find(x => /python/.test(x.textContent)) || marks[0];
+    need("a program with signals not looked at is not marked", marked);
+    if (marked) {
+      await this.go("status marked", () => marked.click());
+      for (let i = 0; i < 60 && marked.classList.contains("wait"); i++) await new Promise(r => setTimeout(r, 50));
+      need("still marked after it was opened", !marked.classList.contains("wait"));
+      need("its signals are gone from the panel", document.querySelector(".live-wait li"));
+      // The yellow one can be marked as normal right there (in the second round it is so already), the red one cannot.
+      for (let i = 0; i < 200 && lang !== "en" && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
+      const normal = document.querySelector(".live-wait .live-normal");
+      need("no 'this is normal' in the panel: " + marked.textContent + " | " + document.querySelector(".live-wait")?.innerText.replace(/\s+/g, " "), normal || lang === "en");
+      need("'this is normal' on a red signal", !document.querySelector(".live-wait .red .live-normal"));
+      if (normal) {
+        await this.go("status normal", () => normal.click());
+        document.querySelector(".modal .btn.primary, .modal .btn.danger")?.click();
+        for (let i = 0; i < 60 && document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
+        need("still there after it was marked as normal", !document.querySelector(".live-wait .live-normal"));
+        need("the red one went with it", document.querySelector(".live-wait .red"));
+      }
+      // Pressed once it is entered, pressed again it is left.
+      const inside = marked.closest(".live");
+      for (let i = 0; i < 60 && !document.querySelector(".live-thing.sat"); i++) await new Promise(r => setTimeout(r, 50));
+      need("nothing stands around the program we went into", document.querySelectorAll(".live-thing.sat").length >= 3);
+      need("it does not say where we are", inside.querySelector(".live-where").textContent.includes("›") && !inside.querySelector(".live-top .btn").hidden);
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      need("Escape does not go back", inside.querySelector(".live-top .btn").hidden);
+      await this.go("status seen", () => marked.click());
+      need("what was seen today is not in the panel when it is opened again", document.querySelector(".live-wait li"));
+      marked.click();
+    }
+    await this.go("bell", () => document.getElementById("bell").click());
+    need("nothing said about today", document.querySelector(".live-today .day-line.calm"));
+    const did = document.querySelector(".day-row"); // none just after midnight
+    if (did) {
+      await this.go("status today", () => did.click());
+      for (let i = 0; i < 40 && !document.querySelector(".day-more li"); i++) await new Promise(r => setTimeout(r, 50));
+      need("the signals of today's program are not shown", document.querySelector(".day-more li .live-link"));
+      document.querySelector(".day-row[aria-expanded=true]")?.click();
+      need("today's list does not close", !document.querySelector(".day-more li"));
+    }
+    await this.go("status program", () => document.querySelector(".live-node")?.click());
+    need("no facts of the program", document.querySelector(".live-facts"));
+    for (let i = 0; i < 200 && !document.querySelector(".live-note")?.textContent; i++) await new Promise(r => setTimeout(r, 50));
+    need("what it did with your files is not said", document.querySelector(".live-note")?.textContent && ![...document.querySelectorAll(".live-facts dd")].some(d => /^[…–]?$/.test(d.textContent)));
+    need("two programs with one file name look the same", [...document.querySelectorAll(".live-node span")].filter(s => /^python\.exe · /.test(s.textContent)).length === 2);
+    document.querySelector(".live-top .btn").click();
+    for (let i = 0; i < 60 && document.querySelector(".live-thing.sat"); i++) await new Promise(r => setTimeout(r, 50));
+    const other = [...document.querySelectorAll(".live-node:not(.on)")].filter(n => !n.classList.contains("dim")).pop(), card = document.querySelector(".live-tip");
+    other.dispatchEvent(new PointerEvent("pointerenter"));
+    for (let i = 0; i < 60 && (card.hidden || /…/.test(card.textContent)); i++) await new Promise(r => setTimeout(r, 50));
+    const inPicture = document.querySelector(".live-stage").getBoundingClientRect(), c = card.getBoundingClientRect();
+    need("no card for the program under the mouse", !card.hidden && card.querySelectorAll("dd").length >= 4 && !/…/.test(card.textContent));
+    const height = e => +getComputedStyle(e).zIndex || 0;
+    need("something in the picture covers the card", [...card.parentElement.children].every(e => e === card || height(e) < height(card)));
+    need("the card is outside the picture", c.left >= inPicture.left && c.right <= inPicture.right && c.top >= inPicture.top && c.bottom <= inPicture.bottom);
+    other.dispatchEvent(new PointerEvent("pointerleave"));
+    need("the card stays after the mouse is gone", card.hidden);
+    // The wheel over the picture scrolls the page, and every program is inside the picture.
+    const stage = document.querySelector(".live-stage"), all = stage.getBoundingClientRect();
+    const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    stage.dispatchEvent(wheel);
+    need("the picture holds the wheel", !wheel.defaultPrevented);
+    need("the usual work of AI is said apart", !status.usual === !document.querySelector(".live .usual"));
+    need("a program is outside the picture", [...stage.querySelectorAll(".live-node .face")].every(n => { const r = n.getBoundingClientRect(); return r.left >= all.left && r.right <= all.right && r.top >= all.top && r.bottom <= all.bottom; }));
+    // Into the shield: your things, who touched them, and from there into that program.
+    await this.go("status things", () => document.querySelector(".live-shield").click());
+    for (let i = 0; i < 60 && !document.querySelector(".live-minis button"); i++) await new Promise(r => setTimeout(r, 50));
+    need("your things are not around the shield", document.querySelectorAll(".live-thing.sat .tile").length >= 3 && document.querySelectorAll(".live-part").length >= 3);
+    need("nobody who touched them", document.querySelector(".live-visit"));
+    await this.go("status things 8 days", () => document.querySelectorAll(".live-side .chip")[1]?.click());
+    for (let i = 0; i < 100 && !(document.querySelector('.live-part[data-thing="sites"] .btn') && document.querySelector(".live-side .chip.on")?.textContent === t("things.days8")); i++) await new Promise(r => setTimeout(r, 50));
+    need("the shield does not lead to your sites", document.querySelector('.live-part[data-thing="sites"] .btn'));
+    need("your sites are not on the table", [...document.querySelectorAll(".live-thing:not(.sat) small")].some(x => x.textContent === t("sites.card.leaked1")));
+    need("your sites are not in the picture", [...document.querySelectorAll(".live-thing.sat span")].some(x => x.textContent === t("sites.title")));
+    need("a guarded folder cannot be locked from the shield", document.querySelector('.live-part[data-thing="guard0"] .live-lock .btn'));
+    document.querySelector('[data-sat="guard0"] .tile')?.click();
+    for (let i = 0; i < 100 && !document.querySelector(".guards li.on"); i++) await new Promise(r => setTimeout(r, 50));
+    need("pressing a folder does not open it in the settings", document.querySelector(".guards li.on .guard-actions"));
+    Sheet.close();
+    await Home.doors.folder("C:\\Test\\Private");
+    need("the search does not bring the menu of a folder", document.querySelector(".live-part")?.matches('[data-thing="guard0"].on') && document.querySelector(".live-part.on .live-lock .btn"));
+    need("the days are not chosen", document.querySelector(".live-side .chip.on")?.textContent === t("things.days8"));
+    document.querySelector(".live-minis button")?.click();
+    need("a small picture does not lead to its program", document.querySelector(".live-facts") && document.querySelector(".live-where").textContent.includes("›"));
+    document.querySelector(".live-top .btn").click();
+    // Out to the network and back.
+    await this.go("status network", () => document.querySelector(".live-out").click());
+    for (let i = 0; i < 60 && !document.querySelector(".live-side [data-thing]"); i++) await new Promise(r => setTimeout(r, 50));
+    need("the network is not named", document.querySelector(".live-where")?.textContent === t("net.title"));
+    need("the router and a device are not in the picture", document.querySelectorAll("button.live-thing.sat, .live-thing.sat button.tile").length >= 3);
+    need("the devices are not listed", document.querySelectorAll(".live-side [data-thing]").length >= 2);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    need("Escape does not lead back to the computer", document.querySelector(".live-where")?.textContent === t("live.here"));
+    await this.go("status everyone", () => document.querySelectorAll(".live-top .btn")[2].click());
+    need("no list of programs", document.querySelector(".live-feed.all li"));
+    const find = document.querySelector(".live-find");
+    find.value = "nothing like it"; find.dispatchEvent(new Event("input"));
+    need("the search in the list finds everything", !document.querySelector(".live-feed.all button"));
+    // A signal shown again: from its own window, to the last step and back.
+    let told = null;
+    for (const s of await call("signals", { limit: 50, learned: true })) if (!told && s.kind === "leak" && (await call("replay", { id: s.id }))?.steps.length) told = s;
+    if (told) {
+      await this.go("signal with a replay", () => openSignal(told.id));
+      const again = [...document.querySelectorAll("#drawer .btn")].find(b => b.textContent === t("replay.go"));
+      need("no button to show it again", again);
+      await this.go("replay", () => again?.click());
+      const lines = [...document.querySelectorAll(".live-steps button")];
+      need("the steps are not listed", lines.length === 6);
+      need("the picture of the replay is empty", document.querySelectorAll(".live-node.ghost").length >= 2);
+      lines[3]?.click();
+      need("a step cannot be chosen", lines[3]?.parentNode.className === "on" && document.querySelector(".live-site") && !document.querySelector(".live.is-red"));
+      lines[5]?.click();
+      need("the end does not say it was red", document.querySelector(".live.is-red.again .live-node.red.ghost"));
+      await this.go("replay over", () => document.querySelector(".live-top .btn").click());
+      need("still in the replay", !document.querySelector(".live.again, .live-node.ghost") && document.querySelector(".live-player").hidden);
+    } else need("no signal with a replay", false);
+    // Back in time: a moment, a program in it, your things then, and now again.
+    const line = document.querySelector(".live-track input"), piece = Math.floor((new Date().getHours() * 60 + new Date().getMinutes()) / 5);
+    if (piece > 2) {
+      const pull = to => { line.value = to; line.dispatchEvent(new Event("input")); };
+      await this.go("status past", () => pull(piece - 1));
+      need("the moment is not shown", document.querySelector(".live.past") && !document.querySelector(".live-line > .btn").disabled);
+      // Time moves, you stay where you are: inside the program, there and back.
+      document.querySelector(".live-line > .btn").click();
+      const inside = () => document.querySelector(".live-where").textContent.includes("›"), mine = () => [...document.querySelectorAll(".live-node:not(.ghost)")].find(n => !n.disabled && /python/i.test(n.textContent));
+      for (let i = 0; i < 80 && !mine(); i++) await new Promise(r => setTimeout(r, 50));
+      const own = mine();
+      need("no program to enter", own);
+      if (own) {
+        own.click();
+        await this.go("status program into the past", () => { pull(piece - 1); need("moving the time leaves the program", inside()); });
+        need("the program is lost in the past", inside() && document.querySelector(".live.past"));
+        document.querySelector(".live-line > .btn").click();
+        need("back to now leaves the program", inside() && !document.querySelector(".live.past"));
+        document.querySelector(".live-top .btn").click();
+      }
+      await this.go("status past again", () => pull(piece - 1));
+      const then = [...document.querySelectorAll(".live-node.ghost")][0];
+      need("nobody was at work then", then);
+      if (then) {
+        for (let i = 0; i < 80 && then.disabled; i++) await new Promise(r => setTimeout(r, 50));
+        await this.go("status past program", () => then.click());
+        need("the program of that moment is not told", document.querySelector(".live-facts") && document.querySelector(".live.past"));
+        document.querySelector(".live-top .btn").click();
+      }
+      // The shield cannot be pressed until the picture is back at the table.
+      for (let i = 0; i < 80 && document.querySelector(".live-shield").disabled; i++) await new Promise(r => setTimeout(r, 50));
+      await this.go("status past things", () => document.querySelector(".live-shield").click());
+      for (let i = 0; i < 60 && document.querySelectorAll(".live-part").length < 3; i++) await new Promise(r => setTimeout(r, 50));
+      need("your things of that moment are not told", document.querySelector(".live.past") && document.querySelectorAll(".live-part").length >= 3);
+      document.querySelector(".live-top .btn").click();
+      need("one step back left the past", document.querySelector(".live.past"));
+      await this.go("status now", () => document.querySelector(".live-line > .btn").click());
+      need("still in the past", !document.querySelector(".live.past"));
+    }
+    await this.doors(need);
+  },
+  /** The search, and from one thing into the next, as people go. */
+  async doors(need) {
+    const $ = x => document.querySelector(x), $$ = x => [...document.querySelectorAll(x)], where = () => $(".live-where").textContent;
+    const wait = async ok => { for (let i = 0; i < 80 && !ok(); i++) await new Promise(r => setTimeout(r, 50)); return ok(); };
+    const press = e => document.dispatchEvent(new KeyboardEvent("keydown", { key: e, bubbles: true })), panel = () => $$(".live-side .live-feed button.live-link");
+    const find = async (words, name) => {
+      const box = $("#go-q");
+      box.focus(); if ($("#go-list").hidden) Find.start();
+      box.value = words; box.dispatchEvent(new Event("input"));
+      const hit = () => $$("#go-list button").find(b => b.querySelector("strong").textContent === name);
+      need("the search does not know: " + words, await wait(hit));
+      hit()?.click();
+    };
+    need("the list of the search is open by itself", $("#go-list").hidden);
+    await this.go("find a company", () => find("cloud", "Example Cloud"));
+    need("not at the company", await wait(() => where().includes("Example Cloud") && panel().length > 0));
+    await wait(() => !panel()[0].disabled && $(".live-thing.sat button.tile"));
+    await this.go("company, then its program", () => panel()[0].click());
+    need("no program behind the company", await wait(() => $(".live-facts")) && where().split("›").length === 3);
+    await wait(() => $$(".live-thing.sat small").some(x => /[↓]/.test(x.textContent)));
+    await this.go("back to the company", () => press("Escape"));
+    need("back leads elsewhere", await wait(() => where().endsWith("Example Cloud")));
+    press("Escape");
+    need("the last step back is not the table", where() === t("live.here"));
+    await this.go("internet", () => $$(".live-top .btn").find(b => b.textContent === t("live.net")).click());
+    need("the companies are not listed", await wait(() => panel().length >= 3));
+    await this.go("find passwords", () => find(t("live.secrets").slice(0, 5).toLowerCase(), t("find.secrets")));
+    need("who opened the passwords is not said", await wait(() => $(".live-side .live-acts .btn")) && where().includes(t("live.secrets")));
+    await this.go("ai tools in the picture", () => $$(".live-top .btn").find(b => b.textContent === t("one.ai")).click());
+    need("no AI tools", await wait(() => panel().length > 0));
+    await this.go("ai tool in the picture", () => panel()[0].click());
+    need("the AI tool says nothing", await wait(() => $$(".live-side h3").length >= 2 && !where().endsWith(t("nav.ai"))));
+    await this.go("under the table", () => $$(".live-top .btn").find(b => b.textContent === "Windows").click());
+    need("no groups of Windows", await wait(() => panel().length >= 4));
+    await this.go("windows settings", () => panel().at(-1).click());
+    need("not in the settings of Windows", await wait(() => where().includes(t("one.win.settings"))));
+    await this.go("month", () => $('.live-scale [data-k="month"]').click());
+    need("no columns for the days", await wait(() => $$(".live-far button").length > 3));
+    await this.go("one day of the month", () => $$(".live-far button").at(-2).click());
+    need("the day is not chosen", await wait(() => $(".live-far .on") && $(".live-side h2").textContent !== t("one.far.month")));
+    await this.go("year", () => $('.live-scale [data-k="year"]').click());
+    await this.go("day again", () => $('.live-scale [data-k="day"]').click());
+    need("still far away", !$(".live-line.far") && where() === t("live.here"));
+    await this.go("find nothing", () => { $("#go-q").focus(); if ($("#go-list").hidden) Find.start(); $("#go-q").value = "no-such-thing"; $("#go-q").dispatchEvent(new Event("input")); });
+    need("the full search or the question is not offered", $$("#go-list button").length === 2 && $$("#go-list button")[1].textContent.includes(t("find.k.all")));
+    Find.stop();
+    await this.go("find a setting", () => find(t("settings.rules").toLowerCase(), t("settings.rules")));
+    need("the settings are not open", Sheet.open && await wait(() => $("#sheet-body .rules")));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    need("Escape does not close the list", !Sheet.open && current === "status");
+  },
+  async tour() {
+    const list = look === "menu" ? "#view" : "#sheet-body";
+    window.addEventListener("error", e => this.errors.push(this.step + ": " + e.message));
+    window.addEventListener("unhandledrejection", e => this.errors.push(this.step + ": " + (e.reason && e.reason.message || e.reason)));
+    const entries = await call("startup");
+    const collect = x => { if (Array.isArray(x)) x.forEach(collect); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) typeof v === "object" ? collect(v) : /^(name|command|file)$/i.test(k) && /[\u0400-\u04FF]/.test(v) && !/^(Прокси|Настройки)/.test(v) && this.own.push(v); };
+    collect(entries);
+    await this.go("status", async () => { await loadStatus(); await show("status"); });
+    const need = (what, ok) => { if (!ok) this.errors.push(this.step + ": " + what); };
+    need("no programs in the picture", document.querySelector(".live-node"));
+    {
+      const strip = document.querySelector(".update-strip"), dot = document.getElementById("new-dot"), real = status.update;
+      let was = null;
+      try { was = localStorage.getItem("updateLater"); localStorage.removeItem("updateLater"); } catch { }
+      status.update = "9.9.9"; showUpdate();
+      need("a new version is not shown", !strip.hidden && strip.textContent.includes("9.9.9") && !dot.hidden);
+      strip.querySelector(".quiet").click(); showUpdate();
+      need("Later hides the strip but not the dot", strip.hidden && !dot.hidden);
+      status.update = "9.9.10"; showUpdate();
+      need("an even newer version is shown again", !strip.hidden);
+      status.update = null; showUpdate();
+      need("no new version, nothing shown", strip.hidden && dot.hidden);
+      status.update = real;
+      try { if (was) localStorage.setItem("updateLater", was); else localStorage.removeItem("updateLater"); } catch { }
+      showUpdate();
+    }
+    await (look === "menu" ? this.menuStart(need) : this.pictureStart(need));
+    await this.go("overview", () => show("overview"));
+    need("the overview has no report", document.querySelector(list + " .report-head") && document.querySelector(list + " .cards"));
     for (const h of [24, 168]) await this.go("report " + h, () => { document.querySelectorAll(".report-head .chip")[h === 24 ? 1 : 2]?.click(); });
     for (const f of ["important", "all", "red"]) await this.go("signals " + f, () => show("signals", { filter: f, learned: true }));
     await this.go("signals of an AI job", () => show("signals", { filter: "important", learned: false }));
-    const job = document.querySelector("#view .job");
+    const job = document.querySelector(list + " .job");
     const midnight = new Date().getHours() === 0 && new Date().getMinutes() < 30; // the day ends a job: the samples are in two
     if (!midnight) need("the AI job in one row", job && !job.classList.contains("open") && job.querySelectorAll(".signal").length === 2);
     if (job && !midnight) {
@@ -2037,30 +2396,31 @@ const Check = {
       if (first.pid) { await this.go("story", () => openStory(first.pid, null, first.image)); closeDrawer(); }
     } else this.errors.push("signals: an empty list in spite of the sample signals");
     await this.go("programs", () => show("programs"));
-    need("who follows the keys and the copied text", document.querySelectorAll("#view .peeks-box li").length > 1);
-    need("who asks for the numbers", document.querySelectorAll("#view .asks-box li").length > 1);
+    need("who follows the keys and the copied text", document.querySelectorAll(list + " .peeks-box li").length > 1);
+    need("who asks for the numbers", document.querySelectorAll(list + " .asks-box li").length > 1);
     for (const days of [1, 7, 30]) await this.go("ai tools " + days, () => { aiOpts.days = days; return show("ai"); });
-    need("the AI tools", document.querySelectorAll("#view .ai-tool").length > 1 && document.querySelectorAll("#view .ai-folders tbody tr").length > 0 && document.querySelectorAll("#view .ai-bars li").length > 0);
-    need("a program that may be an AI tool", document.querySelector("#view .ai-maybe"));
-    need("signals of AI tools", document.querySelector("#view .ai-watch button"));
-    const tools = () => [...document.querySelectorAll("#view .ai-tool strong")].map(x => x.textContent).join();
+    need("the AI tools", document.querySelectorAll(list + " .ai-tool").length > 1 && document.querySelectorAll(list + " .ai-folders tbody tr").length > 0 && document.querySelectorAll(list + " .ai-bars li").length > 0);
+    need("a program that may be an AI tool", document.querySelector(list + " .ai-maybe"));
+    need("signals of AI tools", document.querySelector(list + " .ai-watch button"));
+    const tools = () => [...document.querySelectorAll(list + " .ai-tool strong")].map(x => x.textContent).join();
     const order = tools();
     this.otherWay = true;
-    await this.go("ai tool", () => [...document.querySelectorAll("#view .ai-tool")].at(-1)?.click());
-    need("the AI tools stay in place when one is opened", tools() === order && document.querySelector("#view li:last-child > .ai-tool.on"));
+    await this.go("ai tool", () => [...document.querySelectorAll(list + " .ai-tool")].at(-1)?.click());
+    need("the AI tools stay in place when one is opened", tools() === order && document.querySelector(list + " li:last-child > .ai-tool.on"));
     await this.go("ai tools again", () => show("ai"));
     need("the last active AI tool first on a new opening", tools() !== order);
     this.otherWay = false;
     for (const days of [0, 1, 7, 30]) await this.go("load " + days, () => { Object.assign(loadOpts, { days, open: "" }); return show("load"); });
+    need("the busy programs are not listed", document.querySelector(list + " .load-box"));
     need("the busy programs are in two lists", document.querySelectorAll(".load-box").length === 2 && document.querySelectorAll(".load-box.away .load-row").length > 2);
     await this.go("load program", async () => { document.querySelector(".load-box.away .load-row.warn")?.click(); await new Promise(r => setTimeout(r, 200)); });
     need("an unknown program busy while you are away has its chart and buttons", document.querySelectorAll(".load-hours div").length === 30 && document.querySelectorAll(".load-more .btn").length >= 2);
     Object.assign(loadOpts, { days: 1, open: "" });
     for (const days of [1, 7, 30, 365]) await this.go("traffic " + days, () => { trafficOpts.days = days; return show("traffic"); });
-    if (!document.querySelector("#view .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
-    await this.go("traffic program", () => document.querySelector("#view .grid tbody tr")?.click());
+    if (!document.querySelector(list + " .traffic-chart .in")) this.errors.push("traffic: no columns in spite of the sample data");
+    await this.go("traffic program", () => document.querySelector(list + " .grid tbody tr")?.click());
     await this.go("traffic program again", () => show("traffic"));
-    need("whom a program talks to", document.querySelectorAll("#view .talks li").length > 3);
+    need("whom a program talks to", document.querySelectorAll(list + " .talks li").length > 3);
     await this.go("traffic home", () => { Object.assign(trafficOpts, { home: true, program: null }); return show("traffic"); });
     await this.go("sites", () => show("sites"));
     need("a leaked site does not say what to do", /example\.com/.test(document.querySelector(".site.wait:not(.mail) strong")?.textContent) && document.querySelector(".site.wait:not(.mail) .do"));
@@ -2087,22 +2447,42 @@ const Check = {
     need("that cannot be taken back", document.querySelector(".site.wait"));
     await this.go("devices", () => show("devices"));
     await this.go("startup", () => show("startup"));
-    await this.go("startup item", () => document.querySelector("#view .start-item")?.click());
+    await this.go("startup item", () => document.querySelector(list + " .start-item")?.click());
     closeDrawer();
-    await this.go("startup off item", () => { const off = [...document.querySelectorAll("#view .start-item.off")][0]; off && off.click(); });
+    await this.go("startup off item", () => { const off = [...document.querySelectorAll(list + " .start-item.off")][0]; off && off.click(); });
     closeDrawer();
     await this.go("startup settings", () => show("startup", { tab: "settings" }));
     await this.go("startup background", () => show("startup", { tab: "background" }));
-    await this.go("background item", () => document.querySelector("#view .win-item")?.click());
+    await this.go("background item", () => document.querySelector(list + " .win-item")?.click());
     closeDrawer();
     // Pressed twice quickly, a page is there once; pressed on the way to another, it does not come along.
-    const pages = document.getElementById("view").children;
-    for (const name of ["status", "signals", "programs", "ai", "traffic", "load", "devices", "startup", "settings"]) {
-      await this.go(name + " twice", () => Promise.all([show(name), show(name)]));
-      need("shown twice", pages.length === 1 && pages[0].childElementCount > 0 && document.querySelectorAll(".live-stage").length === (name === "status" ? 1 : 0));
+    // The choice of a look: in Settings, asked the first time, and told of once to those who had Messiah before.
+    await this.go("the looks", () => document.getElementById("look-open").click());
+    need("the button outside leads elsewhere", document.activeElement?.matches(".look:not([data-look='" + look + "'])"));
+    need("the look cannot be chosen", document.querySelectorAll(list + " .look").length === 2 && document.querySelector(list + ' .look[aria-pressed="true"]')?.dataset.look === look);
+    await this.go("the first question", async () => {
+      const answer = askLook();
+      need("no two pictures in the question", document.querySelectorAll("#ask-look .look svg").length === 2);
+      document.querySelector('#ask-look [data-look="menu"]').click();
+      need("the question does not take the answer", await answer === "menu" && !document.getElementById("ask-look"));
+    });
+    if (look === "menu") {
+      localStorage.setItem("newLook", "tell");
+      await this.go("told of the new look", () => show("status"));
+      need("the new look is not told of", document.querySelector(".look-strip"));
+      document.querySelector(".look-strip .quiet")?.click();
+      await this.go("not told again", () => show("status"));
+      need("told again after No", !document.querySelector(".look-strip"));
     }
-    await this.go("status, then signals", () => Promise.all([show("status"), show("signals")]));
-    need("the start page came along", pages.length === 1 && !document.querySelector(".live-stage"));
+    const pages = document.querySelector(list).children;
+    for (const name of ["overview", "signals", "programs", "ai", "traffic", "load", "devices", "startup", "settings"]) {
+      await this.go(name + " twice", () => Promise.all([show(name), show(name)]));
+      need("shown twice", pages.length === 1 && pages[0].childElementCount > 0 && document.querySelectorAll(".live-stage").length === (look === "menu" && name !== "overview" ? 0 : 1));
+    }
+    await this.go("traffic, then signals", () => Promise.all([show("traffic"), show("signals")]));
+    need("the first list came along", pages.length === 1 && !document.querySelector(list + " .traffic-chart"));
+    await this.go("a new picture twice", () => Promise.all([showHome(), showHome()]));
+    need("two pictures", document.querySelectorAll(".live-stage").length === 1);
     // A question in your own words, then one from a button: both are in the same conversation, signed by the model.
     await this.go("ask", async () => {
       await openAsk("Какво прави python.exe?");
@@ -2155,7 +2535,7 @@ const Check = {
         need("the names of the files read there are not shown", /paper\.pdf/.test(document.querySelector(".visit-names li")?.textContent));
       }
       if (tab === "notify") need("the three levels are not explained", document.querySelectorAll(".levels li").length === 3);
-      if (tab === "advisor") need("an AI on the internet is offered", !/claude|mcp/i.test(document.querySelector("#view").innerText));
+      if (tab === "advisor") need("an AI on the internet is offered", !/claude|mcp/i.test(document.querySelector(".tab-body").innerText));
       if (tab === "advisor") {
         const menu = document.querySelector(".models select"), names = () => [...document.querySelectorAll(".models .btn")].map(b => b.textContent).join("|");
         const choose = what => { menu.value = [...menu.options].find(o => what.test(o.text)).value; menu.onchange(); };
@@ -2264,22 +2644,29 @@ const Demo = {
           days.push({ day: x.getFullYear() + "-" + two(x.getMonth() + 1) + (n > 31 ? "" : "-" + two(x.getDate())), sent: k * sumOut * G, received: k * sumIn * G, homeSent: k * sumOut * G / 9, homeReceived: k * sumIn * G / 20 });
           if (n > 31) x.setMonth(x.getMonth() + 1); else x.setDate(x.getDate() + 1);
         }
+        if (a.only) all = (x => x ? x.received / G / sumIn : 0)(days.find(x => x.day === a.only));
         return { first: from, from, months: n > 31, days, programs: list.map(([image, i, o]) => ({ program: image.toLowerCase(), image, name: image.split("\\").pop(), trackers: image.includes("rowser") ? 2 : 0,
           received: all * i * G, sent: all * o * G, homeReceived: all * i * G / 20, homeSent: all * o * G / 9 })) };
       },
       live: () => {
-        const at = (Date.now() - this.now) / 1000, K = 1024, P = (id, name, i, o, personal, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, keys: [name], pid: 100, start: this.ago(60), running: 1,
+        const at = (Date.now() - this.now) / 1000, K = 1024, P = (id, name, i, o, personal, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, keys: [name, ("C:\\Program Files\\" + id + "\\" + name).toLowerCase()], pid: 100, start: this.ago(60), running: 1,
           received: 4e6 + i * K * at, sent: 9e5 + o * K * at, personal: personal || 0, secrets: 0, ai: null, blocked: null, ...more });
-        return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40), P("chat", "chat.exe", 60, 50, 0, { label: "Chat Studio" }), P("music", "music.exe", 160, 2),
-          P("py", "python.exe", 3, 700, 42 + Math.floor(at / 2), { image: s[0].image, secrets: 1, ai: "Cursor.exe", pid: 9120 }), P("cloud", "cloud.exe", 4, 120, 6 + Math.floor(at / 5)),
-          P("mail", "mail.exe", 9, 2), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5),
+        return { total: 23, lastId: s[0].id, programs: [P("browser", "browser.exe", 900, 40, 0, { load: 12.4 }), P("chat", "chat.exe", 60, 50, 0, { label: "Chat Studio" }), P("music", "music.exe", 160, 2, 0, { load: 1.6 }),
+          P("py", "python.exe", 3, 700, 42 + Math.floor(at / 2), { image: s[0].image, secrets: 1, ai: "Cursor.exe", pid: 9120 }), P("cloud", "cloud.exe", 4, 120, 6 + Math.floor(at / 5), { load: .7 }),
+          P("mail", "mail.exe", 9, 2, 0, { load: .4 }), P("sync", "sync.exe", 0, 0, 0, { blocked: 1 }), P("windows", "Windows", 30, 5),
           ...["notes", "photos", "backup", "calendar", "games", "store", "office", "printer", "radio", "maps", "editor", "news", "clock", "scanner"].slice(0, +(new URLSearchParams(location.search).get("more") || 0)).map((n, i) => P(n, n + ".exe", 20 / (i + 1), 6 / (i + 1)))],
           alerts: a.full ? s.filter(x => x.severity > 0 && !x.acked && !x.learned).sort((x, y) => y.severity - x.severity).slice(0, 3).map(x => ({ ...x, running: x.pid > 0 })) : null,
           waits: a.full ? Object.fromEntries([["python.exe", s.filter(x => x.process === "python.exe" && !x.acked)], ["cloud.exe", s.filter(x => x.kind === "autorun" && !x.acked)]].filter(([, w]) => w.length)
             .map(([k, w]) => [k, { ...w[0], red: w.filter(x => x.severity === 2).length, yellow: w.filter(x => x.severity === 1).length }])) : null,
           day: a.full ? { newOnline: 2, groups: [s.find(x => x.kind === "leak"), s.find(x => x.kind === "autorun")].filter(Boolean).map(x => ({ key: x.process || "kind|" + x.kind, name: x.process, label: null, image: x.image, kind: x.kind,
             title: x.title, same: 1, others: 0, severity: x.severity, count: 1, new: x.acked ? 0 : 1, id: x.id, ts: x.ts })).sort((x, y) => y.new - x.new || y.severity - x.severity) } : null,
-          hours: a.full ? Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })) : null };
+        };
+      },
+      companies: () => {
+        const rows = [["Example Video", "IE", 2.1e5, 4.4e7, [], ["browser"]], ["Example Hosting", "DE", 7.3e6, 8e4, [], ["py", "cloud"]], ["Example Cloud", "US", 9e5, 6.1e6, ["example.com", "files.example.net"], ["browser", "chat", "cloud"]], ["Example Systems", "US", 3e5, 2e6, ["update.example.com"], ["windows"]],
+          ["Example Mail", "BG", 1e4, 3e4, ["mail.example.org"], ["mail"]], ["", "", 4e4, 9e4, [], ["browser", "py"]]], names = { py: "python.exe", windows: "Windows" };
+        return { on: true, ready: true, first: this.ago(3 * 1440).slice(0, 10), companies: rows.map(([owner, country, sent, received, sites, who]) => ({ owner, country, sent, received, sites, provider: false,
+          programs: who.map((w, i) => { const name = names[w] || w + ".exe", part = who.length === 1 ? 1 : i ? .35 / (who.length - 1) : .65; return { program: name, name, image: "C:\\Program Files\\" + w + "\\" + name, sent: sent * part, received: received * part }; }) })) };
       },
       dayOf: () => s.filter(x => (x.process || "kind|" + x.kind) === a.key && x.severity > 0),
       ackDay: () => { s.forEach(x => { if ((x.process || "kind|" + x.kind) === a.key && x.id <= a.upTo) x.acked = 1; }); return 1; },
@@ -2288,7 +2675,35 @@ const Demo = {
       touched: () => ({ personal: a.id === "py" ? 42 : 0, secrets: a.id === "py" ? 1 : 0, personalFolders: a.id === "py" ? [{ folder: lang === "bg" ? "<Документи>\\Договори" : "<Documents>\\Contracts", files: 30 }, { folder: lang === "bg" ? "<Работен плот>" : "<Desktop>", files: 12 }] : [], moreFolders: 0,
         personalLast: a.id === "py" ? (lang === "bg" ? ["договор 2026.pdf", "сметка декември.xlsx", "снимка.jpg"] : ["contract 2026.pdf", "bill december.xlsx", "photo.jpg"]).map((file, i) => ({ file, path: file, at: this.ago(3 + i) })) : [], secretNames: a.id === "py" ? [lang === "bg" ? "файл с ключове (.env)" : "a file with keys (.env)"] : [], uncounted: a.id === "windows", since: this.ago(190), guards: 1, paused: 0,
         entered: a.id === "py" ? ["D:\\Work"] : [], users: a.id === "browser" ? ["Messiah", "Game Launcher"] : [] }),
+      // Sample moments: a leak with its helper, and the same hours of today for everyone.
       hour: () => a.hour === 8 || a.hour === 5 ? s.slice(a.hour === 8 ? 0 : 1).map(x => ({ ...x, ts: new Date(new Date().setHours(a.hour, 20, 0, 0)).toISOString() })) : [],
+      hours: () => Array.from({ length: 24 }, (_, h) => ({ received: h > new Date().getHours() ? 0 : 4e8 * (1 + Math.sin(h * 1.3)) * (h > 6 ? 1 : .02), sent: h > new Date().getHours() ? 0 : 2e7, red: h === 8 ? 1 : 0, yellow: h === 5 ? 2 : 0 })),
+      times: () => {
+        const d = new Date(); d.setDate(d.getDate() - a.ago);
+        const end = a.ago ? 288 : Math.floor((new Date().getHours() * 60 + new Date().getMinutes()) / 5) + 1, wave = (i, k) => Math.max(0, Math.sin(i / 17 + k * 1.7) + Math.sin(i / 5.3 + k) * .5), at = i => { const x = new Date(d); x.setHours(0, i * 5 + 2, 0, 0); return x.toISOString(); };
+        const bad = Math.floor(end * .62), more = Math.floor(end * .3), points = (k, o, i, f) => Array.from({ length: end }, (_, j) => { const w = j < 84 && k > 1 ? 0 : wave(j, k); return [j, o * w, i * w, w > .9 ? f : 0, 0, 0, 0]; }).filter(x => x[1] + x[2] > 0);
+        const P = (name, id, image, pts) => ({ id: name, name, image: image || "C:\\Program Files\\" + id + "\\" + name, points: pts });
+        const worst = s.find(x => x.kind === "leak"), start = s.find(x => x.kind === "autorun");
+        return { date: isoDay(d), minutes: 5, first: this.ago(5 * 1440),
+          signals: [worst && { ...worst, ts: at(bad + 1) }, start && { ...start, ts: at(more) }].filter(Boolean),
+          programs: [P("browser.exe", "browser", null, points(0, 9e5, 4e7, 0)), P("music.exe", "music", null, points(1, 1e4, 8e6, 0)), P("chat.exe", "chat", null, points(2, 2e5, 9e5, 0)), P("mail.exe", "mail", null, points(3, 3e4, 4e5, 0)),
+            P("cloud.exe", "cloud", null, points(4, 6e5, 2e4, 2)), P("notes.exe", "notes", null, points(5, 1e4, 3e4, 1)), P("photos.exe", "photos", null, points(6, 4e4, 2e6, 3)), P("backup.exe", "backup", null, points(7, 5e6, 1e4, 4)),
+            P("python.exe", "python", s[0].image, [[bad - 1, 0, 2e4, 14, 0, 0, 0], [bad, 3e5, 1e4, 27, 1, 2, 0], [bad + 1, 2.1e6, 1e4, 0, 0, 0, 0], [bad + 2, 4e4, 0, 0, 0, 0, 0]])] };
+      },
+      things: () => {
+        const P = (id, name, opened, last, more) => ({ id, name, image: "C:\\Program Files\\" + id + "\\" + name, opened, changed: 0, deleted: 0, last: this.ago(last), allowed: false, signal: null, new: false, ...more }), k = a.days > 1 ? 5 : 1;
+        return { from: this.ago(1440 * a.days), first: this.ago(4000), secrets: [{ ...P("py", "python.exe", 1, 3), names: [lang === "bg" ? "файл с ключове (.env)" : "a file with keys (.env)"] }], personal: [P("py", "python.exe", 41 * k, 3), P("cloud", "cloud.exe", 6 * k, 20), P("editor", "editor.exe", 4 * k, 90, { changed: 3 }), P("photos", "photos.exe", 2 * k, 200), P("old", "viewer.exe", 1, 400)],
+          guards: [{ path: "C:\\Users\\Ivan\\Documents\\Лично", paused: false, who: [P("writer", "writer.exe", 3, 1, { allowed: true })] }, { path: lang === "bg" ? "D:\\Договори" : "D:\\Contracts", paused: false, who: [] }, { path: "D:\\Архив", paused: true, who: [] }],
+          signals: s.filter(x => ["leak", "secret"].includes(x.kind)) };
+      },
+      replay: () => {
+        const x = s.find(x => x.id === a.id); if (!x || !["leak", "secret", "mass-change"].includes(x.kind)) return null;
+        const at = q => new Date(Date.parse(x.ts) - q * 1000).toISOString(), who = "python.exe";
+        return { chain: [{ name: "Cursor.exe", image: "C:\\Program Files\\Cursor\\Cursor.exe", start: at(300) }, { name: who, image: x.image, start: at(60) }],
+          steps: [{ at: at(52), do: "open", who, what: "<Документи>\\Проекти", n: 1, bytes: 0, file: "план.docx" }, { at: at(47), do: "open", who, what: "<Документи>\\Проекти", n: 38, bytes: 0, file: "a.txt" },
+            { at: at(40), do: "open", who, what: ".env", n: 1, bytes: 0, file: ".env", secret: true }, { at: at(21), do: "send", who, what: "files.example.net (203.0.113.7:443)", n: 0, bytes: 1150000 }, { at: at(6), do: "send", who, what: "files.example.net (203.0.113.7:443)", n: 0, bytes: 1250000 }],
+          to: [{ name: "files.example.net", bytes: 2400000 }], told: x.ts };
+      },
       programs: () => [
         { pid: 9120, name: "python.exe", image: s[0].image, start: this.ago(4), end: null, parent: "explorer.exe → Cursor.exe", ai: "Cursor.exe", sent: 2516582, places: 2, personal: 41, secrets: 1, changed: 0, deleted: 0 },
         { pid: 3312, name: "brave.exe", image: "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe", start: this.ago(200), end: null, parent: "explorer.exe", ai: null, sent: 18400000, places: 37, personal: 0, secrets: 0, changed: 0, deleted: 0 },
@@ -2301,10 +2716,11 @@ const Demo = {
           { where: "172.64.151.110:443", name: "video.twimg.com", bytes: 37000 }, { where: "140.82.121.4:443", name: "github.com", bytes: 29000 },
           { where: "140.82.121.6:443", name: "api.github.com", bytes: 6000 }, { where: "104.18.28.234:443", name: "grok.com", bytes: 4000 }, { where: "104.18.29.234:443", name: "grok.com", bytes: 3000 }], personalFolders: "<Документи>\\Проекти (38), <Документи> (3)",
         secretList: ["<Документи>\\Проекти\\.env (файл с ключове (.env))"], changedFolders: "", deletedFolders: "", children: [{ pid: 9150, name: "git.exe" }] }),
-      devices: () => ({ usb: [{ name: "Apple iPhone", kind: "phone", here: true, first: this.ago(14000), last: this.ago(25) }, { name: "USB Flash Disk", kind: "disk", here: false, first: this.ago(9000), last: this.ago(4300) }], networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "Router maker" }],
+      devices: () => ({ signals: [], usb: [{ name: "Apple iPhone", kind: "phone", here: true, first: this.ago(14000), last: this.ago(25) }, { name: "USB Flash Disk", kind: "disk", here: false, first: this.ago(9000), last: this.ago(4300) }], networks: ["Wi-Fi „Вкъщи“"], routers: [{ net: "Wi-Fi „Вкъщи“", ip: "192.168.1.1", mac: "02-00-5E-10-00-01", maker: "Router maker" }],
         devices: [{ net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-02", ip: "192.168.1.20", online: true, maker: "Samsung Electronics", name: "Living-room-TV", nameFrom: "mdns", kind: "tv", model: "UE43", since: this.ago(2000) },
                   { net: "Wi-Fi „Вкъщи“", mac: "02-00-5E-10-00-03", ip: "192.168.1.31", online: true, maker: "сменящ се адрес (телефон или лаптоп)", name: "iPhone", nameFrom: "mdns", kind: "phone", given: "Телефонът ми", since: this.ago(30) },
-                  { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, last: this.ago(95), maker: null, since: this.ago(5000) }] }),
+                  { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-04", ip: null, online: false, last: this.ago(95), maker: null, since: this.ago(5000) },
+                  { net: "Wi-Fi „Вкъщи“", mac: "00-00-5E-00-53-05", ip: "192.168.1.40", online: true, maker: null, new: true, since: this.ago(12) }] }),
       startup: () => {
         const it = (group, name, where, command, file, signer, extra) => Object.assign({ group, name, where, command, file, signer, windows: false, on: true, missing: false,
           since: null, changed: null, signal: 0, new: false, level: 0, flags: [], key: group + "|" + name, measure: null }, extra, {

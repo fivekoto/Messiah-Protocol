@@ -109,7 +109,7 @@ internal static class Program
         if (args.Length >= 1 && args[0] == "owners")
             return Owners.Cli(args[1..]);
         if (args.Length >= 2 && args[0] == "ui-check")
-            return UiCheck.Run(args[1]);
+            return UiCheck.Run(args[1], args.Length > 2 && args[2] is ("bg" or "en") ? args[2] : null, args.Length > 3 && args[3] is ("menu" or "picture") ? args[3] : null);
         if (args.Contains("--self-check"))
             return SelfCheck();
 

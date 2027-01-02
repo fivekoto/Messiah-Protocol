@@ -1,4 +1,4 @@
-using System.IO.Pipes;
+﻿using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -92,16 +92,21 @@ internal sealed class Api
             },
             ["programs"] = _ => etw.Programs(),
             ["live"] = a => Picture.Now(etw, store, jobs, Bool(a, "full")),
-            ["waiting"] = a => store.RecentFor(Keys(a), DateTime.Today),
+            ["hours"] = _ => Picture.Hours(etw, store, DateTime.Now),
+            ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
+            ["waiting"] = a => store.RecentFor(Keys(a), Picture.SeenSince(DateTime.Now)),
             ["ackProgram"] = a => store.AckFor(Keys(a), Long(a, "upTo")),
             ["dayOf"] = a => Picture.DayOf(store, DateTime.Today, Str(a, "key")),
             ["ackDay"] = a => Picture.AckDay(store, DateTime.Today, Str(a, "key"), Long(a, "upTo")),
             ["touched"] = a => etw.Touched(Str(a, "id") ?? ""),
-            ["hour"] = a => Shown(store.SignalsOfHour(DateTime.Today.AddHours(Math.Clamp(Long(a, "hour"), 0, 23)))),
-            ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program")),
+            ["things"] = a => Picture.Things(etw, store, core.Config, (int)Long(a, "days", 1), (int)Math.Clamp(Long(a, "ago"), 0, Traffic.KeepSlotDays), (int)Math.Clamp(Long(a, "until", -1), -1, 300)),
+            ["traffic"] = a => etw.Traffic.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), Opt(a, "program"), Opt(a, "only")),
             ["load"] = a => etw.Load.View(store, (int)Math.Clamp(Long(a, "days", 1), 0, Load.KeepDays)),
             ["loadOf"] = a => etw.Load.Of(store, (int)Math.Clamp(Long(a, "days", 1), 1, Load.KeepDays), Str(a, "program")),
+            ["times"] = a => etw.Traffic.Day(store, DateTime.Today.AddDays(-Math.Clamp(Long(a, "ago"), 0, Traffic.KeepSlotDays))),
+            ["replay"] = a => store.Replay(Long(a, "id")),
             ["talks"] = a => etw.Traffic.With(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), Keys(a), core.Config.AddressLists),
+            ["companies"] = a => etw.Traffic.Companies(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), core.Config.AddressLists),
             ["peeks"] = a => core.Peeks.View(Keys(a)),
             ["asks"] = a => core.Asks.View(store, etw.ImageOf, Keys(a)),
             ["aiTools"] = a => etw.Work.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), core.Config),
@@ -215,7 +220,7 @@ internal sealed class Api
         {
             Version = typeof(Api).Assembly.GetName().Version?.ToString(3),
             Red = left.Red, Yellow = left.Yellow, left.Usual, left.All, LastId = store.LastSignalId(),
-            Learning = bus.Learning,
+            Learning = bus.Learning, Installed = installed.ToString("O"),
             LearningUntil = installed.AddDays(core.Config.LearningDays).ToString("O"),
             Watching = core.EtwRunning,
             Lost = etw.Lost,
@@ -469,6 +474,8 @@ internal sealed class Api
         var since = store.SeenWith("lan|").ToDictionary(r => ((string)r["key"]!)[4..], r => (string?)r["since"]);
         var nets = now.Keys.Select(k => k[..k.LastIndexOf('|')]).Concat(routers.Keys.Where(k => k.StartsWith("router|")).Select(k => k.Split('|')[1])).Distinct().ToList();
         var list = new List<object>();
+        // What was told about the network this month; the newest first.
+        var told = store.SignalsAbout(DateTime.Today.AddDays(-30), new[] { "lan-device", "gateway", "wifi", "router-door" }).Where(s => (long)s["severity"]! > 0 && (long)s["learned"]! == 0).ToList();
         Presence.Sweep();
         var at = DateTime.Now;
         var here = Presence.Keys.Where(k => Presence.Here(k, at) && nets.Contains(k[..k.LastIndexOf('|')])).ToDictionary(k => k, k => Presence.Get(k)!.Ip);
@@ -488,6 +495,7 @@ internal sealed class Api
                 Net = net, Mac = mac, Ip = here.GetValueOrDefault(key), Online = here.ContainsKey(key), Last = Presence.Get(key)?.At.ToString("O"),
                 Maker = Oui.Maker(mac), Name = name, NameFrom = how, Model = model, Kind = kind, Given = given, Since = since.GetValueOrDefault(key),
                 Normal = store.IsNormal("lan-device|" + key),
+                New = told.Any(s => (string?)s["key"] == "lan-device|" + key && (long)s["acked"]! == 0),
             });
         }
         var gateways = routers.Where(kv => kv.Key.StartsWith("router|")).Select(kv =>
@@ -495,7 +503,7 @@ internal sealed class Api
             var p = kv.Key.Split('|');
             return new { Net = p[1], Ip = p[2], Mac = kv.Value, Maker = Oui.Maker(kv.Value), DeviceNames.Get(kv.Value).Model };
         });
-        return new { Networks = nets, Routers = gateways, Devices = list, Looking = looking || Presence.Looking, Searching = Presence.Looking,
+        return new { Signals = told.Take(12), Networks = nets, Routers = gateways, Devices = list, Looking = looking || Presence.Looking, Searching = Presence.Looking,
             Usb = DeviceWatcher.Plugs(store).Values.OrderBy(p => p.Left != null).ThenByDescending(p => p.Last)
                 .Select(p => new { p.Name, p.Kind, Here = p.Left == null, First = p.First.ToString("O"), Last = p.Last.ToString("O") }) };
     }

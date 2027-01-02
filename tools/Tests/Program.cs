@@ -36,10 +36,25 @@ void DataIsClosed()
     bool OnlyThem(System.Security.AccessControl.FileSystemSecurity s) =>
         s.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Cast<System.Security.AccessControl.AuthorizationRule>()
             .Select(r => r.IdentityReference.Value).Distinct().Order().SequenceEqual(new[] { "S-1-5-18", "S-1-5-32-544" });
+    // Another folder, left open on purpose.
+    static System.Security.AccessControl.DirectorySecurity Opened(DirectoryInfo beside)
+    {
+        var open = Directory.CreateTempSubdirectory("messiah-open-");
+        try { Paths.Close(open.FullName, readable: true); return open.GetAccessControl(); }
+        finally { open.Delete(); }
+    }
     Paths.Close(dir.FullName);
     try
     {
         Check("data: the folder is for Windows and administrators only", OnlyThem(dir.GetAccessControl()));
+        Check("data: can be left open to read", !OnlyThem(Opened(dir)));
+        if (!Paths.IsElevated())
+        {
+            var word = Path.GetTempFileName();
+            Check("data: but not by a file an ordinary program put there", !Paths.PutByAdmin(word));
+            File.Delete(word);
+        }
+        Check("data: only by one of an administrator or Windows", Paths.PutByAdmin(Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts")) && !Paths.PutByAdmin(Path.Combine(dir.FullName, "none")));
         Check("data: so is a file that was in it before", OnlyThem(new FileInfo(old).GetAccessControl()));
         if (!Paths.IsElevated())
         {
@@ -274,6 +289,17 @@ try
             var view = System.Text.Json.JsonSerializer.Serialize(e.Traffic.With(store, 1, brave, true));
             Provider.Set(null);
             Check("your provider is marked, a browser is said to be one", view.Contains("\"Browser\":true") && view.Split("\"Provider\":true").Length == 2);
+            // The other way round: a company and the programs that talked to it.
+            var firms = System.Text.Json.JsonSerializer.SerializeToNode(e.Traffic.Companies(store, 1, true))!["Companies"]!.AsArray();
+            var cloud = firms.Single(c => (string?)c!["Owner"] == "Example Cloud")!;
+            Check("a company with the programs that talk to it", cloud["Programs"]!.AsArray().Select(p => (string?)p!["Name"]).Order().SequenceEqual(new[] { "brave.exe", "talker.exe" }) &&
+                cloud["Programs"]!.AsArray().Sum(p => (long)p!["Sent"]!) == (long)cloud["Sent"]!);
+            Check("its sites, but not those of a browser", cloud["Sites"]!.AsArray().Any(s => (string?)s == "files.example") && !cloud.ToJsonString().Contains("hobby"));
+            Check("an unknown company is there too", firms.Any(c => (string?)c!["Owner"] == ""));
+            store.AddTraffic(new DateTime(2026, 5, 3), new[] { (@"c:\apps\may.exe", @"C:\Apps\may.exe", 5L, 6L, 0L, 0L) });
+            string[] Of(string only) => System.Text.Json.JsonSerializer.SerializeToNode(e.Traffic.View(store, 366, null, only))!["Programs"]!.AsArray().Select(p => (string)p!["program"]!).ToArray();
+            Check("the programs of one day and of one month", Of("2026-05-03").SequenceEqual(new[] { @"c:\apps\may.exe" }) && Of("2026-05").Length == 1 && Of("2026-05-04").Length == 0 && !Of(DateTime.Today.ToString("yyyy-MM-dd")).Contains(@"c:\apps\may.exe"));
+            Check("anything else is not a period", Traffic.Period("2026-13-40") == null && Traffic.Period("x") == null && Traffic.Period(null) == null);
             store.Clean(DateTime.Now.AddDays(40));
             Check("kept for a month", store.Sites(DateTime.Today, talker).Count == 0 && store.Talks(DateTime.Today, new[] { @"c:\apps\talker.exe" }).Count == 0);
         });
@@ -882,6 +908,7 @@ try
         var many = e.Touched(id);
         Check("panel: only a few folders and names are listed, the rest are counted", many.PersonalFolders.Count == 3 && many.MoreFolders == 8 && many.PersonalLast.Count == 5 && many.PersonalLast[0].File == "a8.txt");
         Check("panel: the passwords and keys it opened are named, one kind once", did.SecretNames.Count == 1 && did.SecretNames[0].Contains(".env"));
+        Check("things: who opened passwords says which", e.SecretNames().Values.Single().Single().Contains(".env"));
         Check("panel: a shared part says which program uses it", did.Users.SequenceEqual(new[] { "launcher.exe" }));
         Check("panel: a guarded folder it entered is remembered", e.Find(part)!.Entered.Contains(@"D:\Work"));
         Check("panel: a folder no longer guarded is not listed", did.Guards == 0 && did.Entered.Count == 0);
@@ -1394,6 +1421,98 @@ try
         store.Dispose();
     }
 
+    // --- Your things, and who touched them ---
+    With((e, count) =>
+    {
+        var reader = Start(e, 0, @"C:\Apps\reader.exe"); var thief = Start(e, 0, @"C:\Apps\thief.exe"); var friend = Start(e, 0, @"C:\Apps\friend.exe");
+        for (var i = 0; i < 3; i++) e.Read(reader, docs + $"mine{i}.pdf");
+        var folder = new GuardFolder { Path = @"C:\Kept", Kill = false, Allow = { @"C:\Apps\friend.exe" } };
+        var cfg = new Config(); cfg.Guards.Add(folder); cfg.Guards.Add(new GuardFolder { Path = @"C:\Empty" });
+        e.OnGuard(e.Find(thief)!, @"C:\Kept\a.txt", folder, false);
+        e.OnGuard(e.Find(friend)!, @"C:\Kept\a.txt", folder, false);
+        var all = System.Text.Json.JsonSerializer.SerializeToNode(Picture.Things(e, e.Bus.Store, cfg, 1))!;
+        var personal = all["Personal"]!.AsArray();
+        Check("your files: who opened them and how many", personal.Count == 1 && (string)personal[0]!["Name"]! == "reader.exe" && (long)personal[0]!["Opened"]! == 3);
+        Check("nobody touched the passwords", all["Secrets"]!.AsArray().Count == 0);
+        var who = all["Guards"]![0]!["Who"]!.AsArray();
+        Check("a guarded folder: the stranger with its signal, the allowed one without", who.Count == 2 && (string)who[0]!["Name"]! == "thief.exe" && (long)who[0]!["Signal"]! > 0 && !(bool)who[0]!["Allowed"]!
+            && (string)who[1]!["Name"]! == "friend.exe" && (bool)who[1]!["Allowed"]! && who[1]!["Signal"] == null);
+        Check("the other folder is untouched", all["Guards"]![1]!["Who"]!.AsArray().Count == 0);
+        Check("the signals about your things are there", all["Signals"]!.AsArray().Count == 1);
+        // The same at a moment of the past: only what had happened by then.
+        var piece = (int)(Traffic.SlotOf(DateTime.UtcNow) - Traffic.SlotOf(DateTime.Today.ToUniversalTime()));
+        var then = System.Text.Json.JsonSerializer.SerializeToNode(Picture.Things(e, e.Bus.Store, cfg, 1, 0, piece))!;
+        Check("up to this moment: the same, but not who only runs now", then["Personal"]!.AsArray().Count == 1 && then["Guards"]![0]!["Who"]!.AsArray().Count == 1 && then["Signals"]!.AsArray().Count == 1);
+        var dayBefore = System.Text.Json.JsonSerializer.SerializeToNode(Picture.Things(e, e.Bus.Store, cfg, 1, 1, 280))!;
+        Check("yesterday: nothing yet", dayBefore["Personal"]!.AsArray().Count == 0 && dayBefore["Guards"]![0]!["Who"]!.AsArray().Count == 0 && dayBefore["Signals"]!.AsArray().Count == 0);
+        e.Visits.Count(@"C:\Kept", windows + @"\explorer.exe", @"C:\Kept\b.txt", DateTime.Now);
+        e.Visits.Count(@"C:\Kept", windows + @"\System32\SearchIndexer.exe", @"C:\Kept\b.txt", DateTime.Now);
+        var through = System.Text.Json.JsonSerializer.SerializeToNode(Picture.Things(e, e.Bus.Store, cfg, 1))!["Guards"]![0]!["Who"]!.AsArray();
+        Check("Explorer is there with what it read, the search is not", through.Any(v => (string)v!["Name"]! == "explorer.exe" && (long)v["Opened"]! == 1 && (bool)v["Allowed"]!) && through.All(v => (string)v!["Name"]! != "searchindexer.exe"));
+        var day = System.Text.Json.JsonSerializer.SerializeToNode(e.Traffic.Day(e.Bus.Store, DateTime.Today))!;
+        Check("the time line has the day's signals", day["Signals"]!.AsArray().Count == 1 && day["Programs"]!.AsArray().Count == 1);
+    });
+
+    // --- When it happened, and showing a signal again ---
+    With((e, count) =>
+    {
+        var parent = Start(e, 0, @"C:\Apps\app.exe");
+        var reader = Start(e, parent, @"C:\Apps\reader.exe"); var sender = Start(e, parent, @"C:\Apps\sender.exe");
+        e.OnSend(sender, Out1, 443, 7000);
+        for (var i = 0; i < 5; i++) e.Read(reader, docs + $"again{i}.pdf");
+        e.Stopped(reader, DateTime.Now);
+        e.OnSend(sender, Out1, 443, 102_400);
+        e.OnSend(sender, Out2, 443, 204_800);
+        Check("a leak to show again", count("leak", Severity.Red) == 1);
+        var id = (long)last!["id"]!;
+        var replay = e.Bus.Store.Replay(id);
+        Check("the replay knows who started whom", replay is { Chain: [.., { Name: "app.exe" }] });
+        Check("what was opened, by whom, also when that one has ended", replay!.Steps.Where(s => s.Do == "open").ToList() is [{ Who: "reader.exe", N: 5, File: "again0.pdf", Secret: false }]);
+        var sends = replay.Steps.Where(s => s.Do == "send").ToList();
+        Check("only what was sent after that, and it comes later", sends.Count > 0 && sends.Sum(s => s.Bytes) == replay.To.Sum(t => t.Bytes) && sends.All(s => s.Who == "sender.exe" && s.At >= replay.Steps[0].At));
+        Check("and where to, the most first", replay.To.Count > 0 && replay.To.Zip(replay.To.Skip(1)).All(x => x.First.Bytes >= x.Second.Bytes));
+        var text = System.Text.Json.JsonSerializer.Serialize(replay);
+        Check("no path of a whole file is in it", !text.Contains("again0.pdf\\") && !text.Contains(docs.Replace("\\", "\\\\") + "again0"));
+        e.Traffic.Save(e.Bus.Store, now: true);
+        var slot = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute / Traffic.SlotMinutes;
+        var times = e.Bus.Store.TimesOf(slot - 1, slot + 1).Select(t => t.What).ToList();
+        Check("the time of day is kept by program", times.Where(t => t.Program == @"c:\apps\reader.exe").Sum(t => t.Personal) == 5 && times.Where(t => t.Program == @"c:\apps\sender.exe").Sum(t => t.Sent) == 7000 + 102_400 + 204_800);
+        e.Read(sender, docs + "later.pdf");
+        e.OnSend(sender, Out1, 443, 10);
+        e.Traffic.Save(e.Bus.Store, now: true);
+        Check("a second save adds to the same minutes", e.Bus.Store.TimesOf(slot - 1, slot + 2).Where(t => t.What.Program == @"c:\apps\sender.exe").Sum(t => t.What.Personal) == 1);
+        {
+            var counted = e.Traffic.Hours(e.Bus.Store).Sent.Sum();
+            var again = Start(e, 0, @"C:\Apps\hours.exe");
+            e.OnSend(again, Out1, 443, 40);
+            e.OnSend(again, "192.168.1.9", 443, 1000);
+            Check("the day by hours: the internet, at once", e.Traffic.Hours(e.Bus.Store).Sent.Sum() == counted + 40);
+            e.Traffic.Save(e.Bus.Store, now: true);
+            Check("the day by hours: saved, and not counted twice", e.Traffic.Hours(e.Bus.Store).Sent.Sum() == counted + 40 && Picture.Hours(e, e.Bus.Store, DateTime.Now).Length == 24);
+        }
+        Check("the window gets the day in pieces", System.Text.Json.JsonSerializer.Serialize(e.Traffic.Day(e.Bus.Store, DateTime.Today)).Contains("sender.exe"));
+    });
+    {
+        var at = new DateTime(2026, 12, 30, 12, 0, 0);
+        var sends = new Sends();
+        for (var i = 0; i < 100_000; i++) sends.Add(at.AddSeconds(i), 3);
+        Check("sending for a day stays short and complete", sends.Parts.Count <= 64 && sends.Parts.Sum(x => x.Bytes) == 300_000 && sends.Parts.Zip(sends.Parts.Skip(1)).All(x => x.First.At < x.Second.At));
+        var many = Enumerable.Range(0, 3000).Select(i => new Replay.Step(at.AddSeconds(i), "open", "a.exe", "folder " + i % 7, 1)).ToList();
+        Check("thousands of files become a few steps, none lost", Replay.Few(many) is { Count: <= 60 } few && few.Sum(s => s.N) == 3000);
+        Check("too many places: the largest stay", Replay.Few(Enumerable.Range(0, 500).Select(i => new Replay.Step(at, "open", "a.exe", "folder " + i, i)).ToList()) is { Count: 60 } top && top.All(s => s.N >= 440));
+        using var store = new Store(Path.Combine(temp, "times.db"));
+        var slot = DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute / Traffic.SlotMinutes;
+        // Two days of 40 programs that never rest: far more than a real computer.
+        for (var s = 0; s < 576; s++)
+            store.AddTimes(slot - s, Enumerable.Range(0, 40).Select(i => new Times($@"c:\program files\some company\program {i}\program{i}.exe", "x", 123_456 + s, 9_876_543 + s, i % 5, 0, 0, 0)));
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        store.AddTimes(slot - 12 * 24 * 9, new[] { new Times("gone", "gone", 1, 1, 0, 0, 0, 0) });
+        var id = store.AddSignal(new Signal { Time = DateTime.Now.AddDays(-400), Kind = "leak", Severity = Severity.Red, Title = "x", What = "", Why = "", Todo = "", Key = "old", Replay = new Replay() }, false);
+        Check("a replay is kept with its signal", store.Replay(id) != null && store.Replay(id + 1) == null);
+        store.Clean(DateTime.Now);
+        Check("old times and replays go", store.Replay(id) == null && store.TimesOf(0, long.MaxValue) is { Count: 576 * 40 } rows && rows.All(r => r.What.Program != "gone"));
+    }
+
     // --- Who is on the network ---
     using (var store = new Store(Path.Combine(temp, "lan.db")))
     {
@@ -1756,24 +1875,6 @@ try
         });
         With((e, _) =>
         {
-            var one = Start(e, 0, @"C:\Apps\hours.exe");
-            using var s = new Store(Path.Combine(temp, "hours.db"));
-            e.OnSend(one, Out1, 443, 40);
-            e.OnSend(one, "192.168.1.9", 443, 1000);
-            e.Traffic.Save(s, now: true);
-            Check("the day by hours counts the internet", e.Traffic.Hours(s).Sent.Sum() == 40);
-            With((later, _) =>
-            {
-                later.OnSend(Start(later, 0, @"C:\Apps\hours.exe"), Out1, 443, 2);
-                Check("the hours survive a restart of the guard", later.Traffic.Hours(s).Sent.Sum() == 42);
-                later.Traffic.Save(s, now: true);
-                Check("the hours are not added twice", later.Traffic.Hours(s).Sent.Sum() == 42);
-                later.Traffic.Save(s, today: DateTime.Today.AddDays(1));
-                Check("a new day starts with empty hours", s.GetState("trafficHours")!.Contains("42") && later.Traffic.Hours(s).Sent.Sum() == 0);
-            });
-            var hour = DateTime.Today.AddHours(3);
-            void At(DateTime t, Severity sev, bool learned) => s.AddSignal(new Signal { Time = t, Kind = "leak", Severity = sev, Title = "x", What = "", Why = "", Todo = "", Key = "k" + t.Ticks + sev }, learned);
-            At(hour.AddMinutes(1), Severity.Yellow, false); At(hour.AddMinutes(59), Severity.Red, false); At(hour.AddMinutes(5), Severity.Red, true); At(hour.AddHours(1), Severity.Gray, false); At(hour.AddDays(-1), Severity.Red, false);
             {
                 using var w = new Store(Path.Combine(temp, "waits.db"));
                 long One(string image, Severity sev) { w.AddSignal(new Signal { Time = DateTime.Now, Kind = "leak", Severity = sev, Title = "t" + sev, What = "", Why = "", Todo = "", Key = "k", Image = image }, false); return w.LastSignalId(); }
@@ -1800,6 +1901,7 @@ try
                 List<long> Recent(string k, int days = 0) => w.RecentFor(new HashSet<string> { k }, DateTime.Today.AddDays(days)).Select(r => (long)r["id"]!).ToList();
                 Check("its panel has it", Recent(mouse).SequenceEqual(new[] { entry }) && Recent(far).Count == 0);
                 Check("seen, it is no longer marked but stays in the panel today", w.AckFor(new HashSet<string> { mouse }, entry) == 1 && !Picture.Waits(w, new[] { mouse }).ContainsKey(mouse) && Recent(mouse).Count == 1 && Recent(mouse, 1).Count == 0);
+                Check("seen just before midnight, it does not vanish at midnight", Picture.SeenSince(new DateTime(2026, 12, 31, 0, 2, 0)) == new DateTime(2026, 12, 30, 12, 2, 0) && Picture.SeenSince(new DateTime(2026, 12, 31, 15, 0, 0)) == new DateTime(2026, 12, 31));
                 w.MarkSignalNormal(entry);
                 Check("marked as normal, it leaves the panel", Recent(mouse).Count == 0);
             }
@@ -1820,9 +1922,6 @@ try
                 Picture.AckDay(w, DateTime.Today, groups[0].Key, long.MaxValue);
                 Check("today: what you have not looked at goes before what you have", Groups()[0].Key == "kind|dns" && Groups()[1] is { New: 0, Severity: 2 });
             }
-            var hours = s.SignalHours(DateTime.Today);
-            Check("signals by hour: only this day, without the learned", hours.Count == 2 && hours[(3, 1)] == 1 && hours[(3, 2)] == 1);
-            Check("one hour's records, the strongest first", s.SignalsOfHour(hour) is { Count: 3 } list && (long)list[0]["severity"]! == 2 && (long)list[0]["learned"]! == 0);
         });
         With((e, _) =>
         {

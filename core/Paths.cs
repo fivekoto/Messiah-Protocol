@@ -28,7 +28,7 @@ internal static class Paths
             return;
         try
         {
-            Close(DataDir);
+            Close(DataDir, readable: PutByAdmin(Path.Combine(DataDir, OpenRecords)));
         }
         catch (Exception ex)
         {
@@ -36,8 +36,25 @@ internal static class Paths
         }
     }
 
+    /// <summary>
+    /// For whoever works on Messiah itself: an empty file with this name in the data folder leaves the records open to
+    /// read on this computer. Only an administrator can put it there. Without it they are closed.
+    /// </summary>
+    public const string OpenRecords = "open-records";
+
+    /// <summary>The folder could have been made by anyone before Messiah came, so it is not enough that the file is there.</summary>
+    internal static bool PutByAdmin(string file)
+    {
+        try
+        {
+            return File.Exists(file) && new FileInfo(file).GetAccessControl(System.Security.AccessControl.AccessControlSections.Owner)
+                .GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value is "S-1-5-18" or "S-1-5-32-544";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.AccessControl.PrivilegeNotHeldException) { return false; }
+    }
+
     /// <summary>Also for what is in it already: it was open to read until 2.0.13.</summary>
-    internal static void Close(string dir)
+    internal static void Close(string dir, bool readable = false)
     {
         var info = new DirectoryInfo(dir);
         var sec = new DirectorySecurity();
@@ -47,6 +64,9 @@ internal static class Paths
             FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
         sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+        if (readable)
+            sec.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null),
+                FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None, AccessControlType.Allow));
         info.SetAccessControl(sec);
     }
 

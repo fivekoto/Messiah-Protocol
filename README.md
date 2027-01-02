@@ -57,21 +57,22 @@ things down quietly; after that it raises only what is different.
 
 ## 🖼️ See it
 
+<p align="center"><img src="docs/images/status.png" alt="Picture: your things in the middle of a table, the busiest programs around them, the newest red signal on the right and the line of time below" width="100%"><br><sub><b>Picture</b>: your things in the middle, the busiest programs around them, the internet beyond the edge. Pull the line of time back to see what happened earlier.</sub></p>
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/status.png" alt="The start page: the shield, the busiest programs around it with their traffic, the newest red signal and what happened today"><br><sub><b>Status</b>: a living picture of your computer, what needs attention and what happened today.</sub></td>
     <td width="50%"><img src="docs/images/signal.png" alt="A signal: python.exe is sending data out, with what happened, why it matters and what to do"><br><sub><b>A signal</b>: what happened, why it matters, what to do, and the buttons to do it.</sub></td>
+    <td width="50%"><img src="docs/images/things.png" alt="Your things: passwords, personal files and guarded folders around the shield, with the programs that touched them"><br><sub><b>Your things</b>: press the shield to see who opened your passwords, files and guarded folders.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/programs.png" alt="Programs and connections: which programs sent data or touched your files in the last half hour"><br><sub><b>Programs and connections</b>: who sent what, who touched your files and secrets.</sub></td>
-    <td width="50%"><img src="docs/images/background.png" alt="Windows in the background: what Windows itself did, hour by hour"><br><sub><b>Windows in the background</b>: what Windows did on its own, hour by hour.</sub></td>
+    <td colspan="2"><img src="docs/images/menu.png" alt="Menu: the same Messiah with every page in a menu on the left"><br><sub><b>Menu</b>: the same Messiah with every page in its place on the left. Choose the one that suits you and switch at any time.</sub></td>
   </tr>
 </table>
 
 **New to Messiah?** The [short guide](docs/guide.md) explains the colours, what to do when a signal comes and how to protect a
 folder.
 
-<sub>Shown with demo data. The window and the signals speak English and Bulgarian (Settings → Language).</sub>
+<sub>Shown with demo data. The window and the signals speak English and Bulgarian (Settings → Language and look).</sub>
 
 ## ⚙️ How it works
 
@@ -82,8 +83,9 @@ folder.
   which only Windows itself and administrators can open. Any change that weakens the protection (turning a rule off, pausing or removing a guarded folder, letting a program in,
   lifting a block) needs administrator rights: Windows asks you first.
 - 🪟 **The window** (`app/`, `Messiah.exe`) sits by the clock. It shows the signals, the story of each program, the
-  devices on your network and what Windows does in the background. It talks to the guard over a local named pipe
-  that answers only the installed window. Its Programs page also lists who asked Windows for the serial number of the
+  devices on your network and what Windows does in the background. It has two looks, **Picture** and **Menu**, with the same
+  signals, rules and settings. It talks to the guard over a local named pipe
+  that answers only the installed window. The list of programs also shows who asked Windows for the serial number of the
   disk, the computer or the processor (only questions through WMI are seen; there are other ways).
 - 🤖 **AI tools on one page**: what each AI tool did, together with everything it started: files read, changed and deleted by folder,
   whom it sent to (company and country), what it ran and which signals it raised. A tool Messiah does not know can be
@@ -126,7 +128,8 @@ closed to them, and the guard answers only the window of Messiah.
 The **Traffic** page counts how much each program sent and received, never what. The **Load** page shows which programs and
 Windows services keep the processor busy, also while you are away. All records stay on this PC and old ones
 are removed once a day: logs after 30 days, program stories and minor signals after 90 days, yellow and red signals after
-a year, traffic after 13 months, processor load after 31 days.
+a year, traffic after 13 months, processor load after 31 days. When each program sent, received and touched your files is kept in
+pieces of five minutes for eight days, so that you can look back.
 
 <a id="install"></a>
 

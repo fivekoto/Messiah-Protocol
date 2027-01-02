@@ -31,12 +31,14 @@ internal sealed class Signal
     public string Process { get; init; } = "";
     public string Image { get; init; } = "";
     public Dictionary<string, string> Facts { get; init; } = new();
+    /// <summary>How it came to this, to be shown again; null when there is nothing to show.</summary>
+    public Replay? Replay { get; init; }
 
     /// <summary>The same signal with another severity.</summary>
     public Signal As(Severity severity) => new()
     {
         Time = Time, Kind = Kind, Severity = severity, Title = Title, What = What, Why = Why, Todo = Todo, Key = key,
-        Learnable = Learnable, Pid = Pid, Process = Process, Image = Image, Facts = Facts, AiTool = AiTool,
+        Learnable = Learnable, Pid = Pid, Process = Process, Image = Image, Facts = Facts, AiTool = AiTool, Replay = Replay,
     };
 
     public static string SeverityName(Severity s) => s switch

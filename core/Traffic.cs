@@ -10,7 +10,24 @@ namespace Messiah.Core;
 internal sealed class Traffic
 {
     public const int KeepMonths = 13;
-    private static readonly TimeSpan SaveEvery = TimeSpan.FromMinutes(5);
+    /// <summary>What each program did is also kept by pieces of the day this long, for going back in time.</summary>
+    public const int SlotMinutes = 5, KeepSlotDays = 8;
+    private readonly Dictionary<string, (string Image, int[] N)> touched = new();
+
+    internal static DateTime TimeOf(long slot) => new DateTime(slot * SlotMinutes * TimeSpan.TicksPerMinute, DateTimeKind.Utc).ToLocalTime();
+    internal static long SlotOf(DateTime utc) => utc.Ticks / TimeSpan.TicksPerMinute / SlotMinutes;
+
+    /// <summary>A program opened, changed or deleted a file of yours, each file once. Only how many.</summary>
+    public void Touched(Proc p, Touch what)
+    {
+        lock (gate)
+        {
+            var key = KeyOf(p);
+            if (!touched.TryGetValue(key, out var t))
+                touched[key] = t = (p.Image, new int[4]);
+            t.N[(int)what]++;
+        }
+    }
 
     private sealed class Flow
     {
@@ -39,12 +56,7 @@ internal sealed class Traffic
         public double BusyAt(long tick) => Busy * Math.Pow(.5, (tick - At) / 30_000.0);
     }
 
-    private const string HoursState = "trafficHours";
     private readonly Dictionary<string, Pulse> pulses = new();
-    private readonly long[] hourSent = new long[24], hourReceived = new long[24];
-    private bool hoursLoaded;
-    private long hourTick = long.MinValue;
-    private int hour;
 
     /// <summary>Versions of a program are one program; its path is worked out once per process.</summary>
     public void Add(Proc p, long bytes, bool sent, bool home, IPAddress? with = null, IPAddress? other = null)
@@ -123,13 +135,6 @@ internal sealed class Traffic
 
     private void Beat(string key, long bytes, bool sent, long tick)
     {
-        // The clock is looked at once a second, not for every packet.
-        if (tick - hourTick >= 1000 || hourTick == long.MinValue)
-        {
-            hourTick = tick;
-            hour = DateTime.Now.Hour;
-        }
-        (sent ? hourSent : hourReceived)[hour] += bytes;
         if (!pulses.TryGetValue(key, out var p))
         {
             if (pulses.Count >= 2000)
@@ -153,58 +158,22 @@ internal sealed class Traffic
             return pulses.TryGetValue(key, out var p) ? (p.Sent, p.Received, p.BusyAt(Environment.TickCount64)) : default;
     }
 
-    /// <summary>Internet traffic of today by the hour.</summary>
-    public (long[] Sent, long[] Received) Hours(Store store)
-    {
-        lock (gate)
-        {
-            if (DateTime.Today != day)
-                return (new long[24], new long[24]); // the first minutes of a new day, until the next save
-            LoadHours(store);
-            return ((long[])hourSent.Clone(), (long[])hourReceived.Clone());
-        }
-    }
-
-    // What was counted earlier today, before the guard was started again.
-    private void LoadHours(Store store)
-    {
-        if (hoursLoaded)
-            return;
-        hoursLoaded = true;
-        try
-        {
-            var parts = (store.GetState(HoursState) ?? "").Split('|');
-            if (parts.Length != 3 || parts[0] != day.ToString("yyyy-MM-dd"))
-                return;
-            var (s, r) = (parts[1].Split(','), parts[2].Split(','));
-            for (var i = 0; i < 24; i++)
-            {
-                hourSent[i] += long.Parse(s[i]);
-                hourReceived[i] += long.Parse(r[i]);
-            }
-        }
-        catch { } // a damaged record: the day starts from now
-    }
-
-    private void SaveHours(Store store, DateTime date)
-    {
-        LoadHours(store);
-        store.SetState(HoursState, $"{day:yyyy-MM-dd}|{string.Join(',', hourSent)}|{string.Join(',', hourReceived)}");
-        if (date == day)
-            return;
-        Array.Clear(hourSent);
-        Array.Clear(hourReceived);
-    }
-
     public void Save(Store store, bool now = false, DateTime? today = null)
     {
         lock (gate)
         {
             var date = (today ?? DateTime.Now).Date;
-            if (!now && date == day && DateTime.UtcNow - savedAt < SaveEvery)
+            if (!now && date == day && SlotOf(DateTime.UtcNow) == SlotOf(savedAt))
                 return;
             // What was counted until now belongs to the day it was counted in.
             store.AddTraffic(day, flows.Select(f => (f.Key, f.Value.Image, f.Value.Sent, f.Value.Received, f.Value.HomeSent, f.Value.HomeReceived)));
+            store.AddTimes(SlotOf(savedAt), flows.Keys.Union(touched.Keys).Select(k =>
+            {
+                var f = flows.GetValueOrDefault(k);
+                var t = touched.GetValueOrDefault(k);
+                return new Times(k, f?.Image ?? t.Image, f?.Sent ?? 0, f?.Received ?? 0, t.N?[0] ?? 0, t.N?[1] ?? 0, t.N?[2] ?? 0, t.N?[3] ?? 0);
+            }).Where(t => t.Any));
+            touched.Clear();
             if (Owners.Ready)
             {
                 store.AddTalks(day, Talks(flows));
@@ -216,7 +185,6 @@ internal sealed class Traffic
                 .Where(w => w.Who != null).GroupBy(w => w.Who!.Value).Select(g => (f.Image, "service", g.Key.Name + "|" + g.Key.Country, g.Sum(w => w.N)))).ToList());
             own = OwnAddresses();
             flows.Clear();
-            SaveHours(store, date);
             day = date;
             savedAt = DateTime.UtcNow;
         }
@@ -267,8 +235,85 @@ internal sealed class Traffic
         };
     }
 
+    /// <summary>For the window: the companies this computer talked to, each with the programs that did.</summary>
+    public object Companies(Store store, int days, bool on)
+    {
+        Save(store, now: true);
+        var from = DateTime.Today.AddDays(1 - Math.Clamp(days, 1, KeepTalkDays));
+        var rows = store.TalksByCompany(from);
+        var sites = store.SitesByCompany(from).ToLookup(s => (s.Owner, s.Country));
+        var images = store.TrafficPrograms(from).ToDictionary(p => (string)p["program"]!, p => p["image"] as string ?? "");
+        var provider = Provider.Now;
+        return new
+        {
+            On = on, Ready = Owners.Ready, First = store.TalksFirst(),
+            Companies = rows.GroupBy(r => (r.Owner, r.Country)).Select(g => new
+            {
+                g.Key.Owner, g.Key.Country, Sent = g.Sum(r => r.Sent), Received = g.Sum(r => r.Received),
+                Provider = provider != null && provider.Name == g.Key.Owner && provider.Country == g.Key.Country,
+                Sites = sites[g.Key].OrderByDescending(s => s.N).Select(s => s.Site).Take(5),
+                Programs = g.OrderByDescending(r => r.Sent + r.Received).Take(60).Select(r =>
+                {
+                    var image = images.GetValueOrDefault(r.Program) is { Length: > 0 } i ? i : r.Program;
+                    return new { r.Program, Image = image, Name = image.Length > 0 ? Path.GetFileName(image) : T("непозната програма"), r.Sent, r.Received };
+                }),
+            }).OrderByDescending(c => c.Sent + c.Received).Take(200),
+        };
+    }
+
+    /// <summary>
+    /// For the window: one day in pieces of five minutes. Each program has its points: which piece (0 is midnight),
+    /// sent, received, personal files, secrets, changed, deleted. With the yellow and red signals of that day.
+    /// </summary>
+    public object Day(Store store, DateTime date)
+    {
+        Save(store, now: true);
+        date = date.Date;
+        var (from, to) = (SlotOf(date.ToUniversalTime()), SlotOf(date.AddDays(1).ToUniversalTime()));
+        return new
+        {
+            Date = date.ToString("yyyy-MM-dd"), Minutes = SlotMinutes, First = store.TimesFirst() is { } f ? TimeOf(f).ToString("O") : null,
+            Signals = store.SignalsOfDay(date).Where(s => (long)s["severity"]! > 0).Take(500),
+            Programs = store.TimesOf(from, to).GroupBy(t => t.What.Program).Select(g => new
+            {
+                Id = g.Key, g.First().What.Image, Name = g.First().What.Image is { Length: > 0 } image ? Path.GetFileName(image) : T("непозната програма"),
+                Points = g.Select(t => new[] { t.Slot - from, t.What.Sent, t.What.Received, t.What.Personal, t.What.Secrets, t.What.Changed, t.What.Deleted }),
+            }),
+        };
+    }
+
+    /// <summary>Internet traffic of today by the hour, for the look with a menu.</summary>
+    public (long[] Sent, long[] Received) Hours(Store store)
+    {
+        var (sent, received) = (new long[24], new long[24]);
+        lock (gate)
+        {
+            foreach (var (slot, s, r) in store.SumsOf(SlotOf(DateTime.Today.ToUniversalTime())))
+            {
+                sent[TimeOf(slot).Hour] += s;
+                received[TimeOf(slot).Hour] += r;
+            }
+            // And what is not saved yet: a few minutes at most.
+            if (savedAt.ToLocalTime().Date == DateTime.Today)
+                foreach (var f in flows.Values)
+                {
+                    sent[savedAt.ToLocalTime().Hour] += f.Sent;
+                    received[savedAt.ToLocalTime().Hour] += f.Received;
+                }
+        }
+        return (sent, received);
+    }
+
+    public static (DateTime From, DateTime Until)? Period(string? text)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        if (DateTime.TryParseExact(text, "yyyy-MM-dd", c, System.Globalization.DateTimeStyles.None, out var d)) return (d, d.AddDays(1));
+        if (DateTime.TryParseExact(text, "yyyy-MM", c, System.Globalization.DateTimeStyles.None, out var m)) return (m, m.AddMonths(1));
+        return null;
+    }
+
     /// <summary>For the window: the programs over a period, and the whole (or one program) by day; a year goes by month.</summary>
-    public object View(Store store, int days, string? program)
+    public object View(Store store, int days, string? program, string? only = null)
     {
         Save(store, now: true);
         var today = DateTime.Today;
@@ -278,7 +323,9 @@ internal sealed class Traffic
             <= 31 => today.AddDays(1 - days),
             _ => new DateTime(today.Year, today.Month, 1).AddMonths(-11),
         };
-        var programs = store.TrafficPrograms(from);
+        // Only one day ("2026-12-30") or one month ("2026-12") of the period, when a column is pressed.
+        var part = Period(only);
+        var programs = part is { } p1 ? store.TrafficPrograms(p1.From, p1.Until) : store.TrafficPrograms(from);
         var trackers = store.TrackersByProgram(from);
         foreach (var p in programs)
         {

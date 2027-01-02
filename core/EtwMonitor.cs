@@ -735,6 +735,7 @@ internal sealed partial class EtwMonitor : IDisposable
     {
         FlushUdp(); // sent before this read
         Activity.Read(p);
+        Traffic.Touched(p, Touch.Personal);
         p.Remember(path, null);
         foreach (var a in p.SelfAndAncestors())
             a.TreeRead++;
@@ -762,6 +763,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 Todo = T("Ако програмата трябва да чете тези файлове (архив, редактор, ИИ, на който си дал задача), натисни „Това е нормално“. Ако не — спри я."),
                 Key = $"sweep|{p.KeyProgram}|{label}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+                Replay = Replay.Of(p, p.Fresh.Select(f => Replay.Open(f.Key, f.Value))),
             });
         }
         CheckLeak(p);
@@ -774,6 +776,7 @@ internal sealed partial class EtwMonitor : IDisposable
         {
             FlushUdp(); // sent before this read
             p.Remember(path, what);
+            Traffic.Touched(p, Touch.Secret);
             foreach (var a in p.SelfAndAncestors())
                 a.TreeRead++;
         }
@@ -798,6 +801,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 Todo = kind is { } t ? BrowserData.Todo(t, installed) : T("Ако не е програма, на която вярваш, спри я, блокирай ѝ интернета и смени паролите си."),
                 Key = $"secret|{p.KeyProgram}|{what}",
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+                Replay = Replay.Of(p, new[] { Replay.Open(path, new Proc.Opened(what, p.Name, DateTime.Now)) }),
             });
         }
         CheckLeak(p);
@@ -810,6 +814,7 @@ internal sealed partial class EtwMonitor : IDisposable
         var added = how == "delete" ? p.Deleted.Add(path) : p.Changed.Add(path);
         if (!added)
             return;
+        Traffic.Touched(p, how == "delete" ? Touch.Deleted : Touch.Changed);
         var cfg = config();
         var now = DateTime.Now;
         p.RecentChanges.Enqueue(now);
@@ -828,6 +833,9 @@ internal sealed partial class EtwMonitor : IDisposable
             Todo = T("Ако не го правиш ти, спри процеса веднага и не рестартирай компютъра, преди да провериш."),
             Key = $"mass-change|{p.KeyProgram}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            // Which file went when is not kept, only when and where most of them are.
+            Replay = Replay.Of(p, p.RecentChanges.Select(at => new Replay.Step(at, p.Deleted.Count > p.Changed.Count ? "delete" : "change", p.Name,
+                People.Short(all.GroupBy(x => Path.GetDirectoryName(x) ?? x, StringComparer.OrdinalIgnoreCase).MaxBy(g => g.Count())!.Key), 1)).ToList()),
         });
     }
 
@@ -865,19 +873,28 @@ internal sealed partial class EtwMonitor : IDisposable
                 try
                 {
                     var links = Projects.Links(); // now: the link itself is usually deleted last
+                    var made = links.ToDictionary(l => l.Link, l => MadeAt(l.Link), StringComparer.OrdinalIgnoreCase);
                     await Task.Delay(GoneSettle);
-                    LookAtGone(p, links);
+                    LookAtGone(p, links, made);
                 }
                 catch (Exception e) { bus.Info(T("Изтритото от проект не беше проверено: ") + e.Message); }
             });
         }
     }
 
-    private void LookAtGone(Proc p, List<(string Link, string Target)> links)
+    private static DateTime? MadeAt(string link)
+    {
+        try { return new DirectoryInfo(link) is { Exists: true } d ? d.CreationTime : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private void LookAtGone(Proc p, List<(string Link, string Target)> links, Dictionary<string, DateTime?> made)
     {
         List<string> paths, marks;
+        Dictionary<string, DateTime> when;
         lock (gate)
         {
+            when = p.RecentGone.GroupBy(g => g.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().At, StringComparer.OrdinalIgnoreCase);
             paths = p.RecentGone.Select(g => g.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             marks = p.GoneRoots.ToList();
         }
@@ -911,6 +928,8 @@ internal sealed partial class EtwMonitor : IDisposable
                 Todo = T($"Ако не си го искал, спри програмата веднага и не записвай нищо на диск {root[..2]}, докато не провериш какво липсва и имаш ли копие."),
                 Key = $"mass-change|{p.KeyProgram}|{root.ToLowerInvariant()}", AiTool = makers.OfType<string>().FirstOrDefault(),
                 Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+                Replay = Replay.Of(p, gone.Select(f => Replay.Gone(when[f], p.Name, f)).Concat(through
+                    .Select((l, i) => made.GetValueOrDefault(l.Link) is { } at ? new Replay.Step(at, "link", makers[i] is { } m ? AiTools.ById(m).Name : "", l.Target, File: l.Link) : null).OfType<Replay.Step>())),
             });
         }
     }
@@ -1048,12 +1067,14 @@ internal sealed partial class EtwMonitor : IDisposable
                 OnBadAddress(p, addr, port, what);
             if (!served && !Rules.IsLocalAddress(addr))
                 inspector.Sent(p, where);
+            var after = false;
             foreach (var a in p.SelfAndAncestors())
             {
                 if (!served)
                     a.TreeSent += size;
                 if (a.TreeRead == 0)
                     continue; // nothing read yet: this cannot be your files
+                after = true;
                 a.SentAfter += size;
                 if (served)
                     a.ServedAfter += size;
@@ -1062,6 +1083,8 @@ internal sealed partial class EtwMonitor : IDisposable
                 if (a.SentAfterBy.Count < 200 || a.SentAfterBy.ContainsKey(p.Name))
                     a.SentAfterBy[p.Name] = a.SentAfterBy.GetValueOrDefault(p.Name) + size;
             }
+            if (after)
+                p.SentAt(p.Name, DateTime.Now, size);
             CheckLeak(p);
         }
     }
@@ -1078,6 +1101,7 @@ internal sealed partial class EtwMonitor : IDisposable
             Todo = T("Ако не знаеш защо програмата говори с този адрес, блокирай интернета ѝ и я спри. После виж историята ѝ."),
             Key = $"bad-address|{p.KeyProgram}|{addr}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            Replay = Replay.Of(p, new[] { new Replay.Step(DateTime.Now, "send", p.Name) }, new[] { new Replay.Goal(Names.Label($"{addr}:{port}"), 0) }),
         });
     }
 
@@ -1237,6 +1261,11 @@ internal sealed partial class EtwMonitor : IDisposable
             .Select(kv => $"{Names.Label(kv.Key)} – {Rules.Kb(kv.Value)}").ToList();
         var sizes = opened.GroupBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Max(kv => kv.Value.Size), StringComparer.OrdinalIgnoreCase);
         var who = LeakText.Who(opened.Select(kv => (kv.Key, kv.Value.By)), at.SentAfterBy);
+        var began = opened.Count > 0 ? opened.Min(o => o.Value.At) : DateTime.MinValue;
+        var replay = Replay.Of(at, opened.Select(o => Replay.Open(o.Key, o.Value))
+                .Concat(tree.Where(t => t.SentWhen != null).SelectMany(t => t.SentWhen!).SelectMany(s => s.Value.Parts
+                    .Where(x => x.At >= began).Select(x => new Replay.Step(x.At, "send", s.Key, Bytes: x.Bytes)))),
+            at.SentAfterTo.OrderByDescending(kv => kv.Value).Take(5).Select(kv => new Replay.Goal(Names.Label(kv.Key), kv.Value)));
         if (severity == Severity.Red)
         {
             // One signal for the program and the ones that started it: they do not repeat it one after another.
@@ -1277,7 +1306,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 ? T("Ако не го правиш ти в момента, блокирай интернета на програмата и я спри. После виж историята ѝ.")
                 : T("Ако ти си поискал това (прикачен файл, задача на ИИ), натисни „Това е нормално“. Ако не — спри програмата."),
             Key = LeakKey.Build(program, severity, away, scopes.Select(s => s.Scope)),
-            Pid = at.Pid, Process = at.Name, Image = at.Image, Facts = at.Facts(),
+            Pid = at.Pid, Process = at.Name, Image = at.Image, Facts = at.Facts(), Replay = replay,
         });
     }
 
@@ -1347,6 +1376,7 @@ internal sealed partial class EtwMonitor : IDisposable
                 : T("Ако си бил ти (например отворил си файла), добави програмата в позволените. Ако не — не я пускай отново."),
             Key = $"{(bait ? "bait" : "guard")}|{p.KeyProgram}|{folder.Path.ToLowerInvariant()}",
             Pid = p.Pid, Process = p.Name, Image = p.Image, Facts = p.Facts(),
+            Replay = Replay.Of(p, new[] { new Replay.Step(DateTime.Now, "guard", p.Name, People.Short(folder.Path), 1, File: Path.GetFileName(path)) }),
         });
     }
 
@@ -1461,6 +1491,21 @@ internal sealed partial class EtwMonitor : IDisposable
             Guards = guards.Count, Paused = guards.Count(g => g.Paused),
             Users = users.Select(Labels.Of).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList(),
         };
+    }
+
+    /// <summary>The names of the passwords and keys each running program opened ("the cookies of Firefox"), by program.</summary>
+    internal Dictionary<string, List<string>> SecretNames()
+    {
+        lock (gate)
+            return live.Values.Where(p => p.Secrets.Count > 0 && p.Image.Length > 0).GroupBy(p => Traffic.KeyOf(p))
+                .ToDictionary(g => g.Key, g => g.SelectMany(p => p.Secrets.Values).Distinct().Order(StringComparer.CurrentCulture).Take(20).ToList());
+    }
+
+    /// <summary>Which running programs have been in a guarded folder.</summary>
+    internal List<(string Folder, string Image)> EnteredNow()
+    {
+        lock (gate)
+            return live.Values.Where(p => p.Image.Length > 0 && p.Pid != ownPid).SelectMany(p => p.Entered.Select(f => (f, p.Image))).ToList();
     }
 
     /// <summary>The program that a shared part works for: the first one above it that is something else.</summary>

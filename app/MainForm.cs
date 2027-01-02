@@ -317,6 +317,10 @@ internal sealed class MainForm : Form
                 SaveSettings();
                 BuildTrayMenu();
                 return true;
+            case "app.setLook":
+                settings["look"] = args["look"]?.GetValue<string>() == "menu" ? "menu" : "picture";
+                SaveSettings();
+                return true;
             case "app.pickFolder":
                 using (var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = T("Избери папка за защита", "Choose a folder to guard") })
                     return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
