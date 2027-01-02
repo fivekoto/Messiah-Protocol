@@ -99,6 +99,7 @@ internal sealed class Api
             ["load"] = a => etw.Load.View(store, (int)Math.Clamp(Long(a, "days", 1), 0, Load.KeepDays)),
             ["loadOf"] = a => etw.Load.Of(store, (int)Math.Clamp(Long(a, "days", 1), 1, Load.KeepDays), Str(a, "program")),
             ["talks"] = a => etw.Traffic.With(store, (int)Math.Clamp(Long(a, "days", 1), 1, 366), Keys(a), core.Config.AddressLists),
+            ["peeks"] = a => core.Peeks.View(Keys(a)),
             ["asks"] = a => core.Asks.View(store, etw.ImageOf, Keys(a)),
             ["aiTools"] = a => etw.Work.View(store, (int)Math.Clamp(Long(a, "days", 7), 1, 366), core.Config),
             ["aiTools.may"] = a =>

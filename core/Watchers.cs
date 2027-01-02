@@ -1,4 +1,4 @@
-using System.Management;
+﻿using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Security.Cryptography;
@@ -790,6 +790,9 @@ internal sealed class CameraWatcher : Watcher
     // Uses that started before the guard did are history, not news (the first look after an update or a restart).
     private readonly long startedAt = DateTime.Now.AddMinutes(-2).ToFileTime();
 
+    /// <summary>A program films the screen. Not a camera: known programs do it all the time, so it is not a signal by itself.</summary>
+    public Action<string>? Filmed;
+
     public CameraWatcher(SignalBus bus) : base(bus) { }
     public override string Name => "camera";
 
@@ -827,8 +830,8 @@ internal sealed class CameraWatcher : Watcher
             using var cmd = c.CreateCommand();
             // The first time: the last few thousand rows are enough to know what is in use and what was used lately.
             cmd.CommandText = lastId.TryGetValue(table, out var after)
-                ? $"SELECT h.ID, cap.StringValue, {app}, h.LastUsedTimeStart, h.LastUsedTimeStop FROM {table} h JOIN Capabilities cap ON cap.ID = h.Capability WHERE h.ID > $after AND cap.StringValue IN ('webcam', 'microphone') ORDER BY h.ID"
-                : $"SELECT h.ID, cap.StringValue, {app}, h.LastUsedTimeStart, h.LastUsedTimeStop FROM {table} h JOIN Capabilities cap ON cap.ID = h.Capability WHERE h.ID > (SELECT MAX(ID) FROM {table}) - 5000 AND cap.StringValue IN ('webcam', 'microphone') ORDER BY h.ID";
+                ? $"SELECT h.ID, cap.StringValue, {app}, h.LastUsedTimeStart, h.LastUsedTimeStop FROM {table} h JOIN Capabilities cap ON cap.ID = h.Capability WHERE h.ID > $after AND cap.StringValue IN ('webcam', 'microphone', 'graphicsCaptureProgrammatic', 'graphicsCaptureWithoutBorder') ORDER BY h.ID"
+                : $"SELECT h.ID, cap.StringValue, {app}, h.LastUsedTimeStart, h.LastUsedTimeStop FROM {table} h JOIN Capabilities cap ON cap.ID = h.Capability WHERE h.ID > (SELECT MAX(ID) FROM {table}) - 5000 AND cap.StringValue IN ('webcam', 'microphone', 'graphicsCaptureProgrammatic', 'graphicsCaptureWithoutBorder') ORDER BY h.ID";
             cmd.Parameters.AddWithValue("$after", after);
             var max = after;
             using (var r = cmd.ExecuteReader())
@@ -837,7 +840,7 @@ internal sealed class CameraWatcher : Watcher
                     max = Math.Max(max, r.GetInt64(0));
                     if (r.IsDBNull(2))
                         continue;
-                    var label = r.GetString(1) == "webcam" ? "камерата" : "микрофона";
+                    var label = r.GetString(1) switch { "webcam" => "камерата", "microphone" => "микрофона", _ => Peeks.Screen };
                     var key = $"{label}|{r.GetString(2)}";
                     var started = r.GetInt64(3).ToString();
                     if (!seen.TryGetValue(key, out var old) || string.CompareOrdinal(started.PadLeft(20, '0'), old.PadLeft(20, '0')) > 0)
@@ -858,7 +861,7 @@ internal sealed class CameraWatcher : Watcher
     {
         var look = new Dictionary<string, string>();
         foreach (var person in People.Profiles)
-            foreach (var (cap, label) in new[] { ("webcam", "камерата"), ("microphone", "микрофона") })
+            foreach (var (cap, label) in new[] { ("webcam", "камерата"), ("microphone", "микрофона"), ("graphicsCaptureProgrammatic", Peeks.Screen), ("graphicsCaptureWithoutBorder", Peeks.Screen) })
             {
                 using var root = person.Hive?.OpenSubKey($@"{Store}\{cap}");
                 if (root == null)
@@ -899,6 +902,11 @@ internal sealed class CameraWatcher : Watcher
             return;
         var label = key[..key.IndexOf('|')];
         var app = key[(key.IndexOf('|') + 1)..];
+        if (label == Peeks.Screen)
+        {
+            Filmed?.Invoke(app);
+            return;
+        }
         Bus.Raise(new Signal
         {
             // Not learned silently: being filmed or recorded is worth knowing the first time, even while learning.

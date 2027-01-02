@@ -20,6 +20,7 @@ internal sealed class CoreService : BackgroundService
     private readonly Updater updater;
     private readonly DnsListener dns = new();
     internal Asks Asks { get; } = new();
+    internal Peeks Peeks { get; }
 
     public Config Config => config;
     internal Api Api => api;
@@ -42,11 +43,13 @@ internal sealed class CoreService : BackgroundService
         etw = new EtwMonitor(bus, store, guard, () => config);
         AiTools.Mark(config.AiPrograms);
         dns.Asked = Asks.Heard;
+        Peeks = new Peeks(store, bus, etw, () => config);
+        dns.Peeked = Peeks.Heard;
         dns.IsBrowser = pid => etw.ImageOf(pid) is not { Length: > 0 } image || Traffic.Browses(image); // when unsure: yes
         watchers = new List<Watcher>
         {
             new AutorunWatcher(bus), new DefenderWatcher(bus), new FirewallWatcher(bus), new ProxyWatcher(bus),
-            new DnsWatcher(bus), new HostsWatcher(bus), new ListenWatcher(bus), new CameraWatcher(bus),
+            new DnsWatcher(bus), new HostsWatcher(bus), new ListenWatcher(bus), new CameraWatcher(bus) { Filmed = Peeks.Filmed },
             new GatewayWatcher(bus), new LanWatcher(bus), new WifiWatcher(bus), new RdpWatcher(bus), new DeviceWatcher(bus),
             new RootCertWatcher(bus), new ExtensionWatcher(bus),
         };
@@ -196,6 +199,7 @@ internal sealed class CoreService : BackgroundService
             {
                 etw.Traffic.Save(store);
             Asks.Save(store, etw.ImageOf);
+            Peeks.Save();
             etw.Work.Save(store);
             etw.Visits.Save(store);
                 if (Cleaning.Tick(store, DateTime.Now) is { } gone && gone != default)
@@ -251,6 +255,7 @@ internal sealed class CoreService : BackgroundService
         etw.Traffic.Save(store, now: true);
         etw.Load.Save(store);
         Asks.Save(store, etw.ImageOf, now: true);
+        Peeks.Save(now: true);
         etw.Work.Save(store, now: true);
         etw.Visits.Save(store, now: true);
         store.SetState("cleanStop", "1");

@@ -1,4 +1,4 @@
-// Quick checks of the guard's decisions: dotnet run --project tools\Tests
+﻿// Quick checks of the guard's decisions: dotnet run --project tools\Tests
 // Made-up processes, files and connections go through the real code, on a throw-away folder. Nothing on this
 // computer is watched, stopped or changed, and nothing goes to the network.
 using System.Text;
@@ -80,7 +80,7 @@ if (args.Contains("--load-look"))
 if (args.Contains("--no-memory"))
     return MemoryTests.Child();
 if (args.Contains("--live-keys"))
-    return KeysProbe.Run(args.SkipWhile(a => a != "--live-keys").Skip(1).FirstOrDefault());
+    return KeysProbe.Run(args.SkipWhile(a => a != "--live-keys").Skip(1).FirstOrDefault(), temp);
 if (args.Contains("--live-scan"))
     return RefusedProbe.Run();
 
@@ -278,6 +278,8 @@ try
             Check("kept for a month", store.Sites(DateTime.Today, talker).Count == 0 && store.Talks(DateTime.Today, new[] { @"c:\apps\talker.exe" }).Count == 0);
         });
     }
+
+    PeekTests.Run(Check, Start, temp, signedBy);
 
     // --- Who asks for the computer's numbers ---
     {

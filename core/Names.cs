@@ -138,13 +138,17 @@ internal static class Names
 }
 
 /// <summary>Listens to Windows' DNS client (a light, separate ETW session) and feeds Names.</summary>
-internal sealed class DnsListener : IDisposable
+internal sealed class DnsListener(string sessionName = "Messiah-Dns") : IDisposable
 {
-    private const string SessionName = "Messiah-Dns";
     private static readonly Guid DnsClient = new("1C95126E-7EEA-49A9-A3FE-A378B03DDB4D"); // Microsoft-Windows-DNS-Client
     private const int QueryCompleted = 3008;
     private static readonly Guid Wmi = new("1418EF04-B0B4-4623-BF7E-D74AB47BBDAA"); // Microsoft-Windows-WMI-Activity
     private const int WmiAsked = 11;
+    private static readonly Guid Win32k = new("8c416c79-d49b-4f01-a467-e56d3aa8234c"); // Microsoft-Windows-Win32k
+    // Only who asks for keys (0x400), who copies and who reads what was copied. The provider has no keys or texts in these.
+    private const ulong Peeking = 0x400 | 0x40000000000 | 0x80000000000;
+    /// <summary>Who follows the keyboard or reads what was copied: the event, the process, its values, when.</summary>
+    public Action<int, int, Func<string, object?>, DateTime>? Peeked;
     /// <summary>A program asked Windows about the computer: its process and the question.</summary>
     public Action<int, string>? Asked;
     public Func<int, bool> IsBrowser = _ => false;
@@ -154,11 +158,14 @@ internal sealed class DnsListener : IDisposable
     /// <summary>Blocks until Stop. Runs on its own thread.</summary>
     public void Run()
     {
-        session = new TraceEventSession(SessionName) { StopOnDispose = true };
+        session = new TraceEventSession(sessionName) { StopOnDispose = true };
         session.EnableProvider(DnsClient, TraceEventLevel.Informational);
         // The names matter more: without the questions the listener still runs.
         try { session.EnableProvider(Wmi, TraceEventLevel.Informational, options: new TraceEventProviderOptions { EventIDsToEnable = new[] { WmiAsked } }); }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        if (Peeked != null)
+            try { session.EnableProvider(Win32k, TraceEventLevel.Informational, Peeking, new TraceEventProviderOptions { EventIDsToEnable = new[] { 459, 460, 463, 1001, 1002, 1003 } }); }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
         var parser = new RegisteredTraceEventParser(session.Source);
         parser.All += OnEvent;
         session.Source.Process();
@@ -168,6 +175,11 @@ internal sealed class DnsListener : IDisposable
     {
         try
         {
+            if (e.ProviderGuid == Win32k)
+            {
+                Peeked?.Invoke((int)e.ID, e.ProcessID, e.PayloadByName, e.TimeStamp);
+                return;
+            }
             if (e.ProviderGuid == Wmi)
             {
                 if ((int)e.ID == WmiAsked && e.PayloadByName("Operation") is string operation && e.PayloadByName("ClientProcessId") is { } pid)

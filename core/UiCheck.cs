@@ -106,7 +106,7 @@ internal static class UiCheck
             (@"c:\test\python.exe", "Example Cloud", "US", "", 30_000_000L, 800_000_000L), (@"c:\test\python.exe", "Example Mail", "BG", "metrics.example.net", 9_000L, 1_000L),
             (@"c:\test\python.exe", "", "", "", 500L, 0L), (@"c:\test\python.exe", "Example Hosting", "DE", "", 10_000L, 20_000L),
         });
-        core.Store.AddAsks(DateTime.Today, new[] { (@"c:\test\python.exe", @"C:\Test\python.exe", "disk", 12L), (@"c:\test\python.exe", @"C:\Test\python.exe", "computer", 1L), ("", "", "processor", 2L) });
+        core.Store.AddAsks(DateTime.Today, new[] { (@"c:\test\python.exe", @"C:\Test\python.exe", "disk", 12L), (@"c:\test\python.exe", @"C:\Test\python.exe", "computer", 1L), (@"c:\test\python.exe", @"C:\Test\python.exe", "copied", 7L), (@"c:\test\helper.exe", @"C:\Test\helper.exe", "keys", 1L), ("", "", "processor", 2L) });
         var red = core.Store.LastSignalId();
         core.Store.AddAi(DateTime.Today, new[]
         {

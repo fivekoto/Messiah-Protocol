@@ -858,18 +858,19 @@ function trafficChart(d, sent, got) {
 
 /// Who asks for the numbers this computer is known by. A list to look at, not a warning.
 const askTimes = n => t(n === 1 ? "asks.once" : "asks.times", { n });
-async function asksList() {
-  const rows = await call("asks", { keys: [] });
-  return el("section", { class: "talks-box asks-box" }, el("h3", { text: t("asks.title") }), el("p", { class: "help", text: t("asks.help") }), moreOf("asks.help"),
+/// The same list for who follows the keyboard, reads what was copied or films the screen.
+async function asksList(of = "asks") {
+  const rows = await call(of, { keys: [] });
+  return el("section", { class: "talks-box " + of + "-box" }, el("h3", { text: t(of + ".title") }), el("p", { class: "help", text: t(of + ".help") }), moreOf(of + ".help"),
     rows.length ? el("ul", { class: "talks" }, rows.map(p => el("li", null,
       el("span", { class: "who" }, el("strong", { text: p.name }), el("div", { class: "muted small mono", text: p.image })),
-      el("div", { class: "small" }, p.items.map(i => el("div", { text: t("asks." + i.what) + ": " + askTimes(i.times) }))))))
-      : el("p", { class: "muted small", text: t("asks.none") }));
+      el("div", { class: "small" }, p.items.map(i => el("div", { text: t(of + "." + i.what) + ": " + askTimes(i.times) }))))))
+      : el("p", { class: "muted small", text: t(of + ".none") }));
 }
 
 async function viewPrograms(box) {
   box.append(el("p", { class: "help", text: t("programs.help") }));
-  const [rows, asks] = await Promise.all([call("programs"), asksList()]);
+  const [rows, ...lists] = await Promise.all([call("programs"), asksList("peeks"), asksList()]), asks = el("div", null, lists);
   if (!rows.length) { box.append(el("p", { class: "muted", text: t("programs.empty") }), asks); return; }
   box.append(el("table", { class: "grid" },
     el("thead", null, el("tr", null,
@@ -2028,6 +2029,7 @@ const Check = {
       if (first.pid) { await this.go("story", () => openStory(first.pid, null, first.image)); closeDrawer(); }
     } else this.errors.push("signals: an empty list in spite of the sample signals");
     await this.go("programs", () => show("programs"));
+    need("who follows the keys and the copied text", document.querySelectorAll("#view .peeks-box li").length > 1);
     need("who asks for the numbers", document.querySelectorAll("#view .asks-box li").length > 1);
     for (const days of [1, 7, 30]) await this.go("ai tools " + days, () => { aiOpts.days = days; return show("ai"); });
     need("the AI tools", document.querySelectorAll("#view .ai-tool").length > 1 && document.querySelectorAll("#view .ai-folders tbody tr").length > 0 && document.querySelectorAll("#view .ai-bars li").length > 0);
@@ -2397,6 +2399,9 @@ const Demo = {
           maybe: [{ image: "C:\\Tools\\helper.exe", name: "helper.exe", services: [{ name: "Sample Models", country: "CN" }] }] };
       },
       "talks.set": () => true,
+      peeks: () => [{ program: "b", image: "C:\\Program Files\\Chat Studio\\chat.exe", name: "chat.exe", items: [{ what: "copied", times: 46, today: 9 }, { what: "screen", times: 2, today: 0 }] },
+        { program: "c", image: "C:\\Program Files\\Browser\\browser.exe", name: "browser.exe", items: [{ what: "copied", times: 12, today: 3 }] }, { program: "d", image: "C:\\Program Files\\Graphics\\container.exe", name: "container.exe", items: [{ what: "keys", times: 5, today: 1 }] }]
+        .filter(p => !a.keys.length || p.program === "c" && a.keys.some(k => k.includes("rowser"))),
       asks: () => [{ program: "a", image: "C:\\Program Files\\Drawing\\update.exe", name: "update.exe", items: [{ what: "disk", times: 340, today: 28 }, { what: "computer", times: 210, today: 17 }] },
         { program: "b", image: "C:\\Program Files\\Browser\\browser.exe", name: "browser.exe", items: [{ what: "processor", times: 1, today: 1 }] }].filter(p => !a.keys.length || p.program === "b" && a.keys.some(k => k.includes("rowser"))),
       talks: () => ({ on: true, ready: true, browser: /browser|brave|chrome/i.test(a.keys[0] || ""), from: this.ago(6 * 1440).slice(0, 10), first: this.ago(3 * 1440).slice(0, 10), owners: a.keys.length ? [["Example Cloud", "US", 9e5, 6.1e6], ["Example Video", "IE", 2.1e5, 4.4e7], ["Example Hosting", "DE", 7.3e6, 8e4], ["", "", 4e4, 9e4], ["Example Mail", "BG", 1e4, 3e4]]

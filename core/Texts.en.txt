@@ -2104,3 +2104,39 @@ An unknown program keeps the processor busy for long, only while you are away (h
 Hidden mining of cryptocurrency looks like this: for somebody else, with your electricity. It is not proof: a useful program can also work when the computer is free.
 Ако ти си я пуснал, натисни „Това е нормално“. Ако не я познаваш, провери файла ѝ за вируси и я спри.
 If you started it, press "This is normal". If you do not know it, check its file for viruses and stop it.
+{0} следи клавиатурата
+{0} follows the keyboard
+{0} чете всичко, което копираш
+{0} reads everything you copy
+{0} снима екрана
+{0} films the screen
+{0} следи кои клавиши натискаш, и докато си в друга програма.
+{0} follows which keys you press, also while you are in another program.
+{0} прочете няколко неща веднага щом ги копира в друга програма, без да си ги поставял в нея.
+{0} read several things the moment you copied them in another program, without you pasting them into it.
+{0} започна да снима екрана.
+{0} started filming the screen.
+Така работят крадците на пароли. Но и игрите и програмите за бързи клавиши и снимки на екрана правят същото. Messiah вижда само коя програма го прави, не и какво пишеш или копираш.
+Programs that steal passwords work like this. But games and programs for shortcuts and screenshots do the same. Messiah sees only which program does it, not what you write or copy.
+Ако ти си я пуснал, натисни „Това е нормално“. Ако не я познаваш, спри я и провери файла ѝ за вируси. Ако после изпрати нещо в интернет, ще дойде червен сигнал.
+If you started it, press “This is normal”. If you do not know it, stop it and check its file for viruses. If it then sends something to the internet, a red signal will come.
+Това е скрипт: не се знае кой го е писал.
+This is a script: there is no telling who wrote it.
+Програмата не е подписана: не се знае кой я е направил.
+The program is not signed: there is no telling who made it.
+{0} следи клавиатурата и изпраща данни
+{0} follows the keyboard and sends data out
+{0} чете копираното и изпраща данни
+{0} reads what you copy and sends data out
+{0} снима екрана и изпраща данни
+{0} films the screen and sends data out
+{0} изпрати {1} в интернет, след като започна. Най-много към: {2}.
+{0} sent {1} to the internet after it started doing this. Mostly to: {2}.
+Така изнася пароли и съобщения програма, която краде. Какво точно е изпратено, не се вижда. Игра с връзка към интернет би изглеждала по същия начин.
+A program that steals passwords and messages sends them out like this. What exactly was sent cannot be seen. A game that plays over the internet would look the same.
+Ако не я познаваш, блокирай интернета ѝ и я спри. После смени паролите, които си писал, от друго устройство. Ако е твоя, натисни „Това е нормално“.
+If you do not know it, block its internet and stop it. Then change the passwords you have typed, from another device. If it is yours, press “This is normal”.
+Клавиши, копирано и екран
+Keys, copied text and screen
+Непозната програма следи клавиатурата, чете всичко, което копираш, или снима екрана.
+An unknown program follows the keyboard, reads everything you copy, or films the screen.

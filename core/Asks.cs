@@ -52,8 +52,14 @@ internal sealed class Asks
     public object View(Store store, Func<int, string> imageOf, IReadOnlyCollection<string> keys)
     {
         Save(store, imageOf, now: true);
+        return List(store, keys, peeks: false);
+    }
+
+    /// <summary>Peeks keeps its counts in the same table; each list shows only its own.</summary>
+    internal static object List(Store store, IReadOnlyCollection<string> keys, bool peeks)
+    {
         return store.Asks(DateTime.Today.AddDays(1 - KeepDays), DateTime.Today)
-            .Where(r => keys.Count == 0 || keys.Contains(r.Program))
+            .Where(r => (r.What is Peeks.Keys or Peeks.Copied or Peeks.Screen) == peeks && (keys.Count == 0 || keys.Contains(r.Program)))
             .GroupBy(r => r.Program)
             .Select(g => new
             {

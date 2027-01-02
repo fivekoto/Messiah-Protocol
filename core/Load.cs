@@ -462,8 +462,10 @@ internal sealed class Miner
 
     /// <summary>Without a valid signature and not a part of Windows.</summary>
     internal static bool IsUnknown(string image) =>
-        image.Contains('\\') && !(image.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase) && Trust.Genuine(image)) &&
-        !Path.GetFileName(image).StartsWith("Messiah.", StringComparison.OrdinalIgnoreCase) && Trust.Signer(image) == null;
+        !Path.GetFileName(image).StartsWith("Messiah.", StringComparison.OrdinalIgnoreCase) && IsUnsigned(image);
+
+    internal static bool IsUnsigned(string image) =>
+        image.Contains('\\') && !(image.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase) && Trust.Genuine(image)) && Trust.Signer(image) == null;
 
     internal Signal? Look(Dictionary<string, (string Image, double Percent)> last, bool away, long ms, DateTime now)
     {

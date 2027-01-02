@@ -1632,6 +1632,22 @@ internal sealed partial class EtwMonitor : IDisposable
     /// <summary>"This is normal", for the tests.</summary>
     internal void Normal(string key) => store.MarkNormal(key, "user");
 
+    /// <summary>The newest running copy of a program.</summary>
+    internal Proc? FindByImage(string image)
+    {
+        lock (gate) return live.Values.Where(p => p.Image.Equals(image, StringComparison.OrdinalIgnoreCase)).MaxBy(p => p.Start);
+    }
+
+    /// <summary>How much it and what it started have sent out of the home network, and where the most went.</summary>
+    internal (long Bytes, string To) SentOut(Proc p)
+    {
+        lock (gate)
+        {
+            var out_ = p.Tree().SelectMany(t => t.SentTo).Where(kv => !Rules.IsLocalAddress(kv.Key[..kv.Key.LastIndexOf(':')])).ToList();
+            return (out_.Sum(kv => kv.Value), out_.Count == 0 ? "" : Names.Label(out_.MaxBy(kv => kv.Value).Key));
+        }
+    }
+
     internal Proc? Find(int pid)
     {
         lock (gate) return live.GetValueOrDefault(pid);
