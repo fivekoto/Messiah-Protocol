@@ -279,6 +279,9 @@ try
         });
     }
 
+    const string telegram = @"C:\Users\Ivan\AppData\Roaming\Telegram Desktop\tdata\";
+    Check("the icons of Telegram's menu are not its session", Rules.Secret(telegram + @"temp\quit_1.ico", "RuntimeBroker.exe") == null);
+    Check("everything else of it is, also in that folder", new[] { "key_datas", @"D877F783D5D3EF8C\maps", @"temp\copy", "a.ico" }.All(f => Rules.Secret(telegram + f, "RuntimeBroker.exe") != null));
     PeekTests.Run(Check, Start, temp, signedBy);
 
     // --- Who asks for the computer's numbers ---

@@ -261,6 +261,9 @@ internal static class Rules
         if (BrowserData.Of(path) is { } data)
             return data.Kind is { } kind && !reader.Equals(data.Owner, StringComparison.OrdinalIgnoreCase)
                 ? BrowserData.Label(data.Browser, kind) : null;
+        // The icons of its menu on the taskbar: Windows itself reads them to show them.
+        if (path.Contains(@"\Telegram Desktop\tdata\temp\", StringComparison.OrdinalIgnoreCase) && file.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
+            return null;
         foreach (var (mark, what, owners) in OtherSecrets)
             if (path.Contains(mark, StringComparison.OrdinalIgnoreCase))
                 return owners.Contains(reader, StringComparer.OrdinalIgnoreCase) ? null : what;

@@ -7,7 +7,8 @@ namespace Messiah.Core;
 /// program does it: never a key, a text or a picture, so Messiah cannot know them either. Games, chats and programs for
 /// shortcuts do this too, so for known programs it is a list to look at. An unknown one is a yellow signal, and a red
 /// one if it then sends something to the internet.
-/// Not seen: the old ways to film the screen, a program that hides inside a known one, an add-on in the browser.
+/// Not seen: the old ways to film the screen, often also a program that only asks which key is down (Windows tells of some,
+/// not of our own try), a program that hides inside a known one, an add-on in the browser.
 /// </summary>
 internal sealed class Peeks(Store store, SignalBus bus, EtwMonitor etw, Func<Config> config)
 {

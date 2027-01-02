@@ -48,7 +48,7 @@ It also follows your files through other hands: packed by one program and sent b
 itself (peer-to-peer), or copied to a USB disk.
 
 > [!NOTE]
-> **What Messiah does not see:** what a single program does inside WSL or Docker (only their traffic as a whole); which keys you press or what you copy (only which program follows them), the older ways to take a screenshot, add-ons that read what you type in the browser; what is inside encrypted traffic; hidden code in a program that asks Windows about your computer; files
+> **What Messiah does not see:** what a single program does inside WSL or Docker (only their traffic as a whole); which keys you press or what you copy (only which program follows them, and not every way to do it), the older ways to take a screenshot, add-ons that read what you type in the browser; what is inside encrypted traffic; hidden code in a program that asks Windows about your computer; files
 > hidden in a renamed or unusual archive before another program sends them; copying to a phone or to another computer at
 > home. A program with administrator rights can stop any guard, Messiah too; it tells you when it was stopped.
 
