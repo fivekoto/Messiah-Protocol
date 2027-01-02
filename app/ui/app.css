@@ -608,6 +608,7 @@ button.sort.on { color: var(--ink); }
 .live-feed .red .live-link { color: var(--red); }
 .live-feed .yellow .live-link { color: var(--yellow); }
 .live-link { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.usual { color: var(--accent); }
 .live-link:hover { text-decoration: underline; }
 .live-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 14px; margin: 14px 0; font-size: 14px; }
 .live-note { max-width: 60ch; margin: 0 0 14px; }

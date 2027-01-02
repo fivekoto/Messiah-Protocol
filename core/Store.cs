@@ -561,12 +561,15 @@ internal sealed class Store : IDisposable
 
     public long LastSignalId() => Scalar<long>("SELECT COALESCE(MAX(id), 0) FROM signals");
 
-    /// <summary>Red and yellow signals you have not looked at yet (learned ones never need you).</summary>
-    public (long Red, long Yellow) Attention() =>
-        (Scalar<long>("SELECT COUNT(*) FROM signals WHERE acked=0 AND learned=0 AND severity=2"),
-         Scalar<long>("SELECT COUNT(*) FROM signals WHERE acked=0 AND learned=0 AND severity=1"));
+    /// <summary>Red and yellow signals you have not looked at yet (learned ones never need you): how many, and a sum that
+    /// changes when they do.</summary>
+    public (long Count, long Sum) Unseen()
+    {
+        var r = Rows("SELECT COUNT(*) AS n, COALESCE(SUM(id), 0) AS s FROM signals WHERE acked=0 AND learned=0 AND severity>0").Single();
+        return ((long)r["n"]!, (long)r["s"]!);
+    }
 
-    /// <summary>The signals Attention counts, the red and the newest first.</summary>
+    /// <summary>These signals, the red and the newest first.</summary>
     public List<Dictionary<string, object?>> Waiting(int limit) =>
         Rows($"SELECT {SignalColumns} FROM signals WHERE acked=0 AND learned=0 AND severity>0 ORDER BY severity DESC, id DESC LIMIT $n", ("$n", limit));
 

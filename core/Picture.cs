@@ -54,7 +54,7 @@ internal static class Picture
         public List<string> Users { get; init; } = new();
     }
 
-    public static object Now(EtwMonitor etw, Store store, bool full)
+    public static object Now(EtwMonitor etw, Store store, Jobs jobs, bool full)
     {
         var blocks = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in store.Measures(true))
@@ -68,8 +68,8 @@ internal static class Picture
             Programs = all.Take(40).Concat(all.Skip(40).Where(d => d.Blocked != null).Take(4)),
             Total = all.Count,
             LastId = store.LastSignalId(),
-            Alerts = full ? Alerts(etw, store) : null,
-            Waits = full ? Waits(store, all.SelectMany(d => d.Keys)) : null,
+            Alerts = full ? Alerts(etw, jobs) : null,
+            Waits = full ? Waits(store, all.SelectMany(d => d.Keys), jobs.Waiting().By) : null,
             Day = full ? Day(store, DateTime.Today) : null,
             Hours = full ? Hours(etw, store, DateTime.Now) : null,
         };
@@ -158,14 +158,14 @@ internal static class Picture
     }
 
     /// <summary>What waits, by program; an entry that names no program goes to one of those in the picture that lives beside it.</summary>
-    internal static Dictionary<string, Wait> Waits(Store store, IEnumerable<string>? shown = null)
+    internal static Dictionary<string, Wait> Waits(Store store, IEnumerable<string>? shown = null, List<Dictionary<string, object?>>? by = null)
     {
         var waits = new Dictionary<string, Wait>();
         var keys = shown?.Order(StringComparer.Ordinal).ToList() ?? new();
         var entries = keys.Count == 0 ? new() : store.WaitingEntries();
         foreach (var r in entries)
             r["owner"] = Beside(r["key"] as string) is { } folder ? keys.FirstOrDefault(k => Path.GetDirectoryName(k) == folder) : null;
-        foreach (var r in store.WaitingBy().Concat(entries.Where(e => e["owner"] != null)))
+        foreach (var r in (by ?? store.WaitingBy()).Concat(entries.Where(e => e["owner"] != null)))
         {
             var key = r.GetValueOrDefault("owner") as string ?? Rules.Stable((string)r["image"]!);
             var n = r.GetValueOrDefault("n") as long? ?? 1;
@@ -180,9 +180,9 @@ internal static class Picture
     }
 
     /// <summary>What still waits for you, the red first; with whether the program itself is still running.</summary>
-    private static List<Dictionary<string, object?>> Alerts(EtwMonitor etw, Store store)
+    private static List<Dictionary<string, object?>> Alerts(EtwMonitor etw, Jobs jobs)
     {
-        var found = Api.Shown(store.Waiting(3));
+        var found = Api.Shown(jobs.Waiting().Top.Select(r => new Dictionary<string, object?>(r)).ToList());
         foreach (var s in found)
             s["running"] = s["pid"] is long pid and > 0 && s["image"] is string { Length: > 0 } image &&
                            string.Equals(etw.Find((int)pid)?.Image, image, StringComparison.OrdinalIgnoreCase);

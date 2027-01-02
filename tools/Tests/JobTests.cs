@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Messiah;
 using Messiah.Core;
 
@@ -40,6 +40,44 @@ internal static class JobTests
         store.AckAll(new[] { (long)rows[1]["id"]!, (long)rows[2]["id"]! });
         check("job: opening one marks only its own as seen", store.Signals(0, 0, 50, 0, true).Count(r => (long)r["acked"]! == 1) == 2);
         store.Dispose();
+        Waiting(check, temp, S);
+    }
+
+    // The number on top: different things that are worth a look.
+    private static void Waiting(Action<string, bool> check, string temp, Func<string, string, string, string, string, Severity, Signal> ai)
+    {
+        using var store = new Store(Path.Combine(temp, "waiting.db"));
+        var jobs = new Jobs(store);
+        long Add(string kind, string title, string what, string image = @"C:\Apps\a.exe", Severity severity = Severity.Yellow) =>
+            store.AddSignal(new Signal { Kind = kind, Severity = severity, Title = title, What = what, Why = "", Todo = "", Key = kind + "|" + what, Image = image }, false);
+        (long, long, long, long) Now() => jobs.Waiting() is var l ? (l.Red, l.Yellow, l.Usual, l.All) : default;
+        check("count: nothing waits", Now() == (0, 0, 0, 0));
+        for (var i = 0; i < 31; i++)
+            Add("memory", "low", "left " + i, "");
+        check("count: the same again is one thing", Now() == (0, 1, 0, 31));
+        Add("replaced", "a.exe", "x");
+        Add("replaced", "a.exe", "x", @"C:\Other\a.exe");
+        check("count: two programs with one name are two", Now() == (0, 3, 0, 33));
+        long one = Add("guard", "a.exe", @"read C:\Mine\one.txt", severity: Severity.Red), two = Add("guard", "a.exe", @"read C:\Mine\two.txt", severity: Severity.Red);
+        check("count: other files are another thing", Now() == (2, 3, 0, 35));
+        foreach (var kind in new[] { "hidden", "hidden", "hidden" })
+            store.AddSignal(ai(kind, kind + "|x", "x", "claude.exe", @"C:\Work\game", Severity.Red), false);
+        check("count: of an AI tool the first time counts, the usual stands apart", Now() == (3, 3, 2, 38));
+        store.AddSignal(ai("mass-change", "m|1", "40 files", "claude.exe", @"C:\Work\game", Severity.Red), false);
+        var last = store.AddSignal(ai("mass-change", "m|2", "50 files", "claude.exe", @"C:\Work\game", Severity.Red), false);
+        check("count: mass deletion by an AI tool always counts, once", Now() == (4, 3, 2, 40) && jobs.Waiting().Top.Count == 3 && (long)jobs.Waiting().Top[0]["id"]! == last);
+        check("count: the picture marks the programs by the same", jobs.Waiting().By.Count == 4);
+        jobs.Seen(last);
+        check("count: opening the newest covers the earlier same ones", Now() == (3, 3, 2, 38));
+        jobs.Seen(one);
+        check("count: and nothing else", Now() == (2, 3, 2, 37) && store.SignalById(two)!["acked"] is 0L);
+        var newer = Add("memory", "low", "left 99", "");
+        jobs.Seen(newer - 1);
+        var older = store.Signals(0, 0, 100, 0, true).Where(r => (string)r["kind"]! == "memory").Min(r => (long)r["id"]!) + 5;
+        jobs.Seen(older);
+        check("count: opening an older one leaves the newer", Now().Item2 == 3 && store.SignalById(newer)!["acked"] is 0L && store.SignalById(older - 1)!["acked"] is 1L);
+        store.Ack(0);
+        check("count: all seen", Now() == (0, 0, 0, 0));
     }
 
     public static int Look(string copy)
@@ -47,11 +85,25 @@ internal static class JobTests
         var store = new Store(copy, readOnly: true);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var jobs = new Jobs(store);
+        var all = jobs.Waiting();
+        Console.WriteLine($"red {all.Red}, yellow {all.Yellow}, usual {all.Usual}, all {all.All}: {watch.ElapsedMilliseconds} ms");
+        watch.Restart();
+        jobs.Waiting();
+        Console.WriteLine($"asked again: {watch.Elapsed.TotalMilliseconds:0.00} ms");
         var rows = jobs.Mark(store.Signals(0, 0, 500, 1, false));
         Console.WriteLine($"{rows.Count} signals, first look {watch.ElapsedMilliseconds} ms");
         watch.Restart();
         jobs.Mark(store.Signals(0, 0, 60, 1, false));
         Console.WriteLine($"60 more: {watch.ElapsedMilliseconds} ms");
+        // What waits now: of AI jobs the usual is apart from what is worth a look, and the same thing again is one.
+        var waits = rows.Where(r => (long)r["acked"]! == 0).ToList();
+        string Kind(Dictionary<string, object?> r) => !r.ContainsKey("job") ? "not of AI" : r["look"] == null ? "AI, usual" : "AI, worth a look";
+        foreach (var g in waits.GroupBy(Kind))
+        {
+            Console.WriteLine($"waits, {g.Key}: {g.Count()}, different {g.Select(r => r["kind"] + "|" + r["title"]).Distinct().Count()}");
+            foreach (var t in g.GroupBy(r => $"{r["severity"]} {r["kind"]} {Lang.Pick((string)r["title"]!, "bg")}").OrderByDescending(t => t.Count()))
+                Console.WriteLine($"   x{t.Count()} {t.Key}  (last {((string)t.First()["ts"]!)[5..16]})");
+        }
         foreach (var day in rows.GroupBy(r => ((string)r["ts"]!)[..10]))
         {
             Console.WriteLine($"{day.Key}: {day.Count()} signals, {day.Count(r => r.ContainsKey("job"))} of AI jobs, worth a look {day.Count(r => r.GetValueOrDefault("look") != null)}");

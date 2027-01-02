@@ -20,6 +20,7 @@ internal sealed class Api
 
     private readonly CoreService core;
     private readonly Store store;
+    private readonly Jobs jobs;
     private readonly SignalBus bus;
     private readonly EtwMonitor etw;
     private readonly IReadOnlyList<Watcher> watchers;
@@ -42,7 +43,7 @@ internal sealed class Api
         this.bus = bus;
         this.etw = etw;
         this.watchers = watchers;
-        var jobs = new Jobs(store);
+        jobs = new Jobs(store);
         etw.Idle = () => DateTime.Now - idleAt < TimeSpan.FromMinutes(2) ? idle + (DateTime.Now - idleAt) : null;
         ops = new()
         {
@@ -71,8 +72,10 @@ internal sealed class Api
             {
                 if (a["ids"] is JsonArray ids)
                     store.AckAll(ids.Select(i => i!.GetValue<long>()));
+                else if (Long(a, "id") is > 0 and var id)
+                    jobs.Seen(id);
                 else
-                    store.Ack(Long(a, "id"));
+                    store.Ack(0);
                 return true;
             },
             ["normal"] = a => store.MarkSignalNormal(Long(a, "id")),
@@ -88,7 +91,7 @@ internal sealed class Api
                 return true;
             },
             ["programs"] = _ => etw.Programs(),
-            ["live"] = a => Picture.Now(etw, store, Bool(a, "full")),
+            ["live"] = a => Picture.Now(etw, store, jobs, Bool(a, "full")),
             ["waiting"] = a => store.RecentFor(Keys(a), DateTime.Today),
             ["ackProgram"] = a => store.AckFor(Keys(a), Long(a, "upTo")),
             ["dayOf"] = a => Picture.DayOf(store, DateTime.Today, Str(a, "key")),
@@ -206,12 +209,12 @@ internal sealed class Api
 
     private object Status(JsonObject _)
     {
-        var (red, yellow) = store.Attention();
+        var left = jobs.Waiting();
         var installed = DateTime.TryParse(store.GetState("installedAt"), out var at) ? at : DateTime.Now;
         return new
         {
             Version = typeof(Api).Assembly.GetName().Version?.ToString(3),
-            Red = red, Yellow = yellow, LastId = store.LastSignalId(),
+            Red = left.Red, Yellow = left.Yellow, left.Usual, left.All, LastId = store.LastSignalId(),
             Learning = bus.Learning,
             LearningUntil = installed.AddDays(core.Config.LearningDays).ToString("O"),
             Watching = core.EtwRunning,

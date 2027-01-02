@@ -1676,7 +1676,7 @@ try
         Check("sizes are written as people write them", Know.Size(950) == "950 B" && Know.Size(2_500_000) == "2.5 MB" && Know.Size(6_489_000_000) == "6.49 GB");
         var before = store.LastSignalId();
         Json(Know.Folders(store, new Config(), 7));
-        Check("AI asks: asking changes nothing", store.LastSignalId() == before && store.Attention() == (3, 1));
+        Check("AI asks: asking changes nothing", store.LastSignalId() == before && store.Unseen().Count == 4);
     }
     {
         string Blank(string x) => HiddenKeys.Blank(x, "<key>");

@@ -362,7 +362,7 @@ const Home = {
       if (past) return;
       root.classList.toggle("is-red", state === "red"); root.classList.toggle("is-yellow", state === "yellow");
       title.textContent = n === 0 ? t("status.ok") : n === 1 ? t("status.attention1") : t("status.attention", { n });
-      sub.textContent = t("live.watching", { n: total }) + " " + (s ? t("status.since", { t: when(s.since) }) : "");
+      withUsual(sub, t("live.watching", { n: total }) + " " + (s ? t("status.since", { t: when(s.since) }) : ""));
       learn.textContent = s && s.learning ? t("status.learning", { d: day(s.learningUntil) }) : "";
       learn.hidden = !learn.textContent;
       if (was !== state || !face.dataset.state) {
@@ -560,7 +560,7 @@ const Home = {
     }
     function drawDay() {
       if (!dayData) return;
-      const waiting = status ? status.red + status.yellow : 0, fresh = dayData.groups.reduce((s, g) => s + g.new, 0), older = Math.max(0, waiting - fresh);
+      const waiting = status ? status.all : 0, fresh = dayData.groups.reduce((s, g) => s + g.new, 0), older = Math.max(0, waiting - fresh);
       const k = JSON.stringify([dayData, dayAll, dayOpen, older, new Date().getHours(), Math.floor(new Date().getMinutes() / 5)]);
       if (k === dayKey) return;
       dayKey = k;

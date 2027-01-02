@@ -249,6 +249,13 @@ async function loadStatus() {
   showUpdate();
 }
 
+/// Under the headline: the usual work of the AI tools is not in the number, but one press away.
+function withUsual(box, text) {
+  const n = (status && status.usual) || 0, more = n ? t(n === 1 ? "status.usual1" : "status.usual", { n }) : "";
+  if (box.textContent === text + " " + more) return;
+  box.replaceChildren(text + " ", n ? el("button", { class: "live-link usual", text: more, onclick: () => { signalOpts = { filter: "important" }; show("signals", signalOpts); } }) : "");
+}
+
 /// A new version: a quiet strip on the start page and a dot by Settings, until it is installed. "Later" hides the
 /// strip until tomorrow; the dot stays.
 const laterMark = v => v + " " + new Date().toDateString();
@@ -416,7 +423,7 @@ class JobRow {
   /// The same thing again and again is one line with a number; opened, every signal is there.
   worth() {
     const same = new Map();
-    for (const s of this.all) if (s.look) { const k = s.kind + "|" + s.title, had = same.get(k); had ? had.n++ : same.set(k, { s, n: 1 }); }
+    for (const s of this.all) if (s.look) { const k = s.same || s.kind + "|" + s.title, had = same.get(k); had ? had.n++ : same.set(k, { s, n: 1 }); }
     return [...same.values()];
   }
   draw() {
@@ -1997,6 +2004,7 @@ const Check = {
     const wheel = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
     stage.dispatchEvent(wheel);
     need("the picture holds the wheel", !wheel.defaultPrevented);
+    need("the usual work of AI is said apart", !status.usual === !document.querySelector(".live .usual"));
     need("a program is outside the picture", [...stage.querySelectorAll(".live-node .face")].every(n => { const r = n.getBoundingClientRect(); return r.left >= all.left && r.right <= all.right && r.top >= all.top && r.bottom <= all.bottom; }));
     await this.go("status everyone", () => document.querySelector(".live-shield").click());
     need("no list of programs", document.querySelector(".live-feed.all li"));
@@ -2203,7 +2211,10 @@ const Demo = {
   call(op, a) {
     const s = this.signals();
     const r = {
-      status: () => ({ version: "2.0.0", red: s.filter(x => x.severity === 2 && !x.acked && !x.learned).length, yellow: s.filter(x => x.severity === 1 && !x.acked && !x.learned).length,
+      status: () => ({ version: "2.0.0", ...(() => {
+        const all = s.filter(x => x.severity > 0 && !x.acked && !x.learned), worth = all.filter(x => !x.job || x.look), n = v => new Set(worth.filter(x => x.severity === v).map(x => x.kind + x.title)).size;
+        return { red: n(2), yellow: n(1), usual: all.length - worth.length, all: all.length };
+      })(),
         lastId: 12, learning: true, learningUntil: this.ago(-2 * 1440), watching: true, lost: 0, events: 120000,
         problems: [{ name: "wifi", error: "Windows не дава името и точката на Wi-Fi без разрешение за местоположение (Настройки → Поверителност → Местоположение)." }],
         rulesOff: 1, measures: 1, guards: 1, since: this.ago(190) }),
