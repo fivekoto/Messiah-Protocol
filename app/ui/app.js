@@ -2058,10 +2058,10 @@ const Check = {
       for (let i = 0; i < 60 && marked.classList.contains("wait"); i++) await new Promise(r => setTimeout(r, 50));
       need("still marked after it was opened", !marked.classList.contains("wait"));
       need("its signals are gone from the panel", document.querySelector(".live-wait li"));
-      // The yellow one can be marked as normal right there (in the second round it is so already), the red one cannot.
-      for (let i = 0; i < 200 && lang !== "en" && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
+      // The yellow one can be marked as normal right there, the red one cannot.
+      for (let i = 0; i < 200 && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
       const normal = document.querySelector(".live-wait .live-normal");
-      need("no 'this is normal' in the panel", normal || lang === "en");
+      need("no 'this is normal' in the panel", normal);
       need("'this is normal' on a red signal", !document.querySelector(".live-wait .red .live-normal"));
       if (normal) {
         await this.go("status normal", () => normal.click());
@@ -2144,10 +2144,10 @@ const Check = {
       for (let i = 0; i < 60 && marked.classList.contains("wait"); i++) await new Promise(r => setTimeout(r, 50));
       need("still marked after it was opened", !marked.classList.contains("wait"));
       need("its signals are gone from the panel", document.querySelector(".live-wait li"));
-      // The yellow one can be marked as normal right there (in the second round it is so already), the red one cannot.
-      for (let i = 0; i < 200 && lang !== "en" && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
+      // The yellow one can be marked as normal right there, the red one cannot.
+      for (let i = 0; i < 200 && !document.querySelector(".live-wait .live-normal"); i++) await new Promise(r => setTimeout(r, 50));
       const normal = document.querySelector(".live-wait .live-normal");
-      need("no 'this is normal' in the panel: " + marked.textContent + " | " + document.querySelector(".live-wait")?.innerText.replace(/\s+/g, " "), normal || lang === "en");
+      need("no 'this is normal' in the panel: " + marked.textContent + " | " + document.querySelector(".live-wait")?.innerText.replace(/\s+/g, " "), normal);
       need("'this is normal' on a red signal", !document.querySelector(".live-wait .red .live-normal"));
       if (normal) {
         await this.go("status normal", () => normal.click());

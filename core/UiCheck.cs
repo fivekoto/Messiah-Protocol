@@ -30,6 +30,20 @@ internal static class UiCheck
             Console.WriteLine("Няма Edge за проверката.");
             return 2;
         }
+        if (only == null || look == null)
+        {
+            // Both looks in both languages, each by itself with data of its own: what one round marks or opens is not
+            // missing in the next. Given by name, they can also be checked at the same time.
+            var worst = 0;
+            foreach (var lang in only != null ? new[] { only } : new[] { "bg", "en" })
+                foreach (var one in look != null ? new[] { look } : new[] { "picture", "menu" })
+                {
+                    using var round = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, ["ui-check", uiDir, lang, one]) { UseShellExecute = false })!;
+                    round.WaitForExit();
+                    worst = Math.Max(worst, round.ExitCode == 0 ? 0 : 1);
+                }
+            return worst;
+        }
         var temp = Path.Combine(Path.GetTempPath(), "messiah-ui-check-" + Guid.NewGuid().ToString("N")); // a process number comes back, and with it what an earlier check left
         Directory.CreateDirectory(temp);
         Paths.UseTestFolder(Path.Combine(temp, "data"));
@@ -41,25 +55,7 @@ internal static class UiCheck
             Console.SetOut(TextWriter.Null); // the made-up signals are not news
             Seed(core);
             Console.SetOut(output);
-            // Both looks in both languages; one of them by itself too, so that all can be checked at the same time.
-            var (worst, first) = (0, true);
-            foreach (var lang in only != null ? new[] { only } : new[] { "bg", "en" })
-                foreach (var one in look != null ? new[] { look } : new[] { "picture", "menu" })
-                {
-                    if (!first)
-                    {
-                        // The round before has looked at everything; this one needs something new to look at.
-                        var program = "python.exe";
-                        core.Store.AddSignal(new Signal
-                        {
-                            Time = DateTime.Now, Kind = "leak", Severity = Severity.Red, Title = T($"{program} изнася данни"), What = "", Why = "", Todo = "",
-                            Key = @"leak|c:\test\python.exe|Red|now|C:\Test\Documents\Work", Process = program, Image = @"C:\Test\" + program,
-                        }, false);
-                    }
-                    first = false;
-                    worst = Math.Max(worst, Serve(core, uiDir, edge, temp, lang, one));
-                }
-            return worst;
+            return Serve(core, uiDir, edge, temp, only, look);
         }
         finally
         {
