@@ -79,6 +79,8 @@ if (args.Contains("--load-look"))
     return LoadTests.Look();
 if (args.Contains("--no-memory"))
     return MemoryTests.Child();
+if (args.Contains("--live-keys"))
+    return KeysProbe.Run(args.SkipWhile(a => a != "--live-keys").Skip(1).FirstOrDefault());
 if (args.Contains("--live-scan"))
     return RefusedProbe.Run();
 
